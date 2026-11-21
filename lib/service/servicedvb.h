@@ -269,6 +269,10 @@ protected:
 	void switchToTimeshift();
 
 	void updateDecoder(bool sendSeekableStateChanged=false);
+	bool m_soft_descrambled;
+	bool isSoftDescrambled();
+	void softDescramblingChanged();
+	void softDescramblingEvent(int demux, int what);
 
 	int m_skipmode;
 	int m_fastforward;

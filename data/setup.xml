@@ -369,6 +369,10 @@
 		<item level="0" text="Select cardserver" description="Select a cardserver from the available list." conditional="config.misc.cardservers.value != ''">config.misc.cardservers</item>
 		<item level="0" text="Restart" description="Reset the selected devices and save changes of your config when the GREEN button is pressed.">config.misc.restarts</item>
 	</setup>
+	<setup key="SoftCSA" title="SoftCSA Settings">
+		<item level="1" text="CW delay compensation" description="Compensates for descrambling keys (CW) that arrive too late by delaying playback. 'Automatic' starts at a tenth of a second and raises the delay when a key came too late, up to five seconds. A fixed value delays every channel switch by that much instead. Takes effect with the next channel switch.">config.softcsa.playbackDelay</item>
+		<item level="1" text="Show CW notifications" description="Shows a short message on screen when a descrambling key (CW) arrives too late or does not open the channel. The details are always written to the debug log.">config.softcsa.notifications</item>
+	</setup>
 	<setup key="StreamRelay" title="Stream Relay Settings">
 		<item level="2" text="Stream Relay URL" description="Server IP address used to decrypt channels that can only be done via Stream Relay.">config.misc.softcam_streamrelay_url</item>
 		<item level="2" text="Stream Relay port" description="Server port used to decrypt channels that can only be done using Stream Relay.">config.misc.softcam_streamrelay_port</item>

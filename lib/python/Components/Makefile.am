@@ -67,6 +67,7 @@ install_PYTHON = \
 	ServicePosition.py \
 	ServiceScan.py \
 	Slider.py \
+	SoftCSANotify.py \
 	StackTrace.py \
 	Storage.py \
 	SystemInfo.py \

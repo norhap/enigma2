@@ -1940,6 +1940,18 @@ def InitUsageConfig():
 	] + [(x, ngettext("%d second", "%d seconds", x) % x) for x in (2, 5, 10, 20, 30)] + [(x * 60, ngettext("%d minute", "%d minutes", x) % x) for x in (1, 2, 3)]
 	config.oscaminfo.autoUpdateLog = ConfigSelection(default=0, choices=choiceList)
 
+	def setSoftCSAPlaybackDelay(configElement):
+		if BoxInfo.getItem("HasSoftCSA"):
+			fileWriteLine("/sys/module/dmxcsa/parameters/delay", str(configElement.value), source=MODULE_NAME)
+
+	config.softcsa = ConfigSubsection()
+	config.softcsa.playbackDelay = ConfigSelection(
+		default=-1,
+		choices=[(0, _("Disabled")), (-1, _("Automatic"))] + [(x, _("%d ms") % x) for x in list(range(250, 2001, 250)) + list(range(2500, 5001, 500))]
+	)
+	config.softcsa.playbackDelay.addNotifier(setSoftCSAPlaybackDelay)
+	config.softcsa.notifications = ConfigYesNo(default=True)
+
 	config.cccaminfo = ConfigSubsection()
 	config.cccaminfo.serverNameLength = ConfigSelectionNumber(min=10, max=100, stepwidth=1, default=22, wraparound=True)
 	config.cccaminfo.name = ConfigText(default="Profile", fixed_size=False)
