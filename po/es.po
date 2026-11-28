@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-28 00:39+0100\n"
+"POT-Creation-Date: 2026-11-28 19:54+0100\n"
 "PO-Revision-Date: 2024-10-30 17:31+0100\n"
 "Last-Translator: Kuatto\n"
 "Language-Team: Álvaro <mi casa>\n"
@@ -6507,6 +6507,9 @@ msgstr "Habilite el receptor enigma2 remoto para intentar sintonizar servicios q
 
 msgid "Enable setting a time interval for filtering events in SingleEPG using the 'Stop' button."
 msgstr "Habilite un intervalo de tiempo para filtrar eventos en EPG Simple usando el botón 'STOP'."
+
+msgid "Enable SoftCSA"
+msgstr "Habilitar SoftCSA"
 
 msgid "Enable sorting by rating under the yellow button in SingleEPG."
 msgstr "Habilite la opción de ordenar por calificación haciendo clic en el botón AMARILLO EPG Simple."
@@ -16748,9 +16751,6 @@ msgstr "Acciones Softcam"
 msgid "Softcam Setup"
 msgstr "Configuración de Softcam"
 
-msgid "SoftCSA"
-msgstr "SoftCSA"
-
 msgid "SoftCSA Settings"
 msgstr "Ajustes SoftCSA"
 
@@ -18922,9 +18922,6 @@ msgstr "Encienda el LED de encendido durante standby o reposo profundo."
 msgid "Turn on the power LED during standby."
 msgstr "Encienda el LED de encendido durante standby o reposo profundo."
 
-msgid "Turn the software descrambling of CSA-ALT services on or off."
-msgstr "Activa o desactiva la descodificación por software de los canales CSA-ALT."
-
 msgid "Turning step size"
 msgstr "Tamaño de paso de giro"
 
@@ -20318,6 +20315,9 @@ msgstr "Cuando está habilitado, esta configuración tiene más peso que 'Sinton
 
 msgid "When enabled, timeshift starts automatically in background after the specified time. Timeshift recording will start for each started service, the previous one is deleted. This background recording is not saved unless you press the PLAY-PAUSE, if zap to another service then you will have options to save the previous service recording."
 msgstr "Cuando está habilitado, Timeshift se inicia automáticamente en segundo plano después del tiempo especificado. La grabación de Timeshift comenzará para cada canal iniciado, la anterior se elimina. Esta grabación de fondo no se guarda a menos que pulse la tecla PLAY-PAUSE, si cambia a otro canal tendrá opciones para guardar la grabación del canal anterior."
+
+msgid "When enabled, turn on the software descrambling of CSA-ALT services."
+msgstr "Si está habilitado, activa el descifrado por software de los canales CSA-ALT."
 
 msgid "When enabled, use DHCP for the IP configuration."
 msgstr "Cuando esté habilitado, use DHCP para la configuración de IP."
