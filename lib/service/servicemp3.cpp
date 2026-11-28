@@ -1183,6 +1183,7 @@ eServiceMP3::eServiceMP3(eServiceReference ref)
 	m_buffer_size = 5LL * 1024LL * 1024LL;
 	m_ignore_buffering_messages = 0;
 	m_is_live = false;
+	m_pip_decoder = -1;
 	m_use_prefillbuffer = false;
 	m_paused = false;
 	m_clear_buffers = true;
@@ -1851,6 +1852,51 @@ RESULT eServiceMP3::connectEvent(const sigc::slot<void(iPlayableService*, int)>&
 	return 0;
 }
 
+/* [norhap] standalone PiP sink */
+RESULT eServiceMP3::setTarget(int target, bool noaudio)
+{
+	if (target != 1 || !noaudio || !m_gst_playbin || m_state != stIdle
+		|| m_is_dash_pipeline || m_sourceinfo.is_audio)
+		return -1;
+
+	GstElement* videoSink = gst_element_factory_make("dvbvideosink", "pip_videosink");
+	if (!videoSink) {
+		eDebug("[eServiceMP3] setTarget: dvbvideosink unavailable, PiP unsupported");
+		return -1;
+	}
+
+	GParamSpec* decoderProperty = g_object_class_find_property(G_OBJECT_GET_CLASS(videoSink), "decoder");
+	if (!decoderProperty || !(decoderProperty->flags & G_PARAM_WRITABLE)) {
+		eDebug("[eServiceMP3] setTarget: dvbvideosink has no writable decoder property");
+		gst_object_unref(videoSink);
+		return -1;
+	}
+
+	GstElement* audioSink = gst_element_factory_make("fakesink", "pip_audiosink");
+	if (!audioSink) {
+		eDebug("[eServiceMP3] setTarget: fakesink unavailable, PiP unsupported");
+		gst_object_unref(videoSink);
+		return -1;
+	}
+
+	g_object_set(G_OBJECT(videoSink), "decoder", (guint)target, "e2-sync", FALSE, "e2-async", FALSE, NULL);
+	g_object_set(G_OBJECT(audioSink), "sync", FALSE, "async", FALSE, NULL);
+
+	guint flags = 0;
+	g_object_get(G_OBJECT(m_gst_playbin), "flags", &flags, NULL);
+	flags &= ~(GST_PLAY_FLAG_AUDIO | GST_PLAY_FLAG_TEXT);
+	g_object_set(G_OBJECT(m_gst_playbin),
+		"flags", flags,
+		"video-sink", videoSink,
+		"audio-sink", audioSink,
+		NULL);
+
+	m_pip_decoder = target;
+	eDebug("[eServiceMP3] PiP: video-only on decoder %d", target);
+	return 0;
+}
+
+/* [norhap] standalone PiP sink */
 /**
  * @brief Starts the MP3 service.
  *
@@ -3419,6 +3465,8 @@ void eServiceMP3::clearBuffers(bool force) {
  * @return int Returns 0 on success, or -1 if the selection fails.
  */
 int eServiceMP3::selectAudioStream(int i, bool skipAudioFix, bool remember) {
+	if (m_pip_decoder >= 0)
+		return 0;
 	if (m_is_dash_pipeline) {
 		/* Single-track DASH pipeline; any non-zero index = unsupported. */
 		m_currentAudioStream = 0;
@@ -3800,7 +3848,7 @@ void eServiceMP3::gstBusCall(GstMessage* msg) {
 					m_event((iPlayableService*)this, evGstreamerPlayStarted);
 					updateEpgCacheNowNext();
 
-					if (!dvb_videosink || m_ref.getData(0) == 2) // show radio pic
+					if (m_pip_decoder < 0 && (!dvb_videosink || m_ref.getData(0) == 2)) // show radio pic
 					{
 						bool showRadioBackground = eSimpleConfig::getBool("config.misc.showradiopic", true);
 						std::string radio_pic = eConfigManager::getConfigValue(

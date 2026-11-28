@@ -224,9 +224,8 @@ class PictureInPicture(Screen):
 						AddPopup(text="PiP...\n" + _("Connected transcoding, limit - no PiP!"), type=MessageBox.TYPE_ERROR, timeout=5, id="ZapPipError")
 					return 0
 				if service.toString().startswith("4097"):
-					# Try servicemp3 first (needs a dvbvideosink with the "decoder" property and a driver
-					# that accepts memory writes on the PiP video device).
-					# If it refuses the PiP target, change to service type 1 and try to play as type 1.
+					# Use servicemp3 only when its video sink supports the PiP decoder.
+					# Otherwise, retain the DVB stream fallback used by the existing PiP path.
 					mp3pip = SystemInfo["PiPServiceMP3"] and eServiceCenter.getInstance().play(service)
 					if mp3pip and not mp3pip.setTarget(1, True):
 						self.session.nav.pnav.setPiPService(service)

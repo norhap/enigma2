@@ -185,10 +185,7 @@ public:
 	RESULT audioDelay(ePtr<iAudioDelay>& ptr);
 	RESULT cueSheet(ePtr<iCueSheet>& ptr);
 
-	// not implemented (yet)
-	RESULT setTarget(int target, bool noaudio = false) {
-		return -1;
-	}
+	RESULT setTarget(int target, bool noaudio = false);
 	RESULT frontendInfo(ePtr<iFrontendInformation>& ptr) {
 		ptr = nullptr;
 		return -1;
@@ -438,9 +435,10 @@ private:
 		stStopped,
 	};
 	int m_state;
-	bool m_destructing = false; // [norhap] TeardownManager
+	bool m_destructing = false;  // [norhap] TeardownManager
 	bool m_gstdot;
 	GstElement* m_gst_playbin;
+	int m_pip_decoder;  // [norhap] [norhap] standalone PiP sink
 	GstTagList* m_stream_tags;
 	bool m_coverart;
 	std::list<eDVBSubtitlePage> m_dvb_subtitle_pages;
