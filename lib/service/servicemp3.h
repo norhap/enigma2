@@ -438,7 +438,7 @@ private:
 	bool m_destructing = false;  // [norhap] TeardownManager
 	bool m_gstdot;
 	GstElement* m_gst_playbin;
-	int m_pip_decoder;  // [norhap] [norhap] standalone PiP sink
+	int m_pip_decoder;  // [norhap] standalone PiP sink
 	GstTagList* m_stream_tags;
 	bool m_coverart;
 	std::list<eDVBSubtitlePage> m_dvb_subtitle_pages;

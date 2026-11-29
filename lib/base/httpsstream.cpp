@@ -113,7 +113,7 @@ int eHttpsStream::openUrl(const std::string &url, std::string &newurl)
 	}
 	else
 	{
-		port = 80;
+		port = 443;
 	}
 
 	ctx = initCTX();
