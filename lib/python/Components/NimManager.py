@@ -272,7 +272,7 @@ class SecConfigure:
 			lnb = int(config.Nims[slotid].advanced.sat[x].lnb.value)
 			if lnb != 0:
 				for sat in self.NimManager.satList:
-					print("[NimManager] SecConfigure: Add '%s' to '%s'." % (x[0], lnb))
+					print("[NimManager] SecConfigure: Add '%s' to '%s'." % (sat[0], lnb))
 					lnbSat[lnb].append(sat[0])
 		# Wildcard for user satellites (for rotor).
 		for x in range(3605, 3607):
@@ -286,6 +286,8 @@ class SecConfigure:
 						print("[SecConfigure] add", user_sat[0], "to", lnb)
 						lnbSat[lnb].append(user_sat[0])
 		for x in self.NimManager.satList:
+			if x[0] not in config.Nims[slotid].advanced.sat:
+				continue  # Newly added satellites are configured after restart.
 			lnb = int(config.Nims[slotid].advanced.sat[x[0]].lnb.value)
 			if lnb != 0:
 				print("[NimManager] SecConfigure: Add '%s' to '%s'." % (x[0], lnb))
@@ -808,6 +810,10 @@ class NimManager:
 			return orbpos + 1800
 
 	def readTransponders(self):
+		self.satList.clear()
+		self.cablesList.clear()
+		self.terrestrialsList.clear()
+		self.atscList.clear()
 		self.satellites = {}
 		self.transponders = {}
 		self.transponderscable = {}
@@ -1115,17 +1121,19 @@ class NimManager:
 
 			if configMode == "simple":
 				dm = nim.diseqcMode.value
+				def addSelectedSatellite(selection):
+					position = selection.orbital_position
+					if position is not None and position < 3600:
+						satellite = next((sat for sat in self.satList if sat[0] == position), None)
+						if satellite is not None:
+							list.append(satellite)
 				if dm in ("single", "toneburst_a_b", "diseqc_a_b", "diseqc_a_b_c_d"):
-					if nim.diseqcA.orbital_position < 3600:
-						list.append(self.satList[nim.diseqcA.index - 2])
+					addSelectedSatellite(nim.diseqcA)
 				if dm in ("toneburst_a_b", "diseqc_a_b", "diseqc_a_b_c_d"):
-					if nim.diseqcB.orbital_position < 3600:
-						list.append(self.satList[nim.diseqcB.index - 2])
+					addSelectedSatellite(nim.diseqcB)
 				if dm == "diseqc_a_b_c_d":
-					if nim.diseqcC.orbital_position < 3600:
-						list.append(self.satList[nim.diseqcC.index - 2])
-					if nim.diseqcD.orbital_position < 3600:
-						list.append(self.satList[nim.diseqcD.index - 2])
+					addSelectedSatellite(nim.diseqcC)
+					addSelectedSatellite(nim.diseqcD)
 				if dm == "positioner":
 					for x in self.satList:
 						list.append(x)
@@ -1143,7 +1151,7 @@ class NimManager:
 							list.append(x)
 				if not list:
 					for x in self.satList:
-						if int(nim.advanced.sat[x[0]].lnb.value) != 0:
+						if x[0] in nim.advanced.sat and int(nim.advanced.sat[x[0]].lnb.value) != 0:
 							list.append(x)
 				for x in range(3605, 3607):
 					if int(nim.advanced.sat[x].lnb.value) != 0:
@@ -1220,6 +1228,8 @@ class NimManager:
 							list.append(x)
 				if not list:
 					for x in self.satList:
+						if x[0] not in nim.advanced.sat:
+							continue
 						lnbnum = int(nim.advanced.sat[x[0]].lnb.value)
 						if lnbnum != 0:
 							lnb = nim.advanced.lnb[lnbnum]
