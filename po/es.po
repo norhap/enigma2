@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-01 18:24+0100\n"
+"POT-Creation-Date: 2026-12-01 19:28+0100\n"
 "PO-Revision-Date: 2024-10-30 17:31+0100\n"
 "Last-Translator: Kuatto\n"
 "Language-Team: Álvaro <mi casa>\n"
@@ -12371,9 +12371,6 @@ msgstr "Configurar contraseña"
 
 msgid "Password:"
 msgstr "Contraseña:"
-
-msgid "Path not yet set: press MENU and choose"
-msgstr "Ruta aún no establecida: pulse MENU y elige"
 
 msgid "Pause"
 msgstr "Pausa"

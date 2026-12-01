@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Norhap Enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-01 18:24+0100\n"
+"POT-Creation-Date: 2026-12-01 19:28+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -12370,9 +12370,6 @@ msgid "Password setup"
 msgstr ""
 
 msgid "Password:"
-msgstr ""
-
-msgid "Path not yet set: press MENU and choose"
 msgstr ""
 
 msgid "Pause"

@@ -414,23 +414,8 @@ class LocationBox(Screen, NumericalTextInput, HelpableScreen):
 			if self.bookmarks and self.bookmarksList != sorted(self.bookmarks.value):
 				self.bookmarks.value = self.bookmarksList
 				self.bookmarks.save()
-				self.setPathInfoConfig(path)
 			self.disableTimer()
 			self.close(path)
-
-	def setPathInfoConfig(self, path):
-		if "net" in path and "/media/hdd/movie/" not in self.bookmarks.value or "autofs" in path and "/media/hdd/movie/" not in self.bookmarks.value:
-			if len(self.bookmarks.value) >= 1 and config.usage.default_path.value != path:
-				self.session.open(MessageBox, _("Path not yet set: press MENU and choose") + f" {path}", type=MessageBox.TYPE_ERROR, simple=True, default=False, timeout=10)
-				return
-		if "net" in path and "/media/hdd/movie/" in self.bookmarks.value or "autofs" in path and "/media/hdd/movie/" in self.bookmarks.value:
-			if len(self.bookmarks.value) >= 1 and config.usage.default_path.value != path:
-				self.session.open(MessageBox, _("Path not yet set: press MENU and choose") + f" {path}", type=MessageBox.TYPE_ERROR, simple=True, default=False, timeout=10)
-				return
-		if "timeshift" in path:
-			if len(self.bookmarks.value) >= 1 and config.usage.timeshift_path.value != path:
-				self.session.open(MessageBox, _("Path not yet set: press MENU and choose") + f" {path}", type=MessageBox.TYPE_ERROR, simple=True, default=False, timeout=10)
-				return
 
 	def keyNumberGlobal(self, digit):
 		self.timer.stop()
@@ -518,6 +503,11 @@ class TimeshiftLocationBox(LocationBox):
 
 	def selectConfirmed(self, answer):
 		if answer:
-			config.usage.timeshift_path.value = self.getCurrentSelection()
-			config.usage.timeshift_path.save()
+			path = self.getCurrentSelection()
+			selection = config.usage.timeshift_path
+			choices = selection.getSelectionList()
+			if path not in [value for value, description in choices]:
+				selection.setChoices(choices + [(path, path)], default=selection.default)
+			selection.value = path
+			selection.save()
 			LocationBox.selectConfirmed(self, answer)

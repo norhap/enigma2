@@ -44,16 +44,14 @@ class TimeshiftSettings(Setup):
 
 	def buildChoices(self, item, configEntry, path):
 		configList = config.usage.allowed_timeshift_paths.value[:]
-		if configEntry.saved_value and configEntry.saved_value not in configList:
-			configList.append(configEntry.saved_value)
-			configEntry.value = configEntry.saved_value
 		if path is None:
 			path = configEntry.value
-		if path and path not in configList:
-			configList.append(path)
+		for value in (configEntry.saved_value, configEntry.default, configEntry.value, path):
+			if value and value not in configList:
+				configList.append(value)
 		pathList = [(x, x) for x in configList]
-		configEntry.value = path
 		configEntry.setChoices(pathList, default=configEntry.default)
+		configEntry.value = path
 		print("[Timeshift] DEBUG %s: Current='%s', Default='%s', Choices='%s'" % (item, configEntry.value, configEntry.default, configList))
 
 	def pathSelect(self, path):

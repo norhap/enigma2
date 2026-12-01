@@ -26,7 +26,7 @@ class RecordingSettings(Setup):
 			self.pathStatus(self.getCurrentValue())
 		self["configActions"] = ActionMap(["ConfigListActions"], {
 			"select": self.keySelect,
-			"cancel": self.close,
+			"cancel": self.keyCancel,
 			"save": self.keySave,
 			"menu": self.keyMenu
 		}, -1)
@@ -63,16 +63,14 @@ class RecordingSettings(Setup):
 	def buildChoices(self, item, configEntry, path):
 		configList = config.movielist.videodirs.value[:]
 		styleList = [] if item == "DefaultPath" else self.styleKeys
-		if configEntry.saved_value and configEntry.saved_value not in styleList + configList:
-			configList.append(configEntry.saved_value)
-			configEntry.value = configEntry.saved_value
 		if path is None:
 			path = configEntry.value
-		if path and path not in styleList + configList:
-			configList.append(path)
+		for value in (configEntry.saved_value, configEntry.default, configEntry.value, path):
+			if value and value not in styleList + configList:
+				configList.append(value)
 		pathList = [(x, x) for x in configList] if item == "DefaultPath" else self.styles + [(x, x) for x in configList]
-		configEntry.value = path
 		configEntry.setChoices(pathList, default=configEntry.default)
+		configEntry.value = path
 		# print("[Recordings] DEBUG %s: Current='%s', Default='%s', Choices='%s'." % (item, configEntry.value, configEntry.default, styleList + configList))
 
 	def pathSelect(self, path):
