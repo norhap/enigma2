@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Norhap Enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-28 19:54+0100\n"
+"POT-Creation-Date: 2026-12-01 18:24+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -7739,6 +7739,9 @@ msgid "Force disabled"
 msgstr ""
 
 msgid "Force enabled"
+msgstr ""
+
+msgid "Force HTTP/1.1 for libsoup *"
 msgstr ""
 
 msgid "Force legacy signal stats"
@@ -19414,6 +19417,9 @@ msgid "Use HDMI pre-emphasis"
 msgstr ""
 
 msgid "Use HDMI-preemphasis"
+msgstr ""
+
+msgid "Use HTTP/1.1 instead of HTTP/2 for all libsoup connections in Enigma2, including IPTV and VOD. May reduce excessive memory use on affected streams. Restart Enigma2 to apply."
 msgstr ""
 
 msgid "Use HTTPS protocol"

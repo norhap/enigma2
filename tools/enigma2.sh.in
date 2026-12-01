@@ -75,6 +75,10 @@ fi
 
 # Enigma main loop.
 run_enigma() {
+	if grep -q '^config\.usage\.force_http1=True$' "@sysconfdir@/enigma2/settings"; then
+		export SOUP_FORCE_HTTP1=1
+		echo "[enigma2.sh] HTTP/1.1 forced for libsoup connections" >&2
+	fi
 	if [ "${COREDUMP_ENABLED}" = "1" ]; then
 		ulimit -c "${COREDUMPSIZE}" || echo "[enigma2.sh] Cannot set core dump size limit" >&2
 		echo 0x33 > /proc/self/coredump_filter

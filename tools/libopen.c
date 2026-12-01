@@ -1,3 +1,7 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <sys/socket.h>
@@ -9,6 +13,20 @@
 
 #undef DEBUG
 
+/* Avoid dlopen here: allocation tracers can re-enter their loader hooks. */
+static void *resolve_next_function(const char *name)
+{
+	dlerror();
+	void *function = dlsym(RTLD_NEXT, name);
+	const char *error = dlerror();
+	if (error || !function)
+	{
+		fprintf(stderr, "libopen: cannot resolve %s: %s\n", name, error ? error : "null function");
+		exit(1);
+	}
+	return function;
+}
+
 int open64(const char *pathname, int flags, ...)
 {
 	typedef int (*FUNC_PTR) (const char* pathname, int flags, ...);
@@ -19,19 +37,7 @@ int open64(const char *pathname, int flags, ...)
 	va_list ap;
 	if (!libc_open64)
 	{
-		void *handle;
-		char *error;
-		handle = dlopen("libc.so.6", RTLD_LAZY);
-		if (!handle)
-		{
-			fputs(dlerror(), stderr);
-			exit(1);
-		}
-		libc_open64 = (FUNC_PTR) dlsym(handle, "open64");
-		if ((error = dlerror()) != NULL) {
-			fprintf(stderr, "%s\n", error);
-			exit(1);
-		}
+		libc_open64 = (FUNC_PTR) resolve_next_function("open64");
 	}
 	needs_mode = flags & O_CREAT;
 #ifdef O_TMPFILE
@@ -71,19 +77,7 @@ int open(const char *pathname, int flags, ...)
 	va_list ap;
 	if (!libc_open)
 	{
-		void *handle;
-		char *error;
-		handle = dlopen("libc.so.6", RTLD_LAZY);
-		if (!handle)
-		{
-			fputs(dlerror(), stderr);
-			exit(1);
-		}
-		libc_open = (FUNC_PTR) dlsym(handle, "open");
-		if ((error = dlerror()) != NULL) {
-			fprintf(stderr, "%s\n", error);
-			exit(1);
-		}
+		libc_open = (FUNC_PTR) resolve_next_function("open");
 	}
 	needs_mode = flags & O_CREAT;
 #ifdef O_TMPFILE
@@ -120,19 +114,7 @@ FILE *fopen64(const char *pathname, const char *mode)
 	FILE *f=0;
 	if (!libc_fopen64)
 	{
-		void *handle;
-		char *error;
-		handle = dlopen("libc.so.6", RTLD_LAZY);
-		if (!handle)
-		{
-			fputs(dlerror(), stderr);
-			exit(1);
-		}
-		libc_fopen64 = (FUNC_PTR) dlsym(handle, "fopen64");
-		if ((error = dlerror()) != NULL) {
-			fprintf(stderr, "%s\n", error);
-			exit(1);
-		}
+		libc_fopen64 = (FUNC_PTR) resolve_next_function("fopen64");
 	}
 	f = libc_fopen64(pathname, mode);
 	if (f)
@@ -159,19 +141,7 @@ FILE *fopen(const char *pathname, const char *mode)
 	FILE *f=0;
 	if (!libc_fopen)
 	{
-		void *handle;
-		char *error;
-		handle = dlopen("libc.so.6", RTLD_LAZY);
-		if (!handle)
-		{
-			fputs(dlerror(), stderr);
-			exit(1);
-		}
-		libc_fopen = (FUNC_PTR) dlsym(handle, "fopen");
-		if ((error = dlerror()) != NULL) {
-			fprintf(stderr, "%s\n", error);
-			exit(1);
-		}
+		libc_fopen = (FUNC_PTR) resolve_next_function("fopen");
 	}
 	f = libc_fopen(pathname, mode);
 	if (f)
@@ -198,19 +168,7 @@ int socket(int domain, int type, int protocol)
 	int fd=-1;
 	if (!libc_socket)
 	{
-		void *handle;
-		char *error;
-		handle = dlopen("libc.so.6", RTLD_LAZY);
-		if (!handle)
-		{
-			fputs(dlerror(), stderr);
-			exit(1);
-		}
-		libc_socket = (FUNC_PTR) dlsym(handle, "socket");
-		if ((error = dlerror()) != NULL) {
-			fprintf(stderr, "%s\n", error);
-			exit(1);
-		}
+		libc_socket = (FUNC_PTR) resolve_next_function("socket");
 	}
 	fd = libc_socket(domain, type, protocol);
 	if (fd >= 0)
@@ -236,19 +194,7 @@ int accept(int sockfd, struct sockaddr *addr, socklen_t *addrlen)
 
 	if (!libc_accept)
 	{
-		void *handle;
-		char *error;
-		handle = dlopen("libc.so.6", RTLD_LAZY);
-		if (!handle)
-		{
-			fputs(dlerror(), stderr);
-			exit(1);
-		}
-		libc_accept = (FUNC_PTR) dlsym(handle, "accept");
-		if ((error = dlerror()) != NULL) {
-			fprintf(stderr, "%s\n", error);
-			exit(1);
-		}
+		libc_accept = (FUNC_PTR) resolve_next_function("accept");
 	}
 	fd = libc_accept(sockfd, addr, addrlen);
 	if (fd >= 0)
@@ -273,19 +219,7 @@ int socketpair(int d, int type, int protocol, int sv[2])
 	int ret=-1;
 	if (!libc_socketpair)
 	{
-		void *handle;
-		char *error;
-		handle = dlopen("libc.so.6", RTLD_LAZY);
-		if (!handle)
-		{
-			fputs(dlerror(), stderr);
-			exit(1);
-		}
-		libc_socketpair = (FUNC_PTR) dlsym(handle, "socketpair");
-		if ((error = dlerror()) != NULL) {
-			fprintf(stderr, "%s\n", error);
-			exit(1);
-		}
+		libc_socketpair = (FUNC_PTR) resolve_next_function("socketpair");
 	}
 	ret = libc_socketpair(d, type, protocol, sv);
 	if (!ret)
@@ -316,19 +250,7 @@ int pipe(int modus[2])
 	int ret=-1;
 	if (!libc_pipe)
 	{
-		void *handle;
-		char *error;
-		handle = dlopen("libc.so.6", RTLD_LAZY);
-		if (!handle)
-		{
-			fputs(dlerror(), stderr);
-			exit(1);
-		}
-		libc_pipe = (FUNC_PTR) dlsym(handle, "pipe");
-		if ((error = dlerror()) != NULL) {
-			fprintf(stderr, "%s\n", error);
-			exit(1);
-		}
+		libc_pipe = (FUNC_PTR) resolve_next_function("pipe");
 	}
 	ret = libc_pipe(modus);
 	if (!ret)

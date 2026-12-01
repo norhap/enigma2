@@ -495,6 +495,7 @@
 		<item level="2" text="Unscramble http streams from the server" description="When enabled, http streams are descrambled on the server side. The (remote) client receiver does not have to do descrambling. Default on.">config.streaming.descramble</item>
 		<item level="2" text="Require authentication for http streams" description="When enabled, authentication is required to watch http streams.">config.streaming.authentication</item>
 		<item level="2" text="Delay start http(s) stream" description="Define additional delay in milliseconds before start of http(s) streams, e.g. to connect a remote tuner, you use a complex system of DiSEqC.">config.usage.http_startdelay</item>
+		<item level="2" text="Force HTTP/1.1 for libsoup *" description="Use HTTP/1.1 instead of HTTP/2 for all libsoup connections in Enigma2, including IPTV and VOD. May reduce excessive memory use on affected streams. Restart Enigma2 to apply.">config.usage.force_http1</item>
 		<item level="2" text="Fan operation" description="Configure how the fan should operate" requires="Fan">config.usage.fan</item>
 		<item level="2" text="Fan speed" description="Configure the speed of the fan" requires="FanPWM">config.usage.fanspeed</item>
 		<item level="2" text="Config resolution of pictures" description="Select in which resolution pictures are displayed with picture viewer or movie player.">config.usage.pic_resolution</item>

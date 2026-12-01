@@ -566,6 +566,7 @@ def InitUsageConfig():
 
 	config.usage.http_startdelay = ConfigSelection(default=0, choices=choicelist)
 	config.usage.http_startdelay.addNotifier(setHttpStartDelay)
+	config.usage.force_http1 = ConfigYesNo(default=False)
 
 	def remote_fallback_changed(configElement):
 		if configElement.value:

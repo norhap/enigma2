@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-11-28 19:54+0100\n"
+"POT-Creation-Date: 2026-12-01 18:24+0100\n"
 "PO-Revision-Date: 2024-10-30 17:31+0100\n"
 "Last-Translator: Kuatto\n"
 "Language-Team: Álvaro <mi casa>\n"
@@ -7740,6 +7740,9 @@ msgstr "Deshabilitado forzar"
 
 msgid "Force enabled"
 msgstr "Habilitado forzar"
+
+msgid "Force HTTP/1.1 for libsoup *"
+msgstr "Forzar HTTP/1.1 en libsoup *"
 
 msgid "Force legacy signal stats"
 msgstr "Forzar estadísticas de señales heredadas"
@@ -19415,6 +19418,9 @@ msgstr "Use HDMI pre-énfasis"
 
 msgid "Use HDMI-preemphasis"
 msgstr "Use HDMI pre-énfasis"
+
+msgid "Use HTTP/1.1 instead of HTTP/2 for all libsoup connections in Enigma2, including IPTV and VOD. May reduce excessive memory use on affected streams. Restart Enigma2 to apply."
+msgstr "Usa HTTP/1.1 en lugar de HTTP/2 para todas las conexiones libsoup de Enigma2, incluidas IPTV y VOD. Puede reducir el consumo excesivo de memoria en las emisiones afectadas. Reinicia Enigma2 para aplicar el cambio."
 
 msgid "Use HTTPS protocol"
 msgstr "Usar el protocolo HTTPS"
