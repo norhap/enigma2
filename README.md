@@ -5,9 +5,9 @@
 
 ## Optional libsoup HTTP/1.1 workaround
 
-In Customize (Expert mode), enable "Force HTTP/1.1 for libsoup" and accept
-the GUI restart to work around excessive memory use on affected HTTP/2
-streams. This option is disabled by default (`config.usage.force_http1=False`).
+The "Force HTTP/1.1 for libsoup" option is enabled by default to work around
+excessive memory use on affected HTTP/2 streams. It can be changed in
+Customize (Expert mode); restart the GUI to apply changes.
 
 When enabled, the launcher sets `SOUP_FORCE_HTTP1=1` before starting Enigma2.
 It affects all libsoup connections in the process, including live IPTV and

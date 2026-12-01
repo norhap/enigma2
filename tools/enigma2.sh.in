@@ -75,7 +75,23 @@ fi
 
 # Enigma main loop.
 run_enigma() {
-	if grep -q '^config\.usage\.force_http1=True$' "@sysconfdir@/enigma2/settings"; then
+	FORCE_HTTP1=1
+	if [ -e "@sysconfdir@/enigma2/settings" ]; then
+		if ! FORCE_HTTP1=$(awk '
+			BEGIN { enabled = 1 }
+			/^config\.usage\.force_http1=/ {
+				value = substr($0, index($0, "=") + 1)
+				gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
+				value = tolower(value)
+				enabled = (value == "1" || value == "enable" || value == "enabled" || value == "on" || value == "true" || value == "yes")
+			}
+			END { print enabled }
+		' "@sysconfdir@/enigma2/settings"); then
+			echo "[enigma2.sh] Cannot read HTTP/1.1 setting" >&2
+			return 64
+		fi
+	fi
+	if [ "${FORCE_HTTP1}" = "1" ]; then
 		export SOUP_FORCE_HTTP1=1
 		echo "[enigma2.sh] HTTP/1.1 forced for libsoup connections" >&2
 	fi
