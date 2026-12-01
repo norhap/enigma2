@@ -19,3 +19,11 @@ An explicitly supplied `SOUP_FORCE_HTTP1` environment variable is still
 respected when the option is disabled; remove that external override too
 to restore normal negotiation. In libsoup, even a value of `0` enables the
 override because the variable's presence is what matters.
+
+## Reloading satellites
+
+When a client such as OpenWebif requests a transponder reload, Enigma2 also
+refreshes satellite choices and creates configuration entries for new
+satellites without a GUI restart. Copying an XML file alone does not trigger
+the reload. Configure new satellites and save the tuner settings to apply the
+antenna configuration; a reload does not automatically reconfigure tuners.

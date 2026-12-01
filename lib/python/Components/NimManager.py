@@ -287,7 +287,7 @@ class SecConfigure:
 						lnbSat[lnb].append(user_sat[0])
 		for x in self.NimManager.satList:
 			if x[0] not in config.Nims[slotid].advanced.sat:
-				continue  # Newly added satellites are configured after restart.
+				continue
 			lnb = int(config.Nims[slotid].advanced.sat[x[0]].lnb.value)
 			if lnb != 0:
 				print("[NimManager] SecConfigure: Add '%s' to '%s'." % (x[0], lnb))
@@ -810,20 +810,32 @@ class NimManager:
 			return orbpos + 1800
 
 	def readTransponders(self):
-		self.satList.clear()
 		self.cablesList.clear()
 		self.terrestrialsList.clear()
 		self.atscList.clear()
-		self.satellites = {}
-		self.transponders = {}
+		if not hasattr(self, "satellites"):
+			self.satellites = {}
+			self.transponders = {}
 		self.transponderscable = {}
 		self.transpondersterrestrial = {}
 		self.transpondersatsc = {}
 		db = eDVBDB.getInstance()
 		if self.hasNimType("DVB-S"):
 			print("[NimManager] Reading satellites.xml.")
-			db.readSatellites(self.satList, self.satellites, self.transponders)
-			self.satList.sort()  # Sort by orbpos.
+			satellites, names, transponders = [], {}, {}
+			if db.readSatellites(satellites, names, transponders):
+				satellites.sort()  # Sort by orbpos.
+				self.satList[:] = satellites
+				self.satellites = names
+				self.transponders = transponders
+				if hasattr(self, "_refreshSatelliteConfig"):
+					self._refreshSatelliteConfig()
+			else:
+				print("[NimManager] Unable to reload satellites.xml; keeping the previous satellite list.")
+		else:
+			self.satList.clear()
+			self.satellites = {}
+			self.transponders = {}
 		if self.hasNimType("DVB-C") or self.hasNimType("DVB-T"):
 			print("[NimManager] Reading cables.xml.")
 			db.readCables(self.cablesList, self.transponderscable)
@@ -1614,6 +1626,18 @@ def InitNimManager(nimmgr, update_slots=[]):
 		if exists("/proc/stb/frontend/%d/t2mirawmode" % slot):
 			open("/proc/stb/frontend/%d/t2mirawmode" % slot, "w").write(configElement.value)
 
+	def createAdvancedSatellite(nim, slot_id, position):
+		satellite = ConfigSubsection()
+		satellite.voltage = ConfigSelection(advanced_voltage_choices, "polarization")
+		satellite.tonemode = ConfigSelection(advanced_tonemode_choices, "band")
+		satellite.usals = ConfigYesNo(True)
+		satellite.rotorposition = ConfigInteger(default=1, limits=(1, 255))
+		lnb = ConfigSelection(advanced_lnb_choices, "0")
+		lnb.slot_id = slot_id
+		lnb.addNotifier(configLNBChanged)
+		satellite.lnb = lnb
+		nim.advanced.sat[position] = satellite
+
 	def createSatConfig(nim, slot_id):
 		nim.toneAmplitude = ConfigSelection([
 			("11", "340mV"),
@@ -1675,16 +1699,7 @@ def InitNimManager(nimmgr, update_slots=[]):
 		nim.advanced.lnb = ConfigSubDict()
 		nim.advanced.lnb[0] = ConfigNothing()
 		for x in nimmgr.satList:
-			tmp = ConfigSubsection()
-			tmp.voltage = ConfigSelection(advanced_voltage_choices, "polarization")
-			tmp.tonemode = ConfigSelection(advanced_tonemode_choices, "band")
-			tmp.usals = ConfigYesNo(True)
-			tmp.rotorposition = ConfigInteger(default=1, limits=(1, 255))
-			lnb = ConfigSelection(advanced_lnb_choices, "0")
-			lnb.slot_id = slot_id
-			lnb.addNotifier(configLNBChanged)
-			tmp.lnb = lnb
-			nim.advanced.sat[x[0]] = tmp
+			createAdvancedSatellite(nim, slot_id, x[0])
 		for x in range(3601, 3608):
 			tmp = ConfigSubsection()
 			tmp.voltage = ConfigSelection(advanced_voltage_choices, "polarization")
@@ -1698,6 +1713,32 @@ def InitNimManager(nimmgr, update_slots=[]):
 			lnb.addNotifier(configLNBChanged)
 			tmp.lnb = lnb
 			nim.advanced.sat[x] = tmp
+
+	def refreshSatelliteConfig():
+		def refreshChoices(selection, choices):
+			previous = dict(selection.getSelectionList())
+			available = {key for key, description in choices}
+			for key in (selection.value, selection.saved_value, selection.loadValue, selection.default):
+				if key is not None and key not in available and key in previous:
+					choices.append((key, previous[key]))
+					available.add(key)
+			selection.setChoices(choices, default=selection.default)
+			selection.value = selection.value
+
+		satellites = [(str(position), name) for position, name, flags in nimmgr.satList]
+		for slot in nimmgr.nim_slots:
+			if not slot.canBeCompatible("DVB-S"):
+				continue
+			nim = config.Nims[slot.slot]
+			for position, name, flags in nimmgr.satList:
+				if position not in nim.advanced.sat:
+					createAdvancedSatellite(nim, slot.slot, position)
+			simple = [("3600", _("Automatic")), ("3601", _("Nothing connected"))] + satellites
+			for selection in (nim.diseqcA, nim.diseqcB, nim.diseqcC, nim.diseqcD):
+				refreshChoices(selection, simple[:])
+			selection = nim.advanced.sats
+			special = [(key, name) for key, name in selection.getSelectionList() if int(key) >= 3600]
+			refreshChoices(selection, satellites + special)
 
 	def createCableConfig(nim, x):
 		list = [(x[0], x[0]) for x in nimmgr.cablesList]
@@ -1873,6 +1914,7 @@ def InitNimManager(nimmgr, update_slots=[]):
 			nim.configModeDVBC.addNotifier(boundFunction(combinedConfigChanged, nim, slot, slot_id), initial_call=False)
 			nim.configModeDVBT.addNotifier(boundFunction(combinedConfigChanged, nim, slot, slot_id), initial_call=False)
 			nim.configModeATSC.addNotifier(boundFunction(combinedConfigChanged, nim, slot, slot_id))
+	nimmgr._refreshSatelliteConfig = refreshSatelliteConfig
 	nimmgr.sec = SecConfigure(nimmgr)
 
 
