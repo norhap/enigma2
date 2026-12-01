@@ -12,7 +12,7 @@ from RecordTimer import AFTEREVENT, RecordTimerEntry
 from Components.ActionMap import ActionMap, HelpableActionMap, NumberActionMap
 from Components.Button import Button
 from Components.ChoiceList import ChoiceEntryComponent, ChoiceList
-from Components.config import ConfigLocations, ConfigSelection, ConfigInteger, ConfigSelectionNumber, ConfigSet, ConfigSubsection, ConfigText, ConfigYesNo, config
+from Components.config import ConfigLocations, ConfigSelection, ConfigInteger, ConfigSelectionNumber, ConfigSet, ConfigSubsection, ConfigText, ConfigYesNo, config, configfile
 from Components.DiskInfo import DiskInfo
 from Components.Harddisk import harddiskmanager
 from Components.Label import Label
@@ -2216,8 +2216,16 @@ class MovieSelection(Screen, HelpableScreen, SelectionEventInfo, InfoBarBase, Pr
 
 	def setNextMovieOffStatus(self):
 		config.usage.on_movie_eof.selectNext()
+		self.setMovieOffStatus(config.usage.on_movie_eof.value)
+
+	def setMovieOffStatus(self, movieoff):
+		config.usage.on_movie_eof.value = movieoff
 		self.settings["movieoff"] = config.usage.on_movie_eof.value
-		self.saveLocalSettings()
+		if config.movielist.settings_per_directory.value:
+			self.saveLocalSettings()
+		else:
+			config.usage.on_movie_eof.save()
+			configfile.save()
 
 	def can_movieoff_menu(self, item):
 		return True
@@ -2235,8 +2243,7 @@ class MovieSelection(Screen, HelpableScreen, SelectionEventInfo, InfoBarBase, Pr
 	def movieoffMenuCallback(self, choice):
 		if choice is None:
 			return
-		self.settings["movieoff"] = choice[1]
-		self.saveLocalSettings()
+		self.setMovieOffStatus(choice[1])
 		self.displayMovieOffStatus()
 
 	def createPlaylist(self):
