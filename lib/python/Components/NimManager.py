@@ -1133,6 +1133,7 @@ class NimManager:
 
 			if configMode == "simple":
 				dm = nim.diseqcMode.value
+
 				def addSelectedSatellite(selection):
 					position = selection.orbital_position
 					if position is not None and position < 3600:
