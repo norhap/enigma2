@@ -166,10 +166,12 @@ RESULT eBouquet::flushChanges()
 		}
 		f.sync();
 	}
-	rename((filename + ".writing").c_str(), filename.c_str());
+	/* [norhap] guard rename and unlink Last Scanned  */
+	if (rename((filename + ".writing").c_str(), filename.c_str()) < 0)
+		goto err;
 	return 0;
 err:
-	eDebug("[eBouquet] couldn't write file %s", m_filename.c_str());
+	eDebug("[eBouquet] couldn't write file %s: %m", m_filename.c_str());
 	return -1;
 }
 
