@@ -401,6 +401,8 @@ class TerrestrialTransponderSearchSupport:
 		if self.terrestrial_tunerName.startswith("Sundtek"):
 			self.terrestrial_search_session.close(True)
 		else:
+			if retval:
+				print("[ScanSetup] Terrestrial transponder search command exited with status", retval)
 			self.setTerrestrialTransponderData()
 			opt = self.terrestrialTransponderGetOpt()
 			if opt is None:
@@ -461,7 +463,7 @@ class TerrestrialTransponderSearchSupport:
 					if not hasattr(self, "scan_ter") or self.scan_ter.system.value != eDVBFrontendParametersTerrestrial.System_DVB_T2:  # do not scan if user selected DVB-T2 scan only
 						parm = eDVBFrontendParametersTerrestrial()
 						parm.frequency = int(data[1])
-						parm.bandwidth = self.terrestrialTransponderconvBandwidth_P(int(data[2]))
+						parm.bandwidth = int(data[2])
 						parm.inversion = parm.Inversion_Unknown
 						parm.code_rate_HP = parm.FEC_Auto
 						parm.code_rate_LP = parm.FEC_Auto
@@ -484,7 +486,7 @@ class TerrestrialTransponderSearchSupport:
 								continue
 							parm = eDVBFrontendParametersTerrestrial()
 							parm.frequency = int(data[1])
-							parm.bandwidth = self.terrestrialTransponderconvBandwidth_P(int(data[2]))
+							parm.bandwidth = int(data[2])
 							parm.inversion = parm.Inversion_Unknown
 							parm.code_rate_HP = parm.FEC_Auto
 							parm.code_rate_LP = parm.FEC_Auto
@@ -507,20 +509,9 @@ class TerrestrialTransponderSearchSupport:
 		for x in tpList:
 			if x[0] == 2:  # TERRESTRIAL
 				freq = x[1]  # frequency
-				bandWidth = self.terrestrialTransponderConvBandwidth_I(x[2])  # bandWidth
+				bandWidth = x[2] or 8000000  # bandWidth in Hz
 				parm = (freq, bandWidth)
 				searchList.append(parm)
-
-	def terrestrialTransponderConvBandwidth_I(self, _bandWidth):
-		bandWidth = {
-			eDVBFrontendParametersTerrestrial.Bandwidth_8MHz: 8000000,
-			eDVBFrontendParametersTerrestrial.Bandwidth_7MHz: 7000000,
-			eDVBFrontendParametersTerrestrial.Bandwidth_6MHz: 6000000,
-			eDVBFrontendParametersTerrestrial.Bandwidth_5MHz: 5000000,
-			eDVBFrontendParametersTerrestrial.Bandwidth_1_712MHz: 1712000,
-			eDVBFrontendParametersTerrestrial.Bandwidth_10MHz: 10000000,
-		}.get(_bandWidth, 8000000)
-		return bandWidth
 
 	def terrestrialTransponderconvBandwidth_P(self, _bandWidth):
 		bandWidth = {
@@ -563,6 +554,8 @@ class TerrestrialTransponderSearchSupport:
 				if self.session.pipshown:
 					self.session.infobar.showPiP()
 				if not self.tryGetRawFrontend(nim_idx):
+					print("[ScanSetup] Unable to allocate frontend for terrestrial transponder search", nim_idx)
+					self.setTerrestrialTransponderSearchResult(None)
 					self.terrestrialTransponderSearchFinished()
 					return
 		self.__tlist = []
@@ -1493,6 +1486,7 @@ class ScanSetup(ConfigListScreen, Screen, CableTransponderSearchSupport, Terrest
 				if nimmanager.getNimName(nim.slot).startswith("Sundtek") and self.scan_ter_complete_type.value == "all":
 					action = SEARCH_TERRESTRIAL2_TRANSPONDERS
 				elif SystemInfo["Blindscan_t2_available"] and self.scan_terrestrial_binary_scan.value and nim.isCompatible("DVB-T2") and len(self.terrestrialTransponderGetCmd(nim.slot)):
+					getInitialTerrestrialTransponderList(tlist, self.TerrestrialRegion.description[self.TerrestrialRegion.value], int(self.scan_ter.system.value))
 					action = SEARCH_TERRESTRIAL2_TRANSPONDERS
 				else:
 					getInitialTerrestrialTransponderList(tlist, self.TerrestrialRegion.description[self.TerrestrialRegion.value], int(self.scan_ter.system.value))
@@ -1542,6 +1536,7 @@ class ScanSetup(ConfigListScreen, Screen, CableTransponderSearchSupport, Terrest
 		elif action == SEARCH_TERRESTRIAL2_TRANSPONDERS:
 			self.flags = flags
 			self.feid = index_to_scan
+			self.tlist = tlist
 			self.startTerrestrialTransponderSearch(self.feid, nimmanager.getTerrestrialDescription(self.feid))
 
 	def setCableTransponderSearchResult(self, tlist):
@@ -1554,7 +1549,10 @@ class ScanSetup(ConfigListScreen, Screen, CableTransponderSearchSupport, Terrest
 			self.startScan(self.tlist, self.flags, self.feid)
 
 	def setTerrestrialTransponderSearchResult(self, tlist):
-		self.tlist = tlist
+		if tlist is None:
+			self.tlist = None
+		else:
+			self.tlist.extend(tlist)
 
 	def terrestrialTransponderSearchFinished(self):
 		if self.tlist is None:
@@ -1878,6 +1876,7 @@ class ScanSimple(ConfigListScreen, Screen, CableTransponderSearchSupport, Terres
 							networkid = config.Nims[nim.slot].cable.scan_networkid.value
 					if nim.isCompatible("DVB-T"):
 						if SystemInfo["Blindscan_t2_available"] and self.scan_terrestrial_binary_scan.value and nim.isCompatible("DVB-T2") and len(self.terrestrialTransponderGetCmd(nim.slot)):
+							getInitialTerrestrialTransponderList(tlist, nimmanager.getTerrestrialDescription(nim.slot))
 							action = SEARCH_TERRESTRIAL2_TRANSPONDERS
 						else:
 							getInitialTerrestrialTransponderList(tlist, nimmanager.getTerrestrialDescription(nim.slot))
@@ -1905,6 +1904,7 @@ class ScanSimple(ConfigListScreen, Screen, CableTransponderSearchSupport, Terres
 				elif action == SEARCH_TERRESTRIAL2_TRANSPONDERS:
 					self.flags = flags
 					self.feid = nim.slot
+					self.tlist = tlist
 					self.startTerrestrialTransponderSearch(nim.slot, nimmanager.getTerrestrialDescription(nim.slot))
 					return
 				else:
@@ -1937,7 +1937,8 @@ class ScanSimple(ConfigListScreen, Screen, CableTransponderSearchSupport, Terres
 
 	def setTerrestrialTransponderSearchResult(self, tlist):
 		if tlist is not None:
-			self.scanList.append({"transponders": tlist, "feid": self.feid, "flags": self.flags})
+			self.tlist.extend(tlist)
+			self.scanList.append({"transponders": self.tlist, "feid": self.feid, "flags": self.flags})
 
 	def terrestrialTransponderSearchFinished(self):
 		self.buildTransponderList()
