@@ -5,9 +5,9 @@ from enigma import iServiceInformation, iPlayableService, iPlayableServicePtr, e
 from Components.Element import cached
 from ServiceReference import resolveAlternate, ServiceReference
 from Tools.Directories import fileExists
+import Screens.InfoBar
 from Tools.Transponder import ConvertToHumanReadable, getChannelNumber
 from Components.NimManager import nimmanager
-import Screens.InfoBar
 
 
 class ServiceName(Converter):
@@ -83,9 +83,12 @@ class ServiceName(Converter):
 				refstr = info.getInfoString(iServiceInformation.sServiceref)
 				path = refstr and eServiceReference(refstr).getPath()
 				if path and fileExists("%s.meta" % path):
-					fd = open("%s.meta" % path)
-					refstr = fd.readline().strip()
-					fd.close()
+					try:
+						# Only the first line contains the service reference.
+						with open(f"{path}.meta", "rb") as fd:
+							refstr = fd.readline().decode("utf-8").strip() or refstr
+					except (OSError, UnicodeDecodeError):
+						pass  # Keep the playback reference if the metadata is unavailable.
 				return refstr
 			nref = resolveAlternate(service)
 			if nref:
