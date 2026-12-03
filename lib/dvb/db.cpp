@@ -138,8 +138,9 @@ RESULT eBouquet::moveService(const eServiceReference &ref, unsigned int pos)
 RESULT eBouquet::flushChanges()
 {
 	std::string filename = eEnv::resolve("${sysconfdir}/enigma2/" + m_filename);
+	std::string tempFilename = filename + ".writing";
 	{
-		CFile f((filename + ".writing").c_str(), "w");
+		CFile f(tempFilename, "w");
 		if (!f)
 			goto err;
 		if ( fprintf(f, "#NAME %s\r\n", m_bouquet_name.c_str()) < 0 )
@@ -164,14 +165,16 @@ RESULT eBouquet::flushChanges()
 					goto err;
 			}
 		}
-		f.sync();
+		// Buffered writes can fail only when flushed, for example on a full filesystem.
+		if (ferror(f) || fflush(f) != 0 || fsync(fileno(f)) != 0 || f.close() != 0)
+			goto err;
 	}
-	/* [norhap] guard rename and unlink Last Scanned  */
-	if (rename((filename + ".writing").c_str(), filename.c_str()) < 0)
+	if (rename(tempFilename.c_str(), filename.c_str()) < 0)
 		goto err;
 	return 0;
 err:
 	eDebug("[eBouquet] couldn't write file %s: %m", m_filename.c_str());
+	unlink(tempFilename.c_str());
 	return -1;
 }
 
