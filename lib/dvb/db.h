@@ -193,6 +193,7 @@ class eDVBDB: public iDVBChannelList
 #endif
 private:
 	void loadServiceListV5(FILE * f);
+	RESULT writeServicelist(const std::string &filename);
 	std::map<eServiceReferenceDVB, LCNData> m_lcnmap;
 public:
 	std::vector<eIPTVDBItem> iptv_services;
