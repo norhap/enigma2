@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Norhap Enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-01 19:28+0100\n"
+"POT-Creation-Date: 2026-12-03 23:03+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -4737,6 +4737,9 @@ msgid "Could not record due to busy tuner"
 msgstr ""
 
 msgid "Could not save configfile %s!"
+msgstr ""
+
+msgid "Could not save the channel list. Check the free space in internal storage."
 msgstr ""
 
 msgid "Country"
