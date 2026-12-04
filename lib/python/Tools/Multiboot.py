@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 from Components.Console import Console
-from os import rename, rmdir, sep
-from os.path import basename, exists, isfile, ismount, join
+from os import fsync, remove, rename, replace, rmdir, sep, sync
+from os.path import basename, exists, getsize, isfile, ismount, join, lexists
 from re import search
 from glob import glob
 from tempfile import mkdtemp
@@ -260,3 +260,176 @@ def getSlotCompileDate(imagedir):
 					date = fulldate[6:8] + '-' + fulldate[4:6] + '-' + fulldate[0:4]
 					break
 		return date
+
+
+# Vu+ kexec flash protection: ofgwrite deletes the target linuxrootfsN (rootfs and zImage) before untar, so a
+# failed untar leaves STARTUP pointing to a broken slot. While flashing, STARTUP points to slot0 (recovery) and
+# slot0 restores the original STARTUP on next boot only if the slot is bootable.
+KEXEC_FLASH_PENDING = "KEXEC_FLASH_PENDING"
+
+
+def _mountTmp(device):
+	mountdir = mkdtemp(prefix="Multiboot")
+	Console().ePopen(f"mount {device} {mountdir}")
+	if ismount(mountdir):
+		return mountdir
+	rmdir(mountdir)
+	return None
+
+
+def _umountTmp(mountdir):
+	if mountdir:
+		Console().ePopen(f"umount {mountdir}")
+		if not ismount(mountdir) and exists(mountdir):
+			rmdir(mountdir)
+
+
+def _readFile(path):
+	with open(path, "r") as fd:
+		return fd.read()
+
+
+def _writeFileSafe(path, content):
+	tmpfile = f"{path}.tmp"
+	with open(tmpfile, "w") as fd:
+		fd.write(content)
+		fd.flush()
+		fsync(fd.fileno())
+	replace(tmpfile, path)
+	sync()
+
+
+def _readKexecFlashPending(startupdir):
+	data = {}
+	for line in _readFile(join(startupdir, KEXEC_FLASH_PENDING)).splitlines():
+		if "=" in line:
+			key, value = line.split("=", 1)
+			data[key] = value
+	return data
+
+
+def _getKexecSlotFromStartup(startupline):
+	if "rootsubdir=" in startupline:
+		rootsubdir = getparam(startupline, "rootsubdir")
+		for slot, slotinfo in SystemInfo["canMultiBoot"].items():
+			if slotinfo.get("rootsubdir") == rootsubdir:
+				return slot
+	return -1
+
+
+def isKexecSlotBootable(slot, startupdir, kernelsize=0):
+	slotinfo = SystemInfo["canMultiBoot"].get(slot)
+	if not slotinfo or not slotinfo.get("kernel") or not slotinfo.get("device"):
+		return False
+	mountdir = startupdir if slotinfo["device"] == SystemInfo["MultibootStartupDevice"] else _mountTmp(slotinfo["device"])
+	if not mountdir:
+		return False
+	try:
+		rootdir = mountdir if slot == 0 else join(mountdir, slotinfo.get("rootsubdir") or "")
+		kernel = join(mountdir, slotinfo["kernel"].lstrip("/"))
+		if not isfile(kernel) or not lexists(join(rootdir, "sbin/init")):  # lexists: sbin/init is usually an absolute symlink.
+			return False
+		size = getsize(kernel)
+		# ofgwrite writes the zImage only after a successful untar, with the exact size of the image kernel.
+		return size == kernelsize if kernelsize else size > 0
+	except Exception as err:
+		print(f"[Multiboot][isKexecSlotBootable] slot {slot} error: {err}")
+		return False
+	finally:
+		if mountdir != startupdir:
+			_umountTmp(mountdir)
+
+
+def _disarmKexecFlashProtection(startupdir):
+	marker = join(startupdir, KEXEC_FLASH_PENDING)
+	if isfile(marker):
+		startupline = _readKexecFlashPending(startupdir).get("startup")
+		if startupline:
+			_writeFileSafe(join(startupdir, "STARTUP"), startupline)
+		remove(marker)
+		sync()
+
+
+def armKexecFlashProtection(slot, kernelsize=0):
+	if not SystemInfo["hasKexec"] or not slot or not SystemInfo["MultibootStartupDevice"] or 0 not in SystemInfo["canMultiBoot"]:
+		return False
+	startupdir = _mountTmp(SystemInfo["MultibootStartupDevice"])
+	if not startupdir:
+		return False
+	try:
+		startup = join(startupdir, "STARTUP")
+		recovery = join(startupdir, "STARTUP_RECOVERY")
+		if not isfile(startup) or not isfile(recovery) or not isKexecSlotBootable(0, startupdir):
+			print("[Multiboot][armKexecFlashProtection] slot0 recovery is not bootable, protection not armed")
+			return False
+		if isfile(join(startupdir, KEXEC_FLASH_PENDING)):  # Leftover of an interrupted flash: keep its original STARTUP.
+			startupline = _readKexecFlashPending(startupdir).get("startup", "")
+		else:
+			startupline = _readFile(startup).strip()
+		bootslot = _getKexecSlotFromStartup(startupline)
+		_writeFileSafe(join(startupdir, KEXEC_FLASH_PENDING), f"slot={slot}\nbootslot={bootslot}\nkernelsize={kernelsize}\nstartup={startupline}\n")
+		if exists(join(startupdir, "STARTUP_ONCE")):  # Initramfs reads STARTUP_ONCE before STARTUP.
+			remove(join(startupdir, "STARTUP_ONCE"))
+		recoveryline = _readFile(recovery)
+		_writeFileSafe(startup, recoveryline)
+		if _readFile(startup) != recoveryline:
+			raise OSError("STARTUP verification failed")
+		print(f"[Multiboot][armKexecFlashProtection] slot {slot} protected, STARTUP -> slot0, restore slot {bootslot}")
+		return True
+	except Exception as err:
+		print(f"[Multiboot][armKexecFlashProtection] error: {err}")
+		try:
+			_disarmKexecFlashProtection(startupdir)
+		except Exception as err:
+			print(f"[Multiboot][armKexecFlashProtection] restore error: {err}")
+		return False
+	finally:
+		_umountTmp(startupdir)
+
+
+def disarmKexecFlashProtection():
+	startupdir = _mountTmp(SystemInfo["MultibootStartupDevice"]) if SystemInfo["MultibootStartupDevice"] else None
+	if startupdir:
+		try:
+			_disarmKexecFlashProtection(startupdir)
+		except Exception as err:
+			print(f"[Multiboot][disarmKexecFlashProtection] error: {err}")
+		finally:
+			_umountTmp(startupdir)
+
+
+def checkKexecFlashPending(session):
+	if not SystemInfo["hasKexec"] or not SystemInfo["MultibootStartupDevice"] or getCurrentImage() != 0:
+		return
+	startupdir = _mountTmp(SystemInfo["MultibootStartupDevice"])
+	if not startupdir:
+		return
+	try:
+		if not isfile(join(startupdir, KEXEC_FLASH_PENDING)):
+			return
+		data = _readKexecFlashPending(startupdir)
+		flashedslot = int(data.get("slot", -1))
+		bootslot = int(data.get("bootslot", -1))
+		kernelsize = int(data.get("kernelsize", 0))
+		flashedok = isKexecSlotBootable(flashedslot, startupdir, kernelsize)
+		bootok = bootslot > 0 and data.get("startup") and isKexecSlotBootable(bootslot, startupdir, kernelsize if bootslot == flashedslot else 0)
+		if bootok:
+			_writeFileSafe(join(startupdir, "STARTUP"), data["startup"])
+		remove(join(startupdir, KEXEC_FLASH_PENDING))
+		sync()
+		print(f"[Multiboot][checkKexecFlashPending] flashed slot {flashedslot} ok={flashedok}, boot slot {bootslot} ok={bool(bootok)}")
+	except Exception as err:
+		print(f"[Multiboot][checkKexecFlashPending] error: {err}")
+		return
+	finally:
+		_umountTmp(startupdir)
+	from Screens.MessageBox import MessageBox
+	from Tools.Notifications import AddNotificationWithCallback, AddPopup
+	failed = _("The flash of slot %s did not finish correctly.\nThe receiver has been started in slot0 (Recovery) to avoid losing the boot.\nFlash the image again in slot %s.\n\nBoot log: /kexec-multiboot.log") % (flashedslot, flashedslot)
+	if bootok:
+		from Screens.Standby import QUIT_REBOOT, TryQuitMainloop
+		message = _("The flash of slot %s finished correctly.") % flashedslot if flashedok else failed
+		message += "\n\n" + _("Rebooting into slot %s...") % bootslot
+		AddNotificationWithCallback(lambda *args: session.open(TryQuitMainloop, QUIT_REBOOT), MessageBox, message, MessageBox.TYPE_INFO if flashedok else MessageBox.TYPE_ERROR, timeout=10)
+	elif not flashedok:
+		AddPopup(failed, MessageBox.TYPE_ERROR, 0)

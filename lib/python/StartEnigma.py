@@ -563,6 +563,9 @@ def runScreenTest():
 
 	config.misc.epgcache_filename.addNotifier(setEPGCachePath)
 	runNextScreen(session, screensToRun)
+	if MODEL.startswith("vu"):
+		from Tools.Multiboot import checkKexecFlashPending
+		checkKexecFlashPending(session)
 	enigma.eProfileWrite("Init:VolumeControl")
 	vol = VolumeControl(session)
 	enigma.eProfileWrite("Init:PowerKey")

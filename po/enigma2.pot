@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Norhap Enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-03 23:03+0100\n"
+"POT-Creation-Date: 2026-12-04 19:18+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -13621,6 +13621,9 @@ msgstr ""
 msgid "Reboot system now?"
 msgstr ""
 
+msgid "Rebooting into slot %s..."
+msgstr ""
+
 msgid "REC"
 msgstr ""
 
@@ -15125,6 +15128,9 @@ msgstr ""
 msgid "Select channel audio"
 msgstr ""
 
+msgid "Select channel set"
+msgstr ""
+
 msgid "Select channel to record from"
 msgstr ""
 
@@ -16373,6 +16379,9 @@ msgstr ""
 msgid "Show/Games show"
 msgstr ""
 
+msgid "Show/Hide channel name"
+msgstr ""
+
 msgid "Show/Hide focus bar"
 msgstr ""
 
@@ -16629,6 +16638,9 @@ msgid "Slot %s / FBC in %s"
 msgstr ""
 
 msgid "Slot %s / FBC virtual %s"
+msgstr ""
+
+msgid "Slot0 (Recovery) cannot be flashed online on Vu+ MultiBoot.\nPlease flash it via USB."
 msgstr ""
 
 msgid "Slovak"
@@ -17936,6 +17948,12 @@ msgstr ""
 msgid "The DVD standard doesn't support H.264 (HDTV) video streams. Do you want to create a special format data DVD (which will not play in stand-alone DVD players) instead?"
 msgstr ""
 
+msgid "The flash of slot %s did not finish correctly.\nThe receiver has been started in slot0 (Recovery) to avoid losing the boot.\nFlash the image again in slot %s.\n\nBoot log: /kexec-multiboot.log"
+msgstr ""
+
+msgid "The flash of slot %s finished correctly."
+msgstr ""
+
 msgid "The frame rate of the recording. Ideally, this will match the frame rate of the source or be an integer multiple. If in doubt, set to 60, which should work with most sources."
 msgstr ""
 
@@ -19039,6 +19057,9 @@ msgstr ""
 msgid "Umweltbewusstsein"
 msgstr ""
 
+msgid "Unable to access '%s'."
+msgstr ""
+
 msgid "Unable to backup settings as the AutoBackup plugin is missing, do you want to continue?"
 msgstr ""
 
@@ -19049,6 +19070,9 @@ msgid "Unable to complete - Kexec Multiboot files missing!"
 msgstr ""
 
 msgid "Unable to open tuner (%d)"
+msgstr ""
+
+msgid "Unable to prepare slot0 (Recovery) as safe boot during the flash.\nIf the flash fails, the receiver may not boot.\n\nDo you want to flash anyway?"
 msgstr ""
 
 msgid "Unable to reconnect to the stream. Please try the channel again later."

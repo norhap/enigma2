@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-03 23:03+0100\n"
+"POT-Creation-Date: 2026-12-04 19:18+0100\n"
 "PO-Revision-Date: 2024-10-30 17:31+0100\n"
 "Last-Translator: Kuatto\n"
 "Language-Team: Álvaro <mi casa>\n"
@@ -13621,6 +13621,9 @@ msgstr "reiniciar sistema"
 msgid "Reboot system now?"
 msgstr "¿Reiniciar sistema ahora?"
 
+msgid "Rebooting into slot %s..."
+msgstr "Reiniciando en el slot %s..."
+
 msgid "REC"
 msgstr "REC"
 
@@ -15125,6 +15128,9 @@ msgstr "Seleccionar Canal"
 msgid "Select channel audio"
 msgstr "Seleccione el canal de audio"
 
+msgid "Select channel set"
+msgstr "Seleccionar conjunto de canales"
+
 msgid "Select channel to record from"
 msgstr "Seleccionar canal desde el que grabar"
 
@@ -16373,6 +16379,9 @@ msgstr "Programa de concursos/Pasatiempos y ocio"
 msgid "Show/Games show"
 msgstr "Espectáculo/Programa de juegos"
 
+msgid "Show/Hide channel name"
+msgstr "Mostrar/Ocultar nombre del canal"
+
 msgid "Show/Hide focus bar"
 msgstr "Mostrar/Ocultar barra de enfoque"
 
@@ -16630,6 +16639,9 @@ msgstr "Slot %s / FBC en %s"
 
 msgid "Slot %s / FBC virtual %s"
 msgstr "Slot %s / FBC virtual %s"
+
+msgid "Slot0 (Recovery) cannot be flashed online on Vu+ MultiBoot.\nPlease flash it via USB."
+msgstr "El slot0 (Recovery) no se puede flashear online en Vu+ MultiBoot.\nPor favor, flashéalo por USB."
 
 msgid "Slovak"
 msgstr "Eslovaco"
@@ -17936,6 +17948,12 @@ msgstr "No se puede escribir en el directorio %s.\nEn su lugar, asegúrese de se
 msgid "The DVD standard doesn't support H.264 (HDTV) video streams. Do you want to create a special format data DVD (which will not play in stand-alone DVD players) instead?"
 msgstr "El estándar de DVD no admite transmisiones de video H.264 (HDTV). ¿Desea crear un DVD de datos de formato especial (que no se reproducirá en reproductores de DVD independientes) en su lugar?"
 
+msgid "The flash of slot %s did not finish correctly.\nThe receiver has been started in slot0 (Recovery) to avoid losing the boot.\nFlash the image again in slot %s.\n\nBoot log: /kexec-multiboot.log"
+msgstr "El flash del slot %s no terminó correctamente.\nEl receptor se ha iniciado en el slot0 (Recovery) para no perder el arranque.\nFlashea de nuevo la imagen en el slot %s.\n\nLog de arranque: /kexec-multiboot.log"
+
+msgid "The flash of slot %s finished correctly."
+msgstr "El flash del slot %s terminó correctamente."
+
 msgid "The frame rate of the recording. Ideally, this will match the frame rate of the source or be an integer multiple. If in doubt, set to 60, which should work with most sources."
 msgstr "La velocidad de fotogramas de la grabación. Idealmente, esto coincidirá con la velocidad de fotogramas de la fuente o será un múltiplo entero. En caso de duda, configúrelo en 60, que debería funcionar con la mayoría de las fuentes."
 
@@ -19039,6 +19057,9 @@ msgstr "Ukraniano"
 msgid "Umweltbewusstsein"
 msgstr "Ambiente de vida"
 
+msgid "Unable to access '%s'."
+msgstr "No es posible acceder a '%s'."
+
 msgid "Unable to backup settings as the AutoBackup plugin is missing, do you want to continue?"
 msgstr "No se puede realizar una copia de seguridad de la configuración porque falta el plugin AutoBackup, ¿desea continuar?"
 
@@ -19050,6 +19071,9 @@ msgstr "No se puede completar - ¡Faltan archivos Kexec Multiboot!"
 
 msgid "Unable to open tuner (%d)"
 msgstr "No se pudo abrir el sintonizador (%d)"
+
+msgid "Unable to prepare slot0 (Recovery) as safe boot during the flash.\nIf the flash fails, the receiver may not boot.\n\nDo you want to flash anyway?"
+msgstr "No se pudo preparar el slot0 (Recovery) como arranque seguro durante el flash.\nSi el flash falla, el receptor podría no arrancar.\n\n¿Quieres flashear de todos modos?"
 
 msgid "Unable to reconnect to the stream. Please try the channel again later."
 msgstr "No se puede volver a conectar al stream. Por favor, intenta acceder al canal nuevamente más tarde."

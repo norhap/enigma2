@@ -1,6 +1,6 @@
 from Screens.ChoiceBox import ChoiceBox
 from os import access, listdir, major, minor, mkdir, remove, rmdir, sep, stat, statvfs, walk, W_OK
-from os.path import exists, isdir, isfile, islink, ismount, join, normpath, splitext
+from os.path import exists, getsize, isdir, isfile, islink, ismount, join, normpath, splitext
 from json import load
 from zipfile import ZipFile
 from shutil import copyfile, rmtree
@@ -29,7 +29,7 @@ from Tools.Geolocation import geolocation
 from Tools.BoundFunction import boundFunction
 from Tools.Directories import resolveFilename, SCOPE_PLUGINS
 from Tools.Downloader import DownloadWithProgress
-from Tools.Multiboot import getImagelist, getCurrentImage, getCurrentImageMode, deleteImage, restoreImages
+from Tools.Multiboot import getImagelist, getCurrentImage, getCurrentImageMode, deleteImage, restoreImages, armKexecFlashProtection, disarmKexecFlashProtection
 from Components.Harddisk import harddiskmanager
 
 
@@ -248,6 +248,8 @@ class FlashImage(Screen):
 		self.containerofgwrite = None
 		self.getImageList = None
 		self.downloader = None
+		self.kexecProtection = False
+		self.flashingCurrentSlot = False
 		self.source = source
 		self.imagename = imagename
 		self.reasons = getReasons(session)
@@ -467,19 +469,35 @@ class FlashImage(Screen):
 			elif not SystemInfo["canMultiBoot"]:
 				command = f"/usr/bin/ofgwrite -k -r '{imagefiles}'"
 			else:  # kexec
-				if self.multibootslot == 0:
-					from boxbranding import getMachineMtdKernel, getMachineMtdRoot
-					kz0 = getMachineMtdKernel()
-					rz0 = getMachineMtdRoot()
-					command = f"/usr/bin/ofgwrite -kkz0 -rrz0 '{imagefiles}'"  # slot0 treat as kernel/root only multiboot receiver
-				if SystemInfo["HasKexecUSB"] and mtd and "mmcblk" not in mtd:
+				if self.multibootslot == 0:  # The MTD kernel holds the kexec loader and slot0 kernel is /zImage, ofgwrite cannot flash it online.
+					self.runOfgwrite(None, False, _("Slot0 (Recovery) cannot be flashed online on Vu+ MultiBoot.\nPlease flash it via USB."))
+					return
+				elif SystemInfo["HasKexecUSB"] and mtd and "mmcblk" not in mtd:
 					command = f"/usr/bin/ofgwrite -r{mtd} -kzImage -s'{MODEL[2:]}/linuxrootfs' -m{self.multibootslot} '{imagefiles}'"  # USB flash slot kexec
 				else:
 					command = f"/usr/bin/ofgwrite -k -r -m{self.multibootslot} '{imagefiles}'"  # eMMC flash slot kexec
+				kernelfiles = [x for x in listdir(imagefiles) if "kernel" in x and ".bin" in x]
+				kernelsize = getsize(join(imagefiles, kernelfiles[0])) if len(kernelfiles) == 1 else 0
+				self.flashingCurrentSlot = self.multibootslot == getCurrentImage()
+				self.kexecProtection = armKexecFlashProtection(self.multibootslot, kernelsize)
+				if not self.kexecProtection:
+					self.session.openWithCallback(boundFunction(self.runOfgwrite, command), MessageBox, _("Unable to prepare slot0 (Recovery) as safe boot during the flash.\nIf the flash fails, the receiver may not boot.\n\nDo you want to flash anyway?"), type=MessageBox.TYPE_YESNO, default=False, simple=True)
+					return
+			self.runOfgwrite(command)
+		else:
+			self.session.openWithCallback(self.abort, MessageBox, _("Image to install is invalid\n") + f"{self.imagename}", type=MessageBox.TYPE_ERROR, simple=True)
+
+	def runOfgwrite(self, command, answer=True, error=None):
+		if answer:
 			self.containerofgwrite = Console()
 			self.containerofgwrite.ePopen(command, self.FlashimageDone)
 		else:
-			self.session.openWithCallback(self.abort, MessageBox, _("Image to install is invalid\n") + f"{self.imagename}", type=MessageBox.TYPE_ERROR, simple=True)
+			if exists(self.unzippedimage):
+				Console().ePopen('rm -r -f ' + self.unzippedimage)
+			if error:
+				self.session.openWithCallback(self.abort, MessageBox, error, type=MessageBox.TYPE_ERROR, simple=True)
+			else:
+				self.abort()
 
 	def FlashimageDone(self, data, retval, extra_args):
 		try:
@@ -487,6 +505,10 @@ class FlashImage(Screen):
 				Console().ePopen('rm -r -f ' + self.unzippedimage)
 		except Exception as err:
 			print(str(err))
+		# When flashing the running slot ofgwrite daemonizes and returns 0 before flashing, so keep slot0 as boot.
+		if self.kexecProtection and (retval != 0 or not self.flashingCurrentSlot):
+			disarmKexecFlashProtection()
+			self.kexecProtection = False
 		self.containerofgwrite = None
 		if retval == 0:
 			self["header"].setText(_("Flashing image successful"))
