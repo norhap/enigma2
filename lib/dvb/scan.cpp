@@ -528,6 +528,7 @@ void eDVBScan::PMTready(int err)
 				int isaudio = 0, isvideo = 0, is_scrambled = 0, forced_audio = 0, forced_video = 0;
 				eDVBService::cacheID currentAudioCacheId = eDVBService::cMPEGAPID;
 				int currentVideoType = -1;  // -1 = MPEG2 (default)
+				bool hasBSSD = false, hasAudioCodecDescriptor = false;
 				switch ((*es)->getType())
 				{
 				case 0x1b: // AVC Video Stream (MPEG4 H264)
@@ -597,22 +598,27 @@ void eDVBScan::PMTready(int err)
 							case AAC_DESCRIPTOR:
 								isaudio = 1;
 								currentAudioCacheId = eDVBService::cAACAPID;
+								hasAudioCodecDescriptor = true;
 								break;
 							case AC3_DESCRIPTOR:
 								isaudio = 1;
 								currentAudioCacheId = eDVBService::cAC3PID;
+								hasAudioCodecDescriptor = true;
 								break;
 							case ENHANCED_AC3_DESCRIPTOR:
 								isaudio = 1;
 								currentAudioCacheId = eDVBService::cDDPPID;
+								hasAudioCodecDescriptor = true;
 								break;
 							case DTS_DESCRIPTOR:
 								isaudio = 1;
 								currentAudioCacheId = eDVBService::cDTSPID;
+								hasAudioCodecDescriptor = true;
 								break;
 							case AUDIO_STREAM_DESCRIPTOR:
 								isaudio = 1;
 								currentAudioCacheId = eDVBService::cMPEGAPID;
+								hasAudioCodecDescriptor = true;
 								break;
 							case 0x28: // TS_PSI_DT_AVC
 							case 0x1B: // TS_PSI_DT_MPEG4_Video
@@ -627,14 +633,20 @@ void eDVBScan::PMTready(int err)
 								case 0x44545331 ... 0x44545333: // DTS1/DTS2/DTS3
 									isaudio = 1;
 									currentAudioCacheId = eDVBService::cDTSPID;
+									hasAudioCodecDescriptor = true;
 									break;
 								case 0x41432d33: // == 'AC-3'
 									isaudio = 1;
 									currentAudioCacheId = eDVBService::cAC3PID;
+									hasAudioCodecDescriptor = true;
 									break;
 								case 0x42535344: // == 'BSSD' (LPCM)
+									hasBSSD = true;
+									break;
+								case 0x44524131: // == 'DRA1'
 									isaudio = 1;
-									currentAudioCacheId = eDVBService::cLPCMPID;
+									currentAudioCacheId = eDVBService::cDRAAPID;
+									hasAudioCodecDescriptor = true;
 									break;
 								case 0x56432d31: // == 'VC-1'
 									isvideo = 1;
@@ -642,6 +654,18 @@ void eDVBScan::PMTready(int err)
 								default:
 									break;
 								}
+							}
+								break;
+							case EXTENSION_DESCRIPTOR:
+							{
+								ExtensionDescriptor &d = (ExtensionDescriptor&)**desc;
+								if (d.getExtensionTag() == 0x15 && !isvideo && !isaudio) // AC-4
+								{
+									isaudio = 1;
+									currentAudioCacheId = eDVBService::cAC4PID;
+									hasAudioCodecDescriptor = true;
+								}
+								break;
 							}
 							default:
 								break;
@@ -658,6 +682,11 @@ void eDVBScan::PMTready(int err)
 					}
 				default:
 					break;
+				}
+				if (hasBSSD && !hasAudioCodecDescriptor)
+				{
+					isaudio = 1;
+					currentAudioCacheId = eDVBService::cLPCMPID;
 				}
 				if (isvideo)
 				{

@@ -209,6 +209,7 @@ int eDVBPMTParser::getProgramInfo(program &program)
 				case 0xEA: // TS_PSI_ST_SMPTE_VC1
 				{
 					int num_descriptors = 0;
+					bool hasBSSD = false, hasAudioCodecDescriptor = false, hasMpegAudioDescriptor = false;
 					for (const auto desc : *es->getDescriptors())
 					{
 						uint8_t tag = desc->getTag();
@@ -220,6 +221,7 @@ int eDVBPMTParser::getProgramInfo(program &program)
 							{
 							case AUDIO_STREAM_DESCRIPTOR:
 								isaudio = 1;
+								hasMpegAudioDescriptor = true;
 								break;
 							case VIDEO_STREAM_DESCRIPTOR:
 							{
@@ -291,23 +293,28 @@ int eDVBPMTParser::getProgramInfo(program &program)
 							case DTS_DESCRIPTOR:
 								isaudio = 1;
 								audio.type = audioStream::atDTS;
+								hasAudioCodecDescriptor = true;
 								break;
 							case 0x2B: // TS_PSI_DT_MPEG2_AAC
 								isaudio = 1;
 								audio.type = audioStream::atAAC; // MPEG2-AAC
+								hasAudioCodecDescriptor = true;
 								break;
 							case 0x1C: // TS_PSI_DT_MPEG4_Audio
 							case AAC_DESCRIPTOR:
 								isaudio = 1;
 								audio.type = audioStream::atAACHE; // MPEG4-AAC
+								hasAudioCodecDescriptor = true;
 								break;
 							case AC3_DESCRIPTOR:
 								isaudio = 1;
 								audio.type = audioStream::atAC3;
+								hasAudioCodecDescriptor = true;
 								break;
 							case ENHANCED_AC3_DESCRIPTOR:
 								isaudio = 1;
 								audio.type = audioStream::atDDP;
+								hasAudioCodecDescriptor = true;
 								break;
 							case REGISTRATION_DESCRIPTOR: /* some services don't have a separate AC3 descriptor */
 							{
@@ -317,18 +324,20 @@ int eDVBPMTParser::getProgramInfo(program &program)
 								case 0x44545331 ... 0x44545333: // DTS1/DTS2/DTS3
 									isaudio = 1;
 									audio.type = audioStream::atDTS;
+									hasAudioCodecDescriptor = true;
 									break;
 								case 0x41432d33: // == 'AC-3'
 									isaudio = 1;
 									audio.type = audioStream::atAC3;
+									hasAudioCodecDescriptor = true;
 									break;
 								case 0x42535344: // == 'BSSD' (LPCM)
-									isaudio = 1;
-									audio.type = audioStream::atLPCM;
+									hasBSSD = true;
 									break;
 								case 0x44524131: /* DRA is "DRA1" */
 									isaudio = 1;
 									audio.type = audioStream::atDRA;
+									hasAudioCodecDescriptor = true;
 									break;
 								case 0x56432d31: // == 'VC-1'
 								{
@@ -370,6 +379,7 @@ int eDVBPMTParser::getProgramInfo(program &program)
 									{
 										isaudio = 1;
 										audio.type = audioStream::atAC4;
+										hasAudioCodecDescriptor = true;
 									}
 									break;
 								default:
@@ -414,6 +424,12 @@ int eDVBPMTParser::getProgramInfo(program &program)
 						default:
 							break;
 						}
+					}
+					// A codec descriptor takes precedence over BSSD, regardless of order.
+					if (hasBSSD && !hasAudioCodecDescriptor)
+					{
+						isaudio = 1;
+						audio.type = hasMpegAudioDescriptor ? audioStream::atMPEG : audioStream::atLPCM;
 					}
 					if (!num_descriptors && streamtype == 0x06 && prev_audio)
 					{
