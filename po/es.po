@@ -7082,7 +7082,7 @@ msgid "Exif"
 msgstr "Exif"
 
 msgid "Exist are debug files.\nSpace used:"
-msgstr "No existen archivos debug o crash.\nEspacio usado:"
+msgstr "Existen archivos debug o crash.\nEspacio usado:"
 
 msgid "Exist are no debug files or crash."
 msgstr "No existen archivos debug o crash."
