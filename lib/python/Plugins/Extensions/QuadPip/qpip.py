@@ -8,11 +8,13 @@ from Components.Label import Label
 from Components.MenuList import MenuList
 from Components.Slider import Slider
 from Components.Sources.List import List
-from Components.SystemInfo import SystemInfo, BoxInfo
+from Components.Sources.StaticText import StaticText
+from Components.SystemInfo import BoxInfo
 from Tools.Directories import isPluginInstalled
 from Screens.ChannelSelection import ChannelSelectionBase
 from Screens.ChoiceBox import ChoiceBox
 from Screens.HelpMenu import HelpableScreen
+from Screens.InfoBarGenerics import streamrelay
 from Screens.MessageBox import MessageBox
 from Screens.QuadPiP import QuadPiP
 from Screens.Screen import Screen
@@ -46,7 +48,7 @@ class QuadPipChannelEntry:
 		return "idx : %d, name : %s, ch0 : %s, ch1 : %s, ch2 : %s, ch3 : %s" % (self.idx, self.name, self.channel.get("1"), self.channel.get("2"), self.channel.get("3"), self.channel.get("4"))
 
 	def __lt__(self, other):
-		return self.idx - other.idx
+		return self.idx < other.idx
 
 	def getName(self):
 		return self.name
@@ -592,6 +594,7 @@ class FocusShowHide:
 
 	def __init__(self):
 		self.__state = self.STATE_SHOWN
+		self.permanent = False
 		self.hideTimer = eTimer()
 		self.hideTimer.callback.append(self.hideTimerCB)
 		self.onLayoutFinish.append(self.startHideTimer)
@@ -606,32 +609,42 @@ class FocusShowHide:
 	def isShown(self):
 		return self.__state == self.STATE_SHOWN
 
-	def showFocus(self):
+	def showFocus(self, permanent=False):
 		self.show()
 		self.__state = self.STATE_SHOWN
-		self.startHideTimer()
+		if permanent:
+			self.permanent = True
+		if self.permanent:
+			self.hideTimer.stop()
+		else:
+			self.startHideTimer()
 
 	def hideFocus(self):
 		self.hideTimer.stop()
 		self.hide()
 		self.__state = self.STATE_HIDDEN
+		self.permanent = False
 
-	def toggleShow(self):
-		if self.__state == self.STATE_SHOWN:
+	def togglePermanent(self):
+		if self.permanent:
 			self.hideFocus()
-		elif self.__state == self.STATE_HIDDEN:
-			self.showFocus()
+		else:
+			self.showFocus(permanent=True)
 
 
 class QuadPipScreen(Screen, FocusShowHide, HelpableScreen):
 	skin = """
 		<screen position="0,0" size="%d,%d" backgroundColor="transparent" flags="wfNoBorder">
-			<widget name="ch1" position="240,240" zPosition="1" size="480,60" font="Regular; %d" horizontalAlignment="center" verticalAlignment="center" foregroundColor="white" backgroundColor="#ffffffff" borderWidth="2"/>
-			<widget name="ch2" position="1200,240" zPosition="1" size="480,60" font="Regular; %d" horizontalAlignment="center" verticalAlignment="center" foregroundColor="white" backgroundColor="#ffffffff" borderWidth="2"/>
-			<widget name="ch3" position="240,780" zPosition="1" size="480,60" font="Regular; %d" horizontalAlignment="center" verticalAlignment="center" foregroundColor="white" backgroundColor="#ffffffff" borderWidth="2"/>
-			<widget name="ch4" position="1200,780" zPosition="1" size="480,60" font="Regular; %d" horizontalAlignment="center" verticalAlignment="center" foregroundColor="white" backgroundColor="#ffffffff" borderWidth="2"/>
-			<widget name="text1" position="%d,%d" zPosition="2" size="%d,%d" font="Regular; %d" horizontalAlignment="left" verticalAlignment="center" borderWidth="2"/>
-			<widget name="text2" position="%d,%d" zPosition="2" size="%d,%d" font="Regular; %d" horizontalAlignment="left" verticalAlignment="center" borderWidth="2"/>
+			<widget name="ch1" position="240,240" zPosition="1" size="480,60" font="Regular; %d" horizontalAlignment="center" verticalAlignment="center" foregroundColor="white" backgroundColor="#ff000000" transparent="1" borderWidth="2" borderColor="#000000"/>
+			<widget name="ch2" position="1200,240" zPosition="1" size="480,60" font="Regular; %d" horizontalAlignment="center" verticalAlignment="center" foregroundColor="white" backgroundColor="#ff000000" transparent="1" borderWidth="2" borderColor="#000000"/>
+			<widget name="ch3" position="240,780" zPosition="1" size="480,60" font="Regular; %d" horizontalAlignment="center" verticalAlignment="center" foregroundColor="white" backgroundColor="#ff000000" transparent="1" borderWidth="2" borderColor="#000000"/>
+			<widget name="ch4" position="1200,780" zPosition="1" size="480,60" font="Regular; %d" horizontalAlignment="center" verticalAlignment="center" foregroundColor="white" backgroundColor="#ff000000" transparent="1" borderWidth="2" borderColor="#000000"/>
+			<widget name="keyRedBackground" position="%d,%d" size="%d,%d" zPosition="1" backgroundColor="#30000000"/>
+			<widget name="keyMenuBackground" position="%d,%d" size="%d,%d" zPosition="1" backgroundColor="#30000000"/>
+			<ePixmap pixmap="buttons/key_red.png" position="%d,%d" zPosition="3" size="%d,%d" alphaTest="blend" scale="1"/>
+			<widget source="key_red" render="Label" position="%d,%d" zPosition="2" size="%d,%d" font="Regular; %d" horizontalAlignment="left" verticalAlignment="center" foregroundColor="white" backgroundColor="#ff000000" transparent="1" borderWidth="2" borderColor="#000000"/>
+			<ePixmap pixmap="buttons/key_menu.png" position="%d,%d" zPosition="3" size="%d,%d" alphaTest="blend" scale="1"/>
+			<widget source="key_menu" render="Label" position="%d,%d" zPosition="2" size="%d,%d" font="Regular; %d" horizontalAlignment="right" verticalAlignment="center" foregroundColor="white" backgroundColor="#ff000000" transparent="1" borderWidth="2" borderColor="#000000"/>
 			<widget name="text3" conditional="text3" position="1000,550" zPosition="2" size="900,40" font="Regular; 30" foregroundColor="yellow" horizontalAlignment="left" verticalAlignment="center" borderWidth="2"/>
 			<widget name="focus" position="0,0" zPosition="-1" size="960,540" backgroundColor="#ffffffff" borderWidth="5" borderColor="#e61616" alphaTest="on" />
 		</screen>
@@ -644,10 +657,7 @@ class QuadPipScreen(Screen, FocusShowHide, HelpableScreen):
 		FocusShowHide.__init__(self)
 		HelpableScreen.__init__(self)
 		self.setTitle(_("Quad PiP Screen"))
-		if config.plugins.fccsetup.activate.value:
-			SystemInfo["FCCactive"] = True
-			config.plugins.fccsetup.activate.value = False
-			config.plugins.fccsetup.activate.save()
+		if BoxInfo.getItem("FCCactive", False):
 			self["text3"] = Label(_("FCC was disabled for Quad PiP"))
 		self["actions"] = HelpableActionMap(self, "QuadPipSetupActions",
 			{
@@ -671,6 +681,10 @@ class QuadPipScreen(Screen, FocusShowHide, HelpableScreen):
 		self["ch4"] = Label(" ")
 		self["text1"] = Label(_("  Red key : Show/Hide channel name"))
 		self["text2"] = Label(_("  Menu key : Select quad channel"))
+		self["key_red"] = StaticText(_("Show/Hide channel name"))
+		self["key_menu"] = StaticText(_("Select channel set"))
+		self["keyRedBackground"] = Label()
+		self["keyMenuBackground"] = Label()
 		self["focus"] = Slider(-1, -1)
 
 		self.currentPosition = 1  # 1~4
@@ -678,8 +692,9 @@ class QuadPipScreen(Screen, FocusShowHide, HelpableScreen):
 
 		self.skin = QuadPipScreen.skin % (self.session.desktop.size().width(), self.session.desktop.size().height(),
 			self.fontSize, self.fontSize, self.fontSize, self.fontSize,
-			self.text1Pos[0], self.text1Pos[1], self.text1Pos[2], self.text1Pos[3], self.fontSize,
-			self.text2Pos[0], self.text2Pos[1], self.text2Pos[2], self.text2Pos[3], self.fontSize)
+			*self.bar1Pos, *self.bar2Pos,
+			*self.key1Pos, *self.text1Pos, self.fontSize,
+			*self.key2Pos, *self.text2Pos, self.fontSize)
 		self.oldService = None
 		self.curChannel = None
 		self.curPlayAudio = -1
@@ -688,8 +703,10 @@ class QuadPipScreen(Screen, FocusShowHide, HelpableScreen):
 		self.qpipChannelList = quad_pip_channel_list_instance
 
 		self.oldFccEnable = False
-		self.oldMinitvEanble = False
+		self.oldMiniTVEnable = None
+		self.cleanupDone = False
 
+		self.onLayoutFinish.append(self.layoutButtons)
 		self.onLayoutFinish.append(self.layoutFinishedCB)
 
 		self.notSupportTimer = eTimer()
@@ -700,6 +717,28 @@ class QuadPipScreen(Screen, FocusShowHide, HelpableScreen):
 
 		self.forceToExitTimer = eTimer()
 		self.forceToExitTimer.callback.append(self.forceToExitTimerCB)
+
+		self.localStreams = False
+		self.pendingChannel = None
+		self.startTimer = eTimer()
+		self.startTimer.callback.append(self.startTimerCB)
+
+	def layoutButtons(self):
+		def textWidth(source):
+			renderer = source.downstream_elements[0] if source.downstream_elements else None
+			return renderer.instance.calculateSize().width() if renderer and renderer.instance else 0
+
+		pad = 10
+		width = textWidth(self["key_red"])
+		if width and self["keyRedBackground"].instance:
+			x = self.key1Pos[0] - pad
+			self["keyRedBackground"].resize(self.text1Pos[0] + width + pad - x, self.text1Pos[3])
+			self["keyRedBackground"].move(x, self.text1Pos[1])
+		width = textWidth(self["key_menu"])
+		if width and self["keyMenuBackground"].instance:
+			x = self.text2Pos[0] + self.text2Pos[2] - width - pad
+			self["keyMenuBackground"].resize(self.key2Pos[0] + self.key2Pos[2] + pad - x, self.text2Pos[3])
+			self["keyMenuBackground"].move(x, self.text2Pos[1])
 
 	def forceToExitTimerCB(self):
 		self.session.openWithCallback(self.close, MessageBox, _("Quad PiP is not available."), MessageBox.TYPE_ERROR)
@@ -716,6 +755,7 @@ class QuadPipScreen(Screen, FocusShowHide, HelpableScreen):
 			return
 
 		self.onClose.append(self.__onClose)
+		self.session.onShutdown.append(self.shutdownQuadPip)
 
 		if self.session.pipshown:  # try to disable pip
 			self.session.pipshown = False
@@ -724,13 +764,17 @@ class QuadPipScreen(Screen, FocusShowHide, HelpableScreen):
 		self.oldService = self.session.nav.getCurrentlyPlayingServiceReference()
 		self.session.nav.stopService()
 
-		if BoxInfo.getItem("FastChannelChange", False):
+		if BoxInfo.getItem("FCCactive", False):
 			self.disableFCC()
 
-		if BoxInfo.getItem("MiniTV", False):
+		if isPluginInstalled("MiniTV") and BoxInfo.getItem("MiniTV", False):
 			self.disableMiniTV()
 
-		ret = setDecoderMode("mosaic")
+		try:
+			ret = setDecoderMode("mosaic")
+		except OSError as err:
+			print("[QuadPip] Unable to enable mosaic decoder mode: %s" % err)
+			ret = False
 		if ret is not True:
 			self.forceToExitTimer.start(0, True)
 			return
@@ -743,18 +787,35 @@ class QuadPipScreen(Screen, FocusShowHide, HelpableScreen):
 			self.playLastChannel()
 
 	def __onClose(self):
+		if self.shutdownQuadPip in self.session.onShutdown:
+			self.session.onShutdown.remove(self.shutdownQuadPip)
+		self.cleanupQuadPip(False)
+
+	def shutdownQuadPip(self):
+		self.cleanupQuadPip(True)
+
+	def cleanupQuadPip(self, shutdown):
+		if self.cleanupDone:
+			return
+		self.cleanupDone = True
 		self.disableQuadPip()
-		setDecoderMode("normal")
+		try:
+			if not setDecoderMode("normal"):
+				print("[QuadPip] Unable to restore normal decoder mode.")
+		except OSError as err:
+			print("[QuadPip] Unable to restore normal decoder mode: %s" % err)
 
-		if isPluginInstalled("MiniTV") and BoxInfo.getItem("MiniTV", False):
-			self.enableMiniTV()
-		# if SystemInfo["FCCactive"]:
-			# self.enableFCC()
-		self.qpipChannelList.saveAll()
-		self.session.nav.playService(self.oldService)
-
-		self.qpipChannelList.saveAll()
-		self.session.nav.playService(self.oldService)
+		if shutdown and self.oldFccEnable:
+			config.plugins.fccsetup.activate.value = True
+		elif not shutdown:
+			self.enableFCC()
+		self.enableMiniTV()
+		try:
+			self.qpipChannelList.saveAll()
+		except OSError as err:
+			print("[QuadPip] Unable to save channels: %s" % err)
+		if not shutdown:
+			self.session.nav.playService(self.oldService)
 
 	def getChannelPosMap(self, w, h):
 		rectMap = {}
@@ -785,13 +846,21 @@ class QuadPipScreen(Screen, FocusShowHide, HelpableScreen):
 		self.labelPositionMap["ch3"] = (w / 8, h / 4 - h / 36 + h / 2, w / 4, h18)
 		self.labelPositionMap["ch4"] = (w / 8 + w / 2, h / 4 - h / 36 + h / 2, w / 4, h18)
 
-		self.decoderIdxMap = [None, 0, 1, 2, 3]
+		self.decoderIdxMap = [None, 2, 3, 4, 5] if BoxInfo.getItem("model") in ("dreamone", "dreamtwo") else [None, 0, 1, 2, 3]
 
 		self.fontSize = {1080: 40, 720: 28, 576: 18}.get(h, 40)
-		ww = int(w / 2 - 10)
-		L = int(w / 2 + 5)
-		self.text1Pos = (L, h - h18 - h18, ww, h18)
-		self.text2Pos = (L, h - h18, ww, h18)
+		keyW = int(self.fontSize * 1.25)
+		keyH = int(keyW * 5 / 7)
+		y = h - h18 - 15
+		keyY = y + (h18 - keyH) // 2
+		barW = int(w / 2 - 30)
+		textW = barW - keyW - 30
+		self.bar1Pos = (15, y, barW, h18)
+		self.bar2Pos = (int(w / 2 + 15), y, barW, h18)
+		self.key1Pos = (25, keyY, keyW, keyH)
+		self.text1Pos = (25 + keyW + 10, y, textW, h18)
+		self.key2Pos = (w - 25 - keyW, keyY, keyW, keyH)
+		self.text2Pos = (w - 35 - keyW - textW, y, textW, h18)
 
 	def moveFrame(self):
 		self.showFocus()
@@ -819,9 +888,6 @@ class QuadPipScreen(Screen, FocusShowHide, HelpableScreen):
 		self["ch4"].resize(int(ch4_posMap[2]), int(ch4_posMap[3]))
 
 	def keyExit(self):
-		if SystemInfo["FCCactive"]:
-			config.plugins.fccsetup.activate.value = True
-			config.plugins.fccsetup.activate.save()
 		self.close()
 
 	def keyOk(self):
@@ -872,7 +938,7 @@ class QuadPipScreen(Screen, FocusShowHide, HelpableScreen):
 		self.playLastChannel()
 
 	def KeyRed(self):
-		self.toggleShow()
+		self.togglePermanent()
 
 	def selectPosition(self, pos):
 		self.currentPosition = pos
@@ -880,22 +946,27 @@ class QuadPipScreen(Screen, FocusShowHide, HelpableScreen):
 		self.selectAudio()
 
 	def selectAudio(self):
-		if self.curPlayAudio == -1:
+		if not self.session.qPips:
 			return
 
 		if self.curPlayAudio != self.currentPosition:
-			if self.session.qPips and len(self.session.qPips) >= self.currentPosition:
+			if self.curPlayAudio != -1:
 				self.playAudio(self.curPlayAudio, False)
-				self.playAudio(self.currentPosition, True)
+			self.playAudio(self.currentPosition, True)
 
 	def disableQuadPip(self):
 		if self.session.qPips is not None:
 			for qPip in self.session.qPips:
-				del qPip
+				if qPip is not None:
+					self.session.deleteDialog(qPip)
 
 			self.session.qPips = None
 			self.curPlayAudio = -1
 
+		self.startTimer.stop()
+		self.pendingChannel = None
+		self.localStreams = False
+		self.curChannel = None
 		self.updateChannelName(None)
 
 	def ChannelSelectCB(self):
@@ -923,20 +994,33 @@ class QuadPipScreen(Screen, FocusShowHide, HelpableScreen):
 		if self.curChannel and self.curChannel == channel.channel:
 			return
 
+		localStreams = self.localStreams or self.pendingChannel is not None
 		self.disableQuadPip()
 		self.selectPosition(1)
 
 		self.curChannel = channel.channel.copy()
+		self.session.qPips = [None] * 4
+		if localStreams:
+			self.pendingChannel = channel
+			self.startTimer.start(300, True)
+		else:
+			self.startChannel(channel)
 
-		self.session.qPips = []
+	def startTimerCB(self):
+		channel = self.pendingChannel
+		self.pendingChannel = None
+		if channel is not None and self.session.qPips is not None:
+			self.startChannel(channel)
+
+	def startChannel(self, channel):
 		for idx in list(range(1, 5)):
 			chInfo = channel.getChannel(str(idx))
 			if chInfo is None:
 				continue
 
 			(sname, sref) = chInfo
-
-			qPipShown = False
+			if "%3a//127.0.0.1" in sref.lower() or "%3a//localhost" in sref.lower() or streamrelay.checkService(eServiceReference(sref)):
+				self.localStreams = True
 
 			decoderIdx = self.decoderIdxMap[idx]
 			pos = self.eVideoPosMap[idx]
@@ -949,60 +1033,56 @@ class QuadPipScreen(Screen, FocusShowHide, HelpableScreen):
 			isPlayAudio = False
 			if self.currentPosition == idx:
 				isPlayAudio = True
-				self.curPlayAudio = idx
 
 			if qPipInstance.playService(eServiceReference(sref), isPlayAudio):
-				self.session.qPips.append(qPipInstance)
+				self.session.qPips[idx - 1] = qPipInstance
+				if isPlayAudio:
+					self.curPlayAudio = idx
 			else:
 				print("play failed, %s" % sref)
-				del qPipInstance
+				self.session.deleteDialog(qPipInstance)
 
 		self.updateChannelName(channel)
 		self.showFocus()
 
 	def playAudio(self, idx, value):
 		qPipInstance = self.session.qPips[idx - 1]
-		qPipInstance.setQpipMode(True, value)
-
-		if value:
-			self.curPlayAudio = idx
-		else:
-			self.curPlayAudio = -1
+		if qPipInstance is not None:
+			qPipInstance.setQpipMode(True, value)
+			if value:
+				self.curPlayAudio = idx
+			else:
+				self.curPlayAudio = -1
 
 	def updateChannelName(self, channel):
 		for idx in list(range(1, 5)):
 			self["ch%d" % idx].setText((channel and channel.getChannelName(str(idx))) or _("No channel"))
 
 	def disableFCC(self):
-		try:
-			self.oldFccEnable = config.plugins.fccsetup.activate.value
-			if self.oldFccEnable:
-				config.plugins.fccsetup.activate.value = False
-				from Plugins.SystemPlugins.FastChannelChange.plugin import FCCChanged
-				FCCChanged()
-		except:
-			self.oldFccEnable = False
+		from Plugins.SystemPlugins.FastChannelChange.plugin import FCCChanged
+		self.oldFccEnable = config.plugins.fccsetup.activate.value
+		if self.oldFccEnable:
+			config.plugins.fccsetup.activate.value = False
+			FCCChanged()
 
 	def enableFCC(self):
 		if self.oldFccEnable:
-			try:
-				config.plugins.fccsetup.activate.value = self.oldFccEnable
-				from Plugins.SystemPlugins.FastChannelChange.plugin import FCCChanged
-				FCCChanged()
-			except:
-				pass
+			from Plugins.SystemPlugins.FastChannelChange.plugin import FCCChanged
+			config.plugins.fccsetup.activate.value = True
+			FCCChanged()
+			self.oldFccEnable = False
 
 	def disableMiniTV(self):
 		try:
-			self.oldMinitvEanble = config.plugins.minitv.enable.value
-			if self.oldMinitvEanble:
-				config.plugins.minitv.enable.value = False
-		except:
-			self.oldFccEnable = False
+			self.oldMiniTVEnable = config.plugins.minitv.enable.value
+			if self.oldMiniTVEnable == "enable":
+				config.plugins.minitv.enable.value = "disable"
+		except (AttributeError, OSError) as err:
+			print("[QuadPip] Unable to disable MiniTV: %s" % err)
 
 	def enableMiniTV(self):
-		if self.oldMinitvEanble:
+		if self.oldMiniTVEnable is not None:
 			try:
-				config.plugins.minitv.enable.value = self.oldMinitvEanble
-			except:
-				pass
+				config.plugins.minitv.enable.value = self.oldMiniTVEnable
+			except (AttributeError, OSError) as err:
+				print("[QuadPip] Unable to restore MiniTV: %s" % err)
