@@ -1,13 +1,14 @@
 # Generic Screen to select a path/filename combination
 
 from os import sep, lstat, statvfs
-from os.path import exists, isdir, join
+from os.path import dirname, exists, isdir, join, normpath
 
 from enigma import eTimer
 
 from Components.ActionMap import HelpableActionMap, HelpableNumberActionMap
 from Components.config import config
-from Components.FileList import FileList
+from Components.Console import Console
+from Components.FileList import AUTOFS_ROOT, FileList
 from Components.Label import Label
 from Components.MenuList import MenuList
 from Components.Sources.StaticText import StaticText
@@ -101,6 +102,8 @@ class LocationBox(Screen, NumericalTextInput, HelpableScreen):
 		self.timerType = 0
 		self.quickSelect = ""
 		self.quickSelectPos = -1
+		self.mountCheck = None
+		self.onClose.append(self.cancelMountCheck)
 
 		class LocationBoxActionMap(HelpableActionMap):  # Custom action handler.
 			def __init__(self, parent, context, actions=None, prio=0, description=None):
@@ -385,16 +388,48 @@ class LocationBox(Screen, NumericalTextInput, HelpableScreen):
 	def enter(self):
 		if self.currList == "filelist":
 			if self["filelist"].canDescent():
-				self["filelist"].descent()
-				self.updateTarget()
+				self.accessDirectory(self.enterDirectory)
 		else:
 			self.select()
+
+	def enterDirectory(self):
+		self["filelist"].descent()
+		self.updateTarget()
+
+	def cancelMountCheck(self):
+		check = getattr(self, "mountCheck", None)
+		self.mountCheck = None
+		if check:
+			check.killAll()
+
+	def accessDirectory(self, callback):
+		self.cancelMountCheck()
+		directory = self.getCurrentSelection()
+		if not (self.currList == "filelist" and self["filelist"].getCurrentDirectory() is None and directory and dirname(normpath(directory)) == AUTOFS_ROOT):
+			callback()
+			return
+
+		def accessDone(data, retVal, extra):
+			if getattr(self, "mountCheck", None) is not check:
+				return
+			self.mountCheck = None
+			if self.execing and self.currList == "filelist" and self["filelist"].getSelection() and self.getCurrentSelection() == directory:
+				if retVal:
+					self.session.showInfo(_("Unable to access '%s'.") % directory)
+				else:
+					callback()
+
+		self.mountCheck = check = Console()
+		check.ePopen(("/usr/bin/test", "test", "-d", join(directory, ".")), accessDone)
 
 	def cancel(self):
 		self.disableTimer()
 		self.close(None)
 
 	def select(self):
+		self.accessDirectory(self.selectDirectory)
+
+	def selectDirectory(self):
 		currentFolder = self.getCurrentSelection()
 		if currentFolder is not None:  # Do nothing unless current directory is valid.
 			if self.minFree is None:  # Check if we need to have a minimum of free space available.

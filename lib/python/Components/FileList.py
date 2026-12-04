@@ -1,5 +1,5 @@
 from os import listdir
-from os.path import basename, dirname, isdir, join, normpath, realpath, exists
+from os.path import basename, dirname, isdir, ismount, join, normpath, realpath, exists
 from re import compile
 
 from enigma import BT_SCALE, BT_VALIGN_CENTER, RT_HALIGN_LEFT, RT_VALIGN_CENTER, eListboxPythonMultiContent, eServiceCenter, eServiceReference, gFont
@@ -9,6 +9,8 @@ from Components.Harddisk import harddiskmanager
 from Components.MenuList import MenuList
 from Tools.Directories import SCOPE_GUISKIN, resolveFilename
 from Tools.LoadPixmap import LoadPixmap
+
+AUTOFS_ROOT = "/media/autofs"
 
 EXTENSIONS = {
 	"dts": "music",
@@ -167,6 +169,29 @@ class FileList(MenuList):
 				return True
 		return False
 
+	def getStorageDevices(self):
+		devices = {}
+		for partition in harddiskmanager.getMountedPartitions():
+			devices.setdefault(normpath(partition.mountpoint), partition.description)
+		if ismount(AUTOFS_ROOT):
+			try:
+				for name in listdir(AUTOFS_ROOT):
+					devices.setdefault(join(AUTOFS_ROOT, name), name)
+			except OSError as err:
+				print("[FileList] Unable to list '%s': %s" % (AUTOFS_ROOT, err))
+		self.mountpoints = sorted((join(path, "") for path in devices), reverse=True)
+		for path, description in devices.items():
+			mountpoint = join(path, "")
+			if mountpoint in self.inhibitMounts or path in self.inhibitMounts:
+				continue
+			if dirname(path) == AUTOFS_ROOT:
+				# Resolving the share itself would trigger an automount while listing.
+				inhibited = any(path.startswith(parent) for parent in self.inhibitDirs)
+			else:
+				inhibited = self.inParentDirs(mountpoint, self.inhibitDirs)
+			if not inhibited:
+				yield description, mountpoint
+
 	def changeDir(self, directory, select=None):
 		self.list = []
 
@@ -181,10 +206,8 @@ class FileList(MenuList):
 		files = []
 
 		if directory is None and self.showMountpoints:  # present available mountpoints
-			for p in harddiskmanager.getMountedPartitions():
-				path = join(p.mountpoint, "")
-				if path not in self.inhibitMounts and not self.inParentDirs(path, self.inhibitDirs):
-					self.list.append(FileEntryComponent(name=p.description, absolute=path, isDir=True))
+			for description, path in self.getStorageDevices():
+				self.list.append(FileEntryComponent(name=description, absolute=path, isDir=True))
 			files = []
 			directories = []
 		elif directory is None:
@@ -397,10 +420,8 @@ class MultiFileSelectList(FileList):
 		files = []
 
 		if directory is None and self.showMountpoints:  # present available mountpoints
-			for p in harddiskmanager.getMountedPartitions():
-				path = join(p.mountpoint, "")
-				if path not in self.inhibitMounts and not self.inParentDirs(path, self.inhibitDirs):
-					self.list.append(MultiFileSelectEntryComponent(name=p.description, absolute=path, isDir=True))
+			for description, path in self.getStorageDevices():
+				self.list.append(MultiFileSelectEntryComponent(name=description, absolute=path, isDir=True))
 			files = []
 			directories = []
 		elif directory is None:
