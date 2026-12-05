@@ -701,7 +701,7 @@ class NimSetup(Setup, ServiceStopScreen):
 			# their menu gating and position list in sync when a tuner is changed
 			# without requiring an Enigma2 restart.
 			from Components.RTLSDR import updateDABBoxInfo  # noqa: E402
-			updateDABBoxInfo()
+			updateDABBoxInfo(refreshUSB=False)
 		showrotorpositionChoicesUpdate(update=True)
 		preferredTunerChoicesUpdate(update=True)
 
