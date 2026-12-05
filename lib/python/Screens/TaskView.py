@@ -85,6 +85,7 @@ class JobView(InfoBarNotifications, ConfigListScreen, Screen):
 	def windowShow(self):
 		job_manager.visible = True
 		self.job.state_changed.append(self.state_changed)
+		self.state_changed()
 
 	def windowHide(self):
 		job_manager.visible = False
@@ -93,6 +94,8 @@ class JobView(InfoBarNotifications, ConfigListScreen, Screen):
 
 	def state_changed(self):
 		j = self.job
+		previous_status = getattr(self, "_lastJobStatus", None)
+		self._lastJobStatus = j.status
 		self["job_progress"].range = j.end
 		self["summary_job_progress"].range = j.end
 		self["job_progress"].value = j.progress
@@ -106,7 +109,8 @@ class JobView(InfoBarNotifications, ConfigListScreen, Screen):
 			self["job_task"].text = ""
 			self["summary_job_task"].text = j.getStatustext()
 		if j.status in (j.FINISHED, j.FAILED):
-			self.performAfterEvent()
+			if previous_status != j.status:
+				self.performAfterEvent()
 			self.backgroundable = False
 			self["key_blue"].setText("")
 			if j.status == j.FINISHED:
