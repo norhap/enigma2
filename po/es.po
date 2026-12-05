@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-04 19:18+0100\n"
+"POT-Creation-Date: 2026-12-05 01:33+0100\n"
 "PO-Revision-Date: 2024-10-30 17:31+0100\n"
 "Last-Translator: Kuatto\n"
 "Language-Team: Álvaro <mi casa>\n"
@@ -15905,6 +15905,9 @@ msgstr "Mostrar - Alternar PiP"
 msgid "Show - Toggle PiP (Enable in LCD MiniTV)"
 msgstr "Mostrar - Alternar PiP (Habilitado en LCD MiniTV)"
 
+msgid "Show a fading notification when an external device is connected"
+msgstr "Muestra una notificación que se desvanece al conectar un dispositivo externo"
+
 msgid "Show additional slider value"
 msgstr "Mostrar valor adicional del control en barra deslizante"
 
@@ -16054,9 +16057,6 @@ msgstr "Mostrar selección de extensión"
 
 msgid "Show extensions"
 msgstr "Mostrar extensiones"
-
-msgid "Show faded notification without list"
-msgstr "Mostrar notificación desvanecido sin lista"
 
 msgid "Show Favorites"
 msgstr "Mostrar Favoritos"
@@ -20268,8 +20268,8 @@ msgstr "Cuando está habilitado, es posible abandonar el reproductor de películ
 msgid "When enabled, it will automatically play to the last saved radio service when switching to radio mode."
 msgstr "Cuando está habilitado, se reproducirá automáticamente el último canal de radio guardado al cambiar al modo de radio."
 
-msgid "When enabled, it will only display a notification that fades away after a short period, without showing a list (e.g. when connecting a storage device)."
-msgstr "Cuando está habilitado, solo mostrará una notificación que se desvanece tras un breve periodo, sin mostrar una lista (por ejemplo, al conectar un dispositivo de almacenamiento)."
+msgid "When enabled, it will only display a notification that fades away after a short period when an external device is connected, without showing a list of actions."
+msgstr "Cuando está habilitado, al conectar un dispositivo externo, solo mostrará una notificación que se desvanece tras un breve periodo, sin presentar una lista de acciones."
 
 msgid "When enabled, measure power consumption to detect when the rotor stops turning (when supported by the tuner)."
 msgstr "Cuando esté habilitado, mida el consumo de energía para detectar cuándo el motor deja de girar (cuando es compatible con el sintonizador)."

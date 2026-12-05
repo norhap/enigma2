@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Norhap Enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-04 19:18+0100\n"
+"POT-Creation-Date: 2026-12-05 01:33+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -15905,6 +15905,9 @@ msgstr ""
 msgid "Show - Toggle PiP (Enable in LCD MiniTV)"
 msgstr ""
 
+msgid "Show a fading notification when an external device is connected"
+msgstr ""
+
 msgid "Show additional slider value"
 msgstr ""
 
@@ -16053,9 +16056,6 @@ msgid "Show extension selection"
 msgstr ""
 
 msgid "Show extensions"
-msgstr ""
-
-msgid "Show faded notification without list"
 msgstr ""
 
 msgid "Show Favorites"
@@ -20268,7 +20268,7 @@ msgstr ""
 msgid "When enabled, it will automatically play to the last saved radio service when switching to radio mode."
 msgstr ""
 
-msgid "When enabled, it will only display a notification that fades away after a short period, without showing a list (e.g. when connecting a storage device)."
+msgid "When enabled, it will only display a notification that fades away after a short period when an external device is connected, without showing a list of actions."
 msgstr ""
 
 msgid "When enabled, measure power consumption to detect when the rotor stops turning (when supported by the tuner)."

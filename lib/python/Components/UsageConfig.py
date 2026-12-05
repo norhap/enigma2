@@ -160,7 +160,7 @@ def InitUsageConfig():
 	config.usage.ok_is_channelselection = ConfigYesNo(default=False)
 	config.usage.channelselection_preview = ConfigYesNo(default=False)
 	config.usage.show_spinner = ConfigYesNo(default=True)
-	config.usage.show_fading_message = ConfigYesNo(default=False)
+	config.usage.show_fading_message_external_device = ConfigYesNo(default=True)
 	config.misc.toastFade = ConfigSelection(default=10, choices=[
 		(0, _("Disabled")),
 		(5, _("Slow")),
