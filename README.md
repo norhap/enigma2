@@ -3,6 +3,13 @@
 ## To build Enigma2:
  https://wiki.openpli.org/Information_for_Developers
 
+## First-boot front-panel progress
+
+When no previous startup profile is available, the front-panel progress
+advances at known Enigma2 startup stages. These percentages represent stages,
+not elapsed-time estimates. The first boot records real checkpoint timings
+in `/var/local/profile`; subsequent starts use those timings as before.
+
 ## Optional libsoup HTTP/1.1 workaround
 
 The "Force HTTP/1.1 for libsoup" option is enabled by default to work around

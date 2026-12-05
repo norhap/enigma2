@@ -13,6 +13,7 @@ Licensed under GPLv2.
 #include <fstream>
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 
 class eProfile
 {
@@ -37,6 +38,34 @@ public:
 				}
 			}
 			f.close();
+		}
+
+		if (m_profileData.empty())
+		{
+			// A clean image has no timings yet; advance at known startup stages.
+			m_profileData = {
+				{"StartPython", 0},
+				{"Imports", 5},
+				{"Bouquets", 10},
+				{"LOAD:Navigation", 15},
+				{"LOAD:skin", 20},
+				{"Twisted", 25},
+				{"Standby,PowerKey", 30},
+				{"UsageConfig", 35},
+				{"Init:skin", 40},
+				{"InputDevice", 45},
+				{"AVSwitch", 50},
+				{"RecordingConfig", 55},
+				{"Network", 60},
+				{"LCD", 65},
+				{"Init:LogManager", 70},
+				{"readPluginList", 75},
+				{"Init:Session", 85},
+				{"wizards", 90},
+				{"Init:Trashcan", 95},
+				{"RunReactor", 100}
+			};
+			m_totalTime = 100;
 		}
 
 		m_handle = fopen(fileName.c_str(), "w");
