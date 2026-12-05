@@ -37,12 +37,12 @@ def mountpoint_choosen(option):
 	text_list = _("%s connected successfully.\nPlayable files found.") % description
 	type_messagebox = MessageBox.TYPE_INFO if access(mountpoint, F_OK | R_OK) else MessageBox.TYPE_ERROR
 	if not list:
-		if not config.usage.show_fading_message.value:
+		if not config.usage.show_fading_message_external_device.value:
 			session.open(MessageBox, text, type_messagebox, simple=True, timeout=10)
 		else:
 			Toast.instance.showToast(text=text, toastType=toast_type, timeout=10, customIcon=icon)
 		return
-	if not config.usage.show_fading_message.value:
+	if not config.usage.show_fading_message_external_device.value:
 		session.openWithCallback(execute, ChoiceBox,
 			title=text_list,
 			list=list)
