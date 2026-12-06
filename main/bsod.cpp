@@ -2,6 +2,7 @@
 #include <vector>
 #include <csignal>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <algorithm>
 #ifdef __GLIBC__
@@ -30,7 +31,15 @@ static const std::string getConfigString(const char* key, const char* defaultVal
 	if (!value.empty())
 		return value;
 
-	return eSimpleConfig::getString(key, defaultValue);
+	// A fatal signal can interrupt a cached getter while it holds the cache lock.
+	std::map<std::string, std::string> values;
+	if (eSimpleConfig::getValues(values))
+	{
+		auto it = values.find(key);
+		if (it != values.end())
+			return it->second;
+	}
+	return defaultValue;
 }
 
 /* get the kernel log aka dmesg */
