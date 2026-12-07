@@ -352,7 +352,7 @@ class EventName(Converter):
 					c = countries[config.misc.epgratingcountry.value]
 				if age == 0 and c is countries["ETSI"]:
 					if self.type in (self.RATING, self.SRATING):
-						return self.trimText(_("No age rating information"))
+						return self.trimText(_("Suitable for all audiences"))
 					return resolveFilename(SCOPE_GUISKIN, "ratings/ETSI-BC.png")
 				age = normalizeSpanishRating(country, age, c)
 				rating = c[self.RATNORMAL].get(age, c[self.RATDEFAULT](age))
@@ -363,7 +363,7 @@ class EventName(Converter):
 				return resolveFilename(SCOPE_GUISKIN, rating[self.RATICON])
 			else:
 				if self.type in (self.RATING, self.SRATING):
-					return self.trimText(_("No age rating information"))
+					return self.trimText(_("Suitable for all audiences"))
 				return resolveFilename(SCOPE_GUISKIN, "ratings/ETSI-BC.png")
 		elif self.type in (self.GENRE, self.GENRELIST):
 			if not config.usage.show_genre_info.value:

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Norhap Enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-05 01:33+0100\n"
+"POT-Creation-Date: 2026-12-07 22:25+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -11456,9 +11456,6 @@ msgstr ""
 msgid "No age block"
 msgstr ""
 
-msgid "No age rating information"
-msgstr ""
-
 msgid "no CAId selected"
 msgstr ""
 
@@ -17469,6 +17466,9 @@ msgid "Suitable for ages 12+"
 msgstr ""
 
 msgid "Suitable for ages 15+"
+msgstr ""
+
+msgid "Suitable for all audiences"
 msgstr ""
 
 msgid "Suitable only for Adults"

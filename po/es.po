@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-05 01:33+0100\n"
+"POT-Creation-Date: 2026-12-07 22:25+0100\n"
 "PO-Revision-Date: 2024-10-30 17:31+0100\n"
 "Last-Translator: Kuatto\n"
 "Language-Team: Álvaro <mi casa>\n"
@@ -11456,9 +11456,6 @@ msgstr "No hay subcanales activos disponibles."
 msgid "No age block"
 msgstr "Sin bloqueo de edad"
 
-msgid "No age rating information"
-msgstr "Sin información de clasificación por edad"
-
 msgid "no CAId selected"
 msgstr "no CAId seleccionada"
 
@@ -17470,6 +17467,9 @@ msgstr "Apta mayores de 12 años"
 
 msgid "Suitable for ages 15+"
 msgstr "Apta mayores de 15 años"
+
+msgid "Suitable for all audiences"
+msgstr "Apto para todos los públicos"
 
 msgid "Suitable only for Adults"
 msgstr "Apta solo para adultos"
