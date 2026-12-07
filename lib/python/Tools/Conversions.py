@@ -1,3 +1,4 @@
+from datetime import date as calendarDate, timedelta
 from locale import format_string
 from time import localtime, time, strftime, strptime
 
@@ -5,12 +6,14 @@ from Components.config import config
 
 
 def formatDate(date):  # "date" must be a string "YYYY-MM-DD", "YYYYMMDD" or integer YYYYMMDD.
+	if not isinstance(date, (str, int)):
+		return _("Unknown")
+	date = str(date) if isinstance(date, int) else date.strip().replace("-", "").replace("/", "").replace(":", "").replace(",", "").replace(".", "").replace(" ", "")
 	try:
-		date = str(date) if isinstance(date, int) else date.strip().replace("-", "").replace("/", "").replace(":", "").replace(",", "").replace(".", "").replace(" ", "")
-		return strftime(config.usage.date.long.value, strptime(date, "%Y%m%d"))
-	except Exception:
-		pass
-	return _("Unknown")
+		parsedDate = strptime(date, "%Y%m%d")
+	except ValueError:
+		return _("Unknown")
+	return strftime(config.usage.date.long.value, parsedDate)
 
 
 def fuzzyDate(date, inPast=False):
@@ -19,7 +22,7 @@ def fuzzyDate(date, inPast=False):
 	nowLocal = localtime(now)
 	if dateLocal[:3] == nowLocal[:3]:  # Time is the same day.
 		formattedDate = _("Today")
-	elif dateLocal[0] == nowLocal[0] and dateLocal[7] == nowLocal[7] - 1 and inPast:  # Time is the previous day. (Doesn't work on New Year's day!)
+	elif inPast and calendarDate(*dateLocal[:3]) == calendarDate(*nowLocal[:3]) - timedelta(days=1):
 		formattedDate = _("Yesterday")
 	elif ((date - now) < 7 * 86400) and (now < date) and not inPast:  # Time is in the same week (must be in the future).
 		formattedDate = strftime("%a", dateLocal)
@@ -35,26 +38,16 @@ def fuzzyDate(date, inPast=False):
 
 
 def scaleNumber(number, style="Si", suffix="B", format="%.3f"):
-	units = ["", "K", "M", "G", "T", "P", "E", "Z", "Y"]
 	style = style.capitalize()
-	# if style == "Auto":
-	# 	style = config.usage.scaleUnits.value
 	if style not in ("Si", "Iec", "Jedec"):
 		print(f"[Conversions] Error: Invalid number unit style '{style}' specified so 'Si' is assumed!")
-	if style == "Si":
-		units[1] = units[1].lower()
-	negative = number < 0
-	if negative:
-		number = -number
-	digits = len(str(number))
-	scale = int((digits - 1) // 3)
-	result = float(number) / (10 ** (scale * 3)) if style == "Si" else float(number) / (1024 ** scale)
-	if negative:
-		result = -result
-	# print("[Conversions] DEBUG: Number=%d, Digits=%d, Scale=%d, Factor=%d, Result=%f." % (number, digits, scale, 10 ** (scale * 3), result))
-	# if suffix:
-	return "%s %s%s%s" % (format_string(format, result), units[scale], ("i" if style == "Iec" and scale else ""), suffix)
-	# return format_string("%d", result, grouping=True) if isinstance(
+		style = "Si"
+	scaleTable = getattr(UnitMultipliers, style)
+	index = 0
+	while index < len(scaleTable) - 1 and abs(number) >= scaleTable[index + 1][1]:
+		index += 1
+	result = number / scaleTable[index][1]
+	return "%s %s%s" % (format_string(format, result), scaleTable[index][0], suffix)
 
 
 def formatNetworkSpeed(speedMbit: int) -> str:
@@ -114,7 +107,7 @@ class UnitScaler:
 		self.firstScaleIndex = min(firstScaleIndex, len(scaleTable) - 1)
 		self.maxNumLen = max(maxNumLen, 3)
 		self.decimals = decimals
-		self.maxVal = 10 ** maxNumLen
+		self.maxVal = 10 ** self.maxNumLen
 
 	def scale(self, number):
 		negative = number < 0
@@ -147,7 +140,7 @@ class NumberScaler:
 			style = "Si"  # config.usage.scaleUnits.value
 		style = style.capitalize()
 		if style not in ("Si", "Sifull", "Iec", "Jedec"):
-			print(f"[Conversions] Error: Invalid number unit style '{style}' is assumed!")
+			print(f"[Conversions] Error: Invalid number unit style '{style}' specified so 'Si' is assumed!")
 		scaleTable = self.styles.get(style, UnitMultipliers.Default)
 		firstScaleIndex = min(firstScaleIndex, len(scaleTable) - 1)
 		maxNumLen = max(maxNumLen, 3)
