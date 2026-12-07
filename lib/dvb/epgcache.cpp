@@ -4,6 +4,7 @@
 
 #include <lib/service/event.h>
 #include <fcntl.h>
+#include <ctime>
 #include <fstream>
 #include <regex>
 #include <iterator>
@@ -62,6 +63,7 @@ struct eventData
 			type == eEPGCache::SCHEDULE_OTHER || (isImported() && (type & EIT_RATING));
 	}
 	std::string title() const;
+	bool sameBroadcast(const eventData &other) const;
 	void copyEitRatingFrom(const eventData &other);
 	int getEventID() const
 	{
@@ -321,12 +323,28 @@ std::string eventData::title() const
 	return std::string();
 }
 
+bool eventData::sameBroadcast(const eventData &other) const
+{
+	// XMLTV commonly rounds start and end times down to the nearest minute.
+	const double startDiff = std::difftime(getStartTime(), other.getStartTime());
+	const double endDiff = std::difftime(getStartTime() + getDuration(), other.getStartTime() + other.getDuration());
+	if (startDiff <= -60 || startDiff >= 60 || endDiff <= -60 || endDiff >= 60)
+		return false;
+	const std::string a = title(), b = other.title();
+	if (a.empty() || b.empty())
+		return false;
+	if (a == b)
+		return true;
+	const std::string &shorter = a.size() < b.size() ? a : b;
+	const std::string &longer = a.size() < b.size() ? b : a;
+	return longer.size() > shorter.size() + 3 &&
+		longer.compare(0, shorter.size(), shorter) == 0 &&
+		longer.compare(shorter.size(), 3, " - ") == 0;
+}
+
 void eventData::copyEitRatingFrom(const eventData &other)
 {
-	if (!isImported() || getStartTime() != other.getStartTime() || getDuration() != other.getDuration())
-		return;
-	const std::string eventTitle = title();
-	if (eventTitle.empty() || eventTitle != other.title())
+	if (!isImported() || !sameBroadcast(other))
 		return;
 
 	std::vector<uint32_t> keep, ratings, oldRatings;
@@ -392,6 +410,25 @@ void eventData::copyEitRatingFrom(const eventData &other)
 	n_crc = keep.size();
 	CacheSize += n_crc * sizeof(uint32_t);
 	type |= EIT_RATING;
+}
+
+static eventData *findRatingMatch(const timeMap &events, const eventData &incoming, bool incomingIsEit)
+{
+	eventData *match = NULL;
+	const time_t start = incoming.getStartTime();
+	for (timeMap::const_iterator it = events.lower_bound(start - 59);
+		it != events.end() && it->first <= start + 59; ++it)
+	{
+		eventData *candidate = it->second;
+		if ((incomingIsEit ? candidate->isImported() : candidate->canSupplyEitRating()) &&
+			incoming.sameBroadcast(*candidate))
+		{
+			if (match)
+				return NULL;
+			match = candidate;
+		}
+	}
+	return match;
 }
 
 const eit_event_struct* eventData::get() const
@@ -755,13 +792,19 @@ void eEPGCache::sectionRead(const uint8_t *data, int source, eEPGChannelData *ch
 				eit_event->event_id_lo = event_hash & 0xFF;
 			}
 
-			timeMap::iterator matchingTime = servicemap.byTime.find(start_time);
 			const bool isEit = source == NOWNEXT || source == SCHEDULE || source == SCHEDULE_OTHER;
-			if (isEit && matchingTime != servicemap.byTime.end() && matchingTime->second->isImported() &&
-				matchingTime->second->getDuration() == duration)
+			eventData *ratingMatch = NULL;
+			timeMap::iterator nearby = servicemap.byTime.lower_bound(start_time - 59);
+			if ((isEit || source == static_cast<int>(EPG_IMPORT)) &&
+				nearby != servicemap.byTime.end() && nearby->first <= start_time + 59)
 			{
 				eventData incoming(eit_event, eit_event_size, source, (tsid<<16)|onid);
-				matchingTime->second->copyEitRatingFrom(incoming);
+				ratingMatch = findRatingMatch(servicemap.byTime, incoming, isEit);
+				if (isEit && ratingMatch)
+				{
+					ratingMatch->copyEitRatingFrom(incoming);
+					goto next;
+				}
 			}
 
 			// search in eventmap
@@ -787,8 +830,8 @@ void eEPGCache::sectionRead(const uint8_t *data, int source, eEPGChannelData *ch
 						// exempt memory
 						eventData *tmp = ev_it->second;
 						eventData *replacement = new eventData(eit_event, eit_event_size, source, (tsid<<16)|onid);
-						if (replacement->isImported() && tmp->canSupplyEitRating())
-							replacement->copyEitRatingFrom(*tmp);
+						if (replacement->isImported() && ratingMatch)
+							replacement->copyEitRatingFrom(*ratingMatch);
 						ev_it->second = tm_it_tmp->second = replacement;
 						if (FixOverlapping(servicemap, start_time, duration, tm_it_tmp, service))
 						{
@@ -833,8 +876,8 @@ void eEPGCache::sectionRead(const uint8_t *data, int source, eEPGChannelData *ch
 				}
 			}
 			evt = new eventData(eit_event, eit_event_size, source, (tsid<<16)|onid);
-			if (evt->isImported() && tm_it != servicemap.byTime.end() && tm_it->second->canSupplyEitRating())
-				evt->copyEitRatingFrom(*tm_it->second);
+			if (evt->isImported() && ratingMatch)
+				evt->copyEitRatingFrom(*ratingMatch);
 #ifdef EPG_DEBUG
 			if(m_debug) {
 				bool consistencyCheck=true;
@@ -2451,7 +2494,8 @@ void eEPGCache::importEvent(ePyObject serviceReference, ePyObject list)
  *    (country[string 3 bytes], parental_rating [byte]).
  *
  * If an imported event has no rating, a matching EIT event can supply it.
- * Matching requires the same service, start time, duration and title.
+ * Matching requires the same service, a matching title (optionally followed
+ * by an episode title), and start and end times within one minute.
  *
  * @return void
  */
