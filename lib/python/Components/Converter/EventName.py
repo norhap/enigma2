@@ -159,6 +159,13 @@ opentv_countries = {
 }
 
 
+def normalizeSpanishRating(country, age, classifications):
+	# Spanish broadcasters use 0x1D for "all audiences".
+	if country == "ESP" and age == 0x1D and classifications is countries["ETSI"]:
+		return 0
+	return age
+
+
 class EventName(Converter):
 	NAME = 0
 	SHORT_DESCRIPTION = 1
@@ -343,6 +350,7 @@ class EventName(Converter):
 					c = countries["ETSI"]
 				if config.misc.epgratingcountry.value:
 					c = countries[config.misc.epgratingcountry.value]
+				age = normalizeSpanishRating(country, age, c)
 				rating = c[self.RATNORMAL].get(age, c[self.RATDEFAULT](age))
 				if self.type == self.RATING:
 					return self.trimText(rating[self.RATLONG])
@@ -350,14 +358,9 @@ class EventName(Converter):
 					return self.trimText(rating[self.RATSHORT])
 				return resolveFilename(SCOPE_GUISKIN, rating[self.RATICON])
 			else:
-				age = 100  # wildcard: trick for classification defined by the broadcaster.
-				c = countries["ETSI"]
-				rating = c[self.RATNORMAL].get(age, c[self.RATDEFAULT](age))
-				if self.type == self.RATING:
-					return self.trimText(rating[self.RATLONG])
-				elif self.type == self.SRATING:
-					return self.trimText(rating[self.RATSHORT])
-				return resolveFilename(SCOPE_GUISKIN, rating[self.RATICON])
+				if self.type in (self.RATING, self.SRATING):
+					return self.trimText(_("No age rating information"))
+				return resolveFilename(SCOPE_GUISKIN, "ratings/ETSI-BC.png")
 		elif self.type in (self.GENRE, self.GENRELIST):
 			if not config.usage.show_genre_info.value:
 				return ""
@@ -469,6 +472,7 @@ class EventName(Converter):
 					c = countries[country]
 				else:
 					c = countries["ETSI"]
+				age = normalizeSpanishRating(country, age, c)
 				rating = c[self.RATNORMAL].get(age, c[self.RATDEFAULT](age))
 				ageText = rating[self.RATSHORT].strip().replace("+", "")
 				color = rating[self.RATCOLOR]

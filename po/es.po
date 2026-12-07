@@ -11456,6 +11456,9 @@ msgstr "No hay subcanales activos disponibles."
 msgid "No age block"
 msgstr "Sin bloqueo de edad"
 
+msgid "No age rating information"
+msgstr "Sin información de clasificación por edad"
+
 msgid "no CAId selected"
 msgstr "no CAId seleccionada"
 

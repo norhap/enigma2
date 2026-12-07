@@ -11456,6 +11456,9 @@ msgstr ""
 msgid "No age block"
 msgstr ""
 
+msgid "No age rating information"
+msgstr ""
+
 msgid "no CAId selected"
 msgstr ""
 

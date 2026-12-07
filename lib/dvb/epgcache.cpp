@@ -38,6 +38,8 @@ typedef std::tr1::unordered_map<uint32_t, DescriptorPair> DescriptorMap;
 
 struct eventData
 {
+	// Preserve import provenance and inherited ratings in the existing on-disk type field.
+	enum { IMPORTED = 0x8000, EIT_RATING = 0x4000 };
 	uint8_t rawEITdata[10];
 	uint8_t n_crc;
 	uint16_t type;
@@ -52,6 +54,15 @@ struct eventData
 	static void save(FILE *);
 	static void cacheCorrupt(const char* context);
 	const eit_event_struct* get() const;
+	bool isImported() const { return (type & IMPORTED) != 0; }
+	int priority() const { return isImported() ? eEPGCache::PRIVATE : type; }
+	bool canSupplyEitRating() const
+	{
+		return type == eEPGCache::NOWNEXT || type == eEPGCache::SCHEDULE ||
+			type == eEPGCache::SCHEDULE_OTHER || (isImported() && (type & EIT_RATING));
+	}
+	std::string title() const;
+	void copyEitRatingFrom(const eventData &other);
 	int getEventID() const
 	{
 		return (rawEITdata[0] << 8) | rawEITdata[1];
@@ -111,7 +122,7 @@ static uint32_t calculate_crc_hash(const uint8_t *data, int size)
 }
 
 eventData::eventData(const eit_event_struct* e, int size, int _type, int tsidonid)
-	:n_crc(0), type(_type & 0xFFFF), crc_list(NULL)
+	:n_crc(0), type(_type == static_cast<int>(eEPGCache::EPG_IMPORT) ? IMPORTED : _type & 0xFFFF), crc_list(NULL)
 {
 	if (!e)
 		return; /* Used when loading from file */
@@ -290,6 +301,97 @@ eventData::eventData(const eit_event_struct* e, int size, int _type, int tsidoni
 		memcpy(crc_list, descr, n_crc * sizeof(uint32_t));
 	}
 	CacheSize += sizeof(*this) + n_crc * sizeof(uint32_t);
+}
+
+std::string eventData::title() const
+{
+	for (uint8_t i = 0; i < n_crc; ++i)
+	{
+		DescriptorMap::const_iterator it = descriptors.find(crc_list[i]);
+		if (it == descriptors.end())
+		{
+			cacheCorrupt("eventData::title");
+			return std::string();
+		}
+		const uint8_t *d = it->second.data;
+		if (d[0] == SHORT_EVENT_DESCRIPTOR && d[1] >= 6 && d[5] > 1 &&
+			d[5] <= d[1] - 4 && d[6] == 0x15)
+			return std::string((const char *)&d[7], d[5] - 1);
+	}
+	return std::string();
+}
+
+void eventData::copyEitRatingFrom(const eventData &other)
+{
+	if (!isImported() || getStartTime() != other.getStartTime() || getDuration() != other.getDuration())
+		return;
+	const std::string eventTitle = title();
+	if (eventTitle.empty() || eventTitle != other.title())
+		return;
+
+	std::vector<uint32_t> keep, ratings, oldRatings;
+	for (uint8_t i = 0; i < n_crc; ++i)
+	{
+		DescriptorMap::const_iterator it = descriptors.find(crc_list[i]);
+		if (it == descriptors.end())
+		{
+			cacheCorrupt("eventData::copyEitRatingFrom");
+			return;
+		}
+		if (it->second.data[0] == PARENTAL_RATING_DESCRIPTOR)
+		{
+			if (!(type & EIT_RATING))
+				return;
+			if (it->second.reference_count <= 0)
+			{
+				cacheCorrupt("eventData::copyEitRatingFrom");
+				return;
+			}
+			oldRatings.push_back(crc_list[i]);
+		}
+		else
+			keep.push_back(crc_list[i]);
+	}
+	for (uint8_t i = 0; i < other.n_crc; ++i)
+	{
+		DescriptorMap::const_iterator it = descriptors.find(other.crc_list[i]);
+		if (it == descriptors.end())
+		{
+			cacheCorrupt("eventData::copyEitRatingFrom");
+			return;
+		}
+		const uint8_t *d = it->second.data;
+		if (d[0] == PARENTAL_RATING_DESCRIPTOR && d[1] >= 4 && !(d[1] % 4))
+			ratings.push_back(other.crc_list[i]);
+	}
+	if (ratings.empty())
+		return;
+	if (keep.size() + ratings.size() > (255 - 10) / sizeof(uint32_t))
+	{
+		eDebug("[eEPGCache] cannot preserve EIT parental rating: event has too many descriptors");
+		return;
+	}
+	keep.insert(keep.end(), ratings.begin(), ratings.end());
+	uint32_t *newCrcList = new uint32_t[keep.size()];
+	std::copy(keep.begin(), keep.end(), newCrcList);
+	for (std::vector<uint32_t>::const_iterator it = ratings.begin(); it != ratings.end(); ++it)
+		++descriptors.find(*it)->second.reference_count;
+	for (std::vector<uint32_t>::const_iterator it = oldRatings.begin(); it != oldRatings.end(); ++it)
+	{
+		DescriptorMap::iterator entry = descriptors.find(*it);
+		if (!--entry->second.reference_count)
+		{
+			CacheSize -= entry->second.data[1] + 2;
+			delete [] entry->second.data;
+			descriptors.erase(entry);
+		}
+	}
+	CacheSize -= n_crc * sizeof(uint32_t);
+	delete [] crc_list;
+	crc_list = newCrcList;
+	n_crc = keep.size();
+	CacheSize += n_crc * sizeof(uint32_t);
+	type |= EIT_RATING;
 }
 
 const eit_event_struct* eventData::get() const
@@ -485,7 +587,7 @@ bool eEPGCache::FixOverlapping(EventCacheItem &servicemap, time_t TM, int durati
 	{
 		if(tmp->first != TM
 #ifdef ENABLE_PRIVATE_EPG
-			&& tmp->second->type != PRIVATE
+			&& tmp->second->priority() != PRIVATE
 #endif
 #ifdef ENABLE_MHW_EPG
 			&& tmp->second->type != MHW
@@ -527,7 +629,7 @@ bool eEPGCache::FixOverlapping(EventCacheItem &servicemap, time_t TM, int durati
 	tmp = tm_it;
 	while(tmp->first < (TM + duration - 60))
 	{
-		if (tmp->first != TM && tmp->second->type != PRIVATE)
+		if (tmp->first != TM && tmp->second->priority() != PRIVATE)
 		{
 			uint16_t event_id = tmp->second->getEventID();
 			servicemap.byEvent.erase(event_id);
@@ -653,6 +755,15 @@ void eEPGCache::sectionRead(const uint8_t *data, int source, eEPGChannelData *ch
 				eit_event->event_id_lo = event_hash & 0xFF;
 			}
 
+			timeMap::iterator matchingTime = servicemap.byTime.find(start_time);
+			const bool isEit = source == NOWNEXT || source == SCHEDULE || source == SCHEDULE_OTHER;
+			if (isEit && matchingTime != servicemap.byTime.end() && matchingTime->second->isImported() &&
+				matchingTime->second->getDuration() == duration)
+			{
+				eventData incoming(eit_event, eit_event_size, source, (tsid<<16)|onid);
+				matchingTime->second->copyEitRatingFrom(incoming);
+			}
+
 			// search in eventmap
 			eventMap::iterator ev_it =
 				servicemap.byEvent.find(event_id);
@@ -662,7 +773,7 @@ void eEPGCache::sectionRead(const uint8_t *data, int source, eEPGChannelData *ch
 			// entry with this event_id is already exist ?
 			if ( ev_it != servicemap.byEvent.end() )
 			{
-				if ( source > ev_it->second->type )  // update needed ?
+				if ( source > ev_it->second->priority() )  // update needed ?
 					goto next; // when not.. then skip this entry
 
 				// search this event in timemap
@@ -675,8 +786,10 @@ void eEPGCache::sectionRead(const uint8_t *data, int source, eEPGChannelData *ch
 					{
 						// exempt memory
 						eventData *tmp = ev_it->second;
-						ev_it->second = tm_it_tmp->second =
-							new eventData(eit_event, eit_event_size, source, (tsid<<16)|onid);
+						eventData *replacement = new eventData(eit_event, eit_event_size, source, (tsid<<16)|onid);
+						if (replacement->isImported() && tmp->canSupplyEitRating())
+							replacement->copyEitRatingFrom(*tmp);
+						ev_it->second = tm_it_tmp->second = replacement;
 						if (FixOverlapping(servicemap, start_time, duration, tm_it_tmp, service))
 						{
 							prevEventIt = servicemap.byEvent.end();
@@ -703,7 +816,7 @@ void eEPGCache::sectionRead(const uint8_t *data, int source, eEPGChannelData *ch
 			if ( tm_it != servicemap.byTime.end() )
 			{
 				// event with same start time but another event_id...
-				if ( source > tm_it->second->type &&
+				if ( source > tm_it->second->priority() &&
 					ev_it == servicemap.byEvent.end() )
 					goto next; // when not.. then skip this entry
 
@@ -720,6 +833,8 @@ void eEPGCache::sectionRead(const uint8_t *data, int source, eEPGChannelData *ch
 				}
 			}
 			evt = new eventData(eit_event, eit_event_size, source, (tsid<<16)|onid);
+			if (evt->isImported() && tm_it != servicemap.byTime.end() && tm_it->second->canSupplyEitRating())
+				evt->copyEitRatingFrom(*tm_it->second);
 #ifdef EPG_DEBUG
 			if(m_debug) {
 				bool consistencyCheck=true;
@@ -2334,6 +2449,9 @@ void eEPGCache::importEvent(ePyObject serviceReference, ePyObject list)
  *    an auto-generated ID based on the start time.
  * 8. optional list or tuple of tuples
  *    (country[string 3 bytes], parental_rating [byte]).
+ *
+ * If an imported event has no rating, a matching EIT event can supply it.
+ * Matching requires the same service, start time, duration and title.
  *
  * @return void
  */
