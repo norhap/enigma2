@@ -20,6 +20,7 @@ from Screens.AudioSelection import AudioSelection  # noqa: E402
 from Screens.Hotkey import InfoBarHotkey  # noqa: E402
 from Screens.Screen import Screen  # noqa: E402
 from Screens.MessageBox import MessageBox  # noqa: E402
+from Screens.Toast import Toast  # noqa: E402
 eProfileWrite("LOAD:InfoBarGenerics")
 from Screens.InfoBarGenerics import InfoBarShowHide, \
 	InfoBarNumberZap, InfoBarChannelSelection, InfoBarMenu, InfoBarRdsDecoder, InfoBarResolutionSelection, InfoBarAspectSelection, \
@@ -132,10 +133,10 @@ class InfoBar(InfoBarBase, InfoBarShowHide,
 			return 0
 		seek = self.getSeek()
 		if seek is None or not seek.isCurrentlySeekable() & 1:
-			self.session.open(MessageBox, _("Seeking is not available for this stream."), MessageBox.TYPE_INFO, timeout=5)
+			Toast.instance.showToast(_("Seeking is not available for this stream."), Toast.TYPE_ERROR, 5)
 			return 1
 		if seek.seekRelative(direction, config.seek.selfdefined_13.value * 90000):
-			self.session.open(MessageBox, _("Seeking is not available for this stream."), MessageBox.TYPE_INFO, timeout=5)
+			Toast.instance.showToast(_("Seeking is not available for this stream."), Toast.TYPE_ERROR, 5)
 		elif config.usage.show_infobar_on_skip.value:
 			self.doShow()
 		return 1
