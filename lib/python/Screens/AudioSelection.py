@@ -140,6 +140,10 @@ class AudioSelection(ConfigListScreen, Screen, HelpableScreen):
 
 	def fillList(self, arg=None):
 		from Components.UsageConfig import originalAudioTracks, visuallyImpairedCommentary
+
+		def createConfigItem(configItem):
+			return ConfigSelection(choices=configItem.getSelectionList(), default=configItem.value) if isinstance(configItem, ConfigSelection) else ConfigOnOff(default=configItem.value)
+
 		streams = []
 		conflist = []
 		selectedidx = 0
@@ -159,102 +163,42 @@ class AudioSelection(ConfigListScreen, Screen, HelpableScreen):
 			if self.subtitlelist:
 				conflist.append(getConfigListEntry(_("To subtitle selection"), self.settings.menupage))
 			if SystemInfo["CanDownmixAC3"]:
-				choice_list = [
-					("downmix", _("Downmix")),
-					("passthrough", _("Passthrough"))
-				]
-				with open("/proc/stb/audio/ac3_choices", "r") as ac3_choices:
-					ac3_choices.read().split('\n', 1)[0]
-				self.settings.downmix_ac3 = ConfigSelection(choices=choice_list, default=config.av.downmix_ac3.value)
+				self.settings.downmix_ac3 = createConfigItem(config.av.downmix_ac3)
 				self.settings.downmix_ac3.addNotifier(self.changeAC3Downmix, initial_call=False)
 				conflist.append(getConfigListEntry(_("AC3 downmix"), self.settings.downmix_ac3, None))
 
 			if SystemInfo["CanDownmixAAC"]:
-				choice_list = [
-					("downmix", _("Downmix")),
-					("passthrough", _("Passthrough"))
-				]
-				with open("/proc/stb/audio/aac_choices", "r") as aac_choices:
-					aac_choices.read().split('\n', 1)[0]
-				self.settings.downmix_aac = ConfigSelection(choices=choice_list, default=config.av.downmix_aac.value)
+				self.settings.downmix_aac = createConfigItem(config.av.downmix_aac)
 				self.settings.downmix_aac.addNotifier(self.changeAACDownmix, initial_call=False)
 				conflist.append(getConfigListEntry(_("AAC downmix"), self.settings.downmix_aac, None))
 
 			if SystemInfo["CanDownmixAACPlus"]:
-				choice_list = [
-					("downmix", _("Downmix")),
-					("passthrough", _("Passthrough")),
-					("multichannel", _("Convert to multi-channel PCM")),
-					("force_ac3", _("Convert to AC3")),
-					("force_dts", _("Convert to DTS")),
-					("use_hdmi_cacenter", _("Use HDMI cacenter")),
-					("wide", _("Wide")),
-					("extrawide", _("Extra wide"))
-				]
-				with open("/proc/stb/audio/aacplus_choices", "r") as aacplus_choices:
-					aacplus_choices.read().split('\n', 1)[0]
-				self.settings.downmix_aacplus = ConfigSelection(choices=choice_list, default=config.av.downmix_aacplus.value)
+				self.settings.downmix_aacplus = createConfigItem(config.av.downmix_aacplus)
 				self.settings.downmix_aacplus.addNotifier(self.changeAACDownmixPlus, initial_call=False)
 				conflist.append(getConfigListEntry(_("AAC+ downmix"), self.settings.downmix_aacplus, None))
 
 			if SystemInfo["CanDownmixDTS"]:
-				choice_list = [
-					("downmix", _("Downmix")),
-					("passthrough", _("Passthrough"))
-				]
-				with open("/proc/stb/audio/dts_choices", "r") as dts_choices:
-					dts_choices.read().split('\n', 1)[0]
-				self.settings.downmix_dts = ConfigSelection(choices=choice_list, default=config.av.downmix_dts.value)
+				self.settings.downmix_dts = createConfigItem(config.av.downmix_dts)
 				self.settings.downmix_dts.addNotifier(self.changeDTSDownmix, initial_call=False)
 				conflist.append(getConfigListEntry(_("DTS downmix"), self.settings.downmix_dts, None))
 
 			if SystemInfo["CanDTSHD"]:
-				choice_list = [
-					("downmix", _("Downmix")),
-					("force_dts", _("Convert to DTS")),
-					("use_hdmi_caps", _("Controlled by HDMI")),
-					("multichannel", _("Convert to multi-channel PCM")),
-					("hdmi_best", _("Use best / Controlled by HDMI"))
-				]
-				with open("/proc/stb/audio/dtshd_choices", "r") as dtshd_choices:
-					dtshd_choices.read().split('\n', 1)[0]
-				self.settings.dtshd = ConfigSelection(choices=choice_list, default=config.av.dtshd.value)
+				self.settings.dtshd = createConfigItem(config.av.dtshd)
 				self.settings.dtshd.addNotifier(self.changeDTSHD, initial_call=False)
 				conflist.append(getConfigListEntry(_("DTS-HD HR/DTS-HD MA/DTS"), self.settings.dtshd, None))
 
 			if SystemInfo["CanAACTranscode"]:
-				choice_list = [
-					("off", _("Off")),
-					("ac3", _("AC3")),
-					("dts", _("DTS"))
-				]
-				with open("/proc/stb/audio/aac_transcode_choices", "r") as aac_transcode_choices:
-					aac_transcode_choices.read().split('\n', 1)[0]
-				self.settings.transcodeaac = ConfigSelection(choices=choice_list, default=config.av.transcodeaac.value)
+				self.settings.transcodeaac = createConfigItem(config.av.transcodeaac)
 				self.settings.transcodeaac.addNotifier(self.setAACTranscode, initial_call=False)
 				conflist.append(getConfigListEntry(_("AAC transcoding"), self.settings.transcodeaac, None))
 
 			if SystemInfo["CanAC3PlusTranscode"]:
-				choice_list = [
-					("use_hdmi_caps", _("Controlled by HDMI")),
-					("force_ac3", _("Convert to AC3"))
-				]
-				with open("/proc/stb/audio/ac3plus_choices", "r") as ac3plus_choices:
-					ac3plus_choices.read().split('\n', 1)[0]
-				self.settings.transcodeac3plus = ConfigSelection(choices=choice_list, default=config.av.transcodeac3plus.value)
+				self.settings.transcodeac3plus = createConfigItem(config.av.transcodeac3plus)
 				self.settings.transcodeac3plus.addNotifier(self.setAC3plusTranscode, initial_call=False)
 				conflist.append(getConfigListEntry(_("AC3+ transcoding"), self.settings.transcodeac3plus, None))
 
 			if SystemInfo["CanWMAPRO"]:
-				choice_list = [
-					("downmix", _("Downmix")),
-					("passthrough", _("Passthrough")),
-					("multichannel", _("Convert to multi-channel PCM")),
-					("hdmi_best", _("Use best / Controlled by HDMI"))
-				]
-				with open("/proc/stb/audio/wmapro_choices", "r") as wmapro_choices:
-					wmapro_choices.read().split('\n', 1)[0]
-				self.settings.wmapro = ConfigSelection(choices=choice_list, default=config.av.wmapro.value)
+				self.settings.wmapro = createConfigItem(config.av.wmapro)
 				self.settings.wmapro.addNotifier(self.changeWMAPro, initial_call=False)
 				conflist.append(getConfigListEntry(_("WMA Pro downmix"), self.settings.wmapro, None))
 
@@ -262,59 +206,27 @@ class AudioSelection(ConfigListScreen, Screen, HelpableScreen):
 			conflist.append(getConfigListEntry(_("Dolby TrueHD Transcoding"), config.av.truehd_playback, None))
 
 			if SystemInfo["CanBTAudio"]:
-				choice_list = [("off", _("Off")), ("on", _("On"))]
-				self.settings.btaudio = ConfigSelection(choices=choice_list, default=config.av.btaudio.value)
+				self.settings.btaudio = createConfigItem(config.av.btaudio)
 				self.settings.btaudio.addNotifier(self.changeBTAudio, initial_call=False)
 				conflist.append(getConfigListEntry(_("Enable bluetooth audio"), self.settings.btaudio, None))
 
 			if SystemInfo["Can3DSurround"]:
-				choice_list = [
-					("none", _("Off")),
-					("hdmi", _("HDMI")),
-					("spdif", _("SPDIF")),
-					("dac", _("DAC"))
-				]
-				with open("/proc/stb/audio/3d_surround_choices", "r") as surround:
-					surround.read().split('\n', 1)[0]
-				self.settings.surround_3d = ConfigSelection(choices=choice_list, default=config.av.surround_3d.value)
+				self.settings.surround_3d = createConfigItem(config.av.surround_3d)
 				self.settings.surround_3d.addNotifier(self.change3DSurround, initial_call=False)
 				conflist.append(getConfigListEntry(_("3D surround"), self.settings.surround_3d, None))
 
 			if SystemInfo["Can3DSpeaker"] and config.av.surround_3d.value != "none":
-				choice_list = [
-					("center", _("Center")),
-					("wide", _("Wide")),
-					("extrawide", _("Extra wide"))
-				]
-				with open("/proc/stb/audio/3d_surround_speaker_position_choices", "r") as speaker:
-					speaker.read().split('\n', 1)[0]
-				self.settings.speaker_3d = ConfigSelection(choices=choice_list, default=config.av.speaker_3d.value)
+				self.settings.speaker_3d = createConfigItem(config.av.speaker_3d)
 				self.settings.speaker_3d.addNotifier(self.change3DSpeaker, initial_call=False)
 				conflist.append(getConfigListEntry(_("3D surround speaker position"), self.settings.speaker_3d, None))
 
 			if SystemInfo["Can3DSurroundSpeaker"]:
-				choice_list = [
-					("disabled", _("Off")),
-					("center", _("Center")),
-					("wide", _("Wide")),
-					("extrawide", _("Extra wide"))
-				]
-				with open("/proc/stb/audio/3dsurround_choices", "r") as surroundspeaker:
-					surroundspeaker.read().split('\n', 1)[0]
-				self.settings.surround_3d_speaker = ConfigSelection(choices=choice_list, default=config.av.surround_3d_speaker.value)
+				self.settings.surround_3d_speaker = createConfigItem(config.av.surround_3d_speaker)
 				self.settings.surround_3d_speaker.addNotifier(self.change3DSurroundSpeaker, initial_call=False)
 				conflist.append(getConfigListEntry(_("3D surround speaker position on or off"), self.settings.surround_3d_speaker, None))
 
 			if SystemInfo["CanAutoVolumeLevel"]:
-				choice_list = [
-					("none", _("Off")),
-					("hdmi", _("HDMI")),
-					("spdif", _("SPDIF")),
-					("dac", _("DAC"))
-				]
-				with open("/proc/stb/audio/avl_choices", "r") as avl_choices:
-					avl_choices.read().split('\n', 1)[0]
-				self.settings.autovolumelevel = ConfigSelection(choices=choice_list, default=config.av.autovolumelevel.value)
+				self.settings.autovolumelevel = createConfigItem(config.av.autovolumelevel)
 				self.settings.autovolumelevel.addNotifier(self.changeAutoVolumeLevel, initial_call=False)
 				conflist.append(getConfigListEntry(_("Audio auto volume level"), self.settings.autovolumelevel, None))
 
@@ -364,8 +276,7 @@ class AudioSelection(ConfigListScreen, Screen, HelpableScreen):
 			else:
 				conflist.append(("",))
 			if SystemInfo["Canedidchecking"]:
-				choice_list = [("00000000", _("Off")), ("00000001", _("On"))]
-				self.settings.bypass_edid_checking = ConfigSelection(choices=choice_list, default=config.av.bypass_edid_checking.value)
+				self.settings.bypass_edid_checking = createConfigItem(config.av.bypass_edid_checking)
 				self.settings.bypass_edid_checking.addNotifier(self.changeEDIDChecking, initial_call=False)
 				conflist.append(getConfigListEntry(_("Bypass HDMI EDID Check"), self.settings.bypass_edid_checking, None))
 			if hasattr(self.infobar, "runPlugin"):
@@ -419,11 +330,11 @@ class AudioSelection(ConfigListScreen, Screen, HelpableScreen):
 						description = "PGS"
 						number = str(int(number) + 1)
 					elif x[0] == 1:
-						description = "teletext"
+						description = _("Teletext")
 						number = "%x%02x" % (x[3] and x[3] or 8, x[2])
 					elif x[0] == 2:
-						types = ("unknown", "embedded", "SSA file", "ASS file",
-							"SRT file", "VOB file", "PGS file", "WebVTT", "DVB", "CC")
+						types = (_("unknown"), _("Embedded"), _("SSA File"), _("ASS File"),
+							_("SRT File"), _("VOB File"), _("PGS File"), "WebVTT", "DVB", "CC")
 						try:
 							description = types[x[2]]
 						except Exception:
@@ -664,7 +575,10 @@ class AudioSelection(ConfigListScreen, Screen, HelpableScreen):
 		VolumeControl.instance and VolumeControl.instance.volMute()
 
 	def keyNumberGlobal(self, number):
-		if number <= len(self["streams"].list):
+		if 0 < number <= len(self["streams"].list):
+			self.focus = FOCUS_STREAMS
+			self["config"].instance.setSelectionEnable(False)
+			self["streams"].style = "default"
 			self["streams"].setIndex(number - 1)
 			self.keyOk()
 
@@ -762,16 +676,16 @@ class QuickSubtitlesConfigMenu(ConfigListScreen, Screen):
 				getConfigMenuItem("subtitle_position")
 			])
 		elif sub[0] == 0:  # dvb
-			menu = [
+			menu.extend([
 				getConfigMenuItem("dvb_subtitles_color"),
 				getConfigMenuItem("dvb_subtitles_backtrans"),
 				getConfigMenuItem("dvb_subtitles_original_position"),
 				getConfigMenuItem("subtitle_position"),
 				getConfigMenuItem("subtitle_bad_timing_delay"),
 				getConfigMenuItem("subtitle_noPTSrecordingdelay"),
-			]
+			])
 		elif sub[0] == 1:  # teletext
-			menu = [
+			menu.extend([
 				getConfigMenuItem("ttx_subtitle_colors"),
 				getConfigMenuItem("ttx_subtitle_original_position"),
 				getConfigMenuItem("subtitle_position"),
@@ -782,7 +696,7 @@ class QuickSubtitlesConfigMenu(ConfigListScreen, Screen):
 				getConfigMenuItem("subtitle_alignment"),
 				getConfigMenuItem("subtitle_bad_timing_delay"),
 				getConfigMenuItem("subtitle_noPTSrecordingdelay"),
-			]
+			])
 		else: 		# pango
 			menu = [
 				getConfigMenuItem("pango_subtitles_delay"),
@@ -798,7 +712,7 @@ class QuickSubtitlesConfigMenu(ConfigListScreen, Screen):
 				getConfigMenuItem("subtitles_backtrans"),
 				getConfigMenuItem("pango_subtitles_fps"),
 			]
-			self["videofps"].setText(_("Video: %s fps") % (self.getFps().rstrip(".000")))
+			self["videofps"].setText(_("Video: %s fps") % self.getFps().removesuffix(".000"))
 
 		ConfigListScreen.__init__(self, menu, self.session, on_change=self.changedEntry)
 
