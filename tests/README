@@ -48,3 +48,11 @@ python -B -m unittest discover -s tests -p test_audio_selection.py -v
 These tests execute methods extracted from AudioSelection with GUI and service
 stubs. They cover configured audio choices, numeric track selection, translated
 subtitle types, AISubs menu entries and FPS formatting, not hardware playback.
+
+Event time display regression tests also run without the receiver:
+
+python -B -m unittest discover -s tests -p test_remaining_to_text.py -v
+
+They execute EventTime, RemainingToText and the cached decorator with a fixed
+event and clock, checking independent OSD/VFD modes, live setting changes,
+display order, absent events and legacy time sources.

@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 from Components.Converter.Converter import Converter
+from Components.Converter.EventTime import EventTime
 from Components.Converter.Poll import Poll
 from Components.Element import cached
 from Components.config import config
@@ -85,27 +86,27 @@ class RemainingToText(Poll, Converter):
 		elapsed = 0
 		remaining = 0
 
-		if str(time[1]) != 'None':
-			if self.type < 5:
-				if config.usage.swap_time_remaining_on_osd.value == "0":
-					(duration, remaining) = self.source.time
-				elif config.usage.swap_time_remaining_on_osd.value == "1":
-					(duration, elapsed) = self.source.time
-				elif config.usage.swap_time_remaining_on_osd.value == "2":
-					(duration, elapsed, remaining) = self.source.time
-				elif config.usage.swap_time_remaining_on_osd.value == "3":
-					(duration, remaining, elapsed) = self.source.time
-			else:
-				if config.usage.swap_time_remaining_on_vfd.value == "0":
-					(duration, remaining) = self.source.time
-				elif config.usage.swap_time_remaining_on_vfd.value == "1":
-					(duration, elapsed) = self.source.time
-				elif config.usage.swap_time_remaining_on_vfd.value == "2":
-					(duration, elapsed, remaining) = self.source.time
-				elif config.usage.swap_time_remaining_on_vfd.value == "3":
-					(duration, remaining, elapsed) = self.source.time
+		sourceMode = config.usage.swap_time_remaining_on_osd.value if self.type < 5 else config.usage.swap_time_remaining_on_vfd.value
+		# The source and renderer may use independently configured OSD/VFD modes.
+		if isinstance(self.source, EventTime):
+			if self.source.type in (self.source.REMAINING, self.source.ELAPSED):
+				sourceMode = config.usage.swap_time_remaining_on_osd.value
+			elif self.source.type in (self.source.REMAINING_VFD, self.source.ELAPSED_VFD):
+				sourceMode = config.usage.swap_time_remaining_on_vfd.value
+
+		if time[1] is not None:
+			if sourceMode == "0":
+				duration, remaining = time
+				elapsed = duration - remaining
+			elif sourceMode == "1":
+				duration, elapsed = time
+				remaining = duration - elapsed
+			elif sourceMode == "2":
+				duration, elapsed, remaining = time
+			elif sourceMode == "3":
+				duration, remaining, elapsed = time
 		else:
-			(duration, remaining) = self.source.time
+			duration, remaining = time
 
 		length = duration  # Length
 		p = elapsed  # Position
@@ -361,11 +362,11 @@ class RemainingToText(Poll, Converter):
 						return ngettext("%d Min", "%d Mins", (length / 60)) % (length / 60)
 				elif self.type == self.VFD_WITH_SECONDS:
 					if remaining is not None:
-						if config.usage.swap_time_remaining_on_osd.value == "1":  # Elapsed
+						if config.usage.swap_time_remaining_on_vfd.value == "1":  # Elapsed
 							return sign_p + "%d:%02d:%02d" % (p / 3600, p % 3600 / 60, p % 60)
-						elif config.usage.swap_time_remaining_on_osd.value == "2":  # Elapsed & Remaining
+						elif config.usage.swap_time_remaining_on_vfd.value == "2":  # Elapsed & Remaining
 							return sign_p + "%d:%02d:%02d  " % (p / 3600, p % 3600 / 60, p % 60) + sign_r + "%d:%02d:%02d" % (r / 3600, r % 3600 / 60, r % 60)
-						elif config.usage.swap_time_remaining_on_osd.value == "3":  # Remaining & Elapsed
+						elif config.usage.swap_time_remaining_on_vfd.value == "3":  # Remaining & Elapsed
 							return sign_r + "%d:%02d:%02d  " % (r / 3600, r % 3600 / 60, r % 60) + sign_p + "%d:%02d:%02d" % (p / 3600, p % 3600 / 60, p % 60)
 						else:
 							return sign_r + "%d:%02d:%02d" % (r / 3600, r % 3600 / 60, r % 60)
