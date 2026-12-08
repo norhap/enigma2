@@ -14948,6 +14948,9 @@ msgstr ""
 msgid "Seek forward short"
 msgstr ""
 
+msgid "Seeking is not available for this stream."
+msgstr ""
+
 msgid "Seems a background update check is in progress, please try again later."
 msgstr ""
 

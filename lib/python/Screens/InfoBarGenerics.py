@@ -40,6 +40,7 @@ from Tools.ASCIItranslit import legacyEncode
 from Tools.Directories import fileExists, fileWriteLine, fileReadLines, getRecordingFilename, moveFiles, isPluginInstalled
 from Tools.Notifications import AddNotificationWithCallback, AddPopup, current_notifications, lock, notificationAdded, notifications, RemovePopup, AddNotification
 from Tools.HybridService import HybridService
+from Tools.IPToSATVOD import isIPToSATVOD
 from keyids import KEYFLAGS, KEYIDS, KEYIDNAMES
 from enigma import eAVControl, eTimer, eServiceCenter, eDVBServicePMTHandler, iServiceInformation, iPlayableService, eServiceReference, eEPGCache, eActionMap, getDesktop, eDVBDB, eDBoxLCD
 from time import time, localtime, strftime
@@ -892,7 +893,8 @@ class InfoBarNumberZap:
 
 	def keyNumberGlobal(self, number):
 		seekable = self.getSeek()
-		if seekable:
+		reference = self.session.nav.getCurrentServiceReferenceOriginal()
+		if seekable and not isIPToSATVOD(reference):
 			length = seekable.getLength() or (None, 0)
 			if length[1] > 0:
 				key = int(number)

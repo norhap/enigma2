@@ -8,6 +8,7 @@ from enigma import eServiceReference, eProfileWrite, eServiceCenter, iPlayableSe
 eProfileWrite("LOAD:enigma")
 import NavigationInstance  # noqa: E402
 from Tools.Directories import fileExists, isPluginInstalled  # noqa: E402
+from Tools.IPToSATVOD import isIPToSATVOD  # noqa: E402
 from Tools.Notifications import AddNotification  # noqa: E402
 from Tools.SubtitleRenderer import SubtitleRenderer  # noqa: E402
 from Components.SystemInfo import BRAND, MODEL  # noqa: E402
@@ -71,6 +72,10 @@ class InfoBar(InfoBarBase, InfoBarShowHide,
 			if not queryKeyBinding("InfobarActions", action):
 				del actions[action]
 		self["actions"] = HelpableActionMap(self, ["InfobarActions"], actions, prio=2, description=_("Live TV Actions"))
+		self["IPToSATVODSeekActions"] = HelpableActionMap(self, ["IPToSATVODSeekActions"], {
+			"vodSeekBack": (self.vodSeekBack, _("Seek backward")),
+			"vodSeekForward": (self.vodSeekForward, _("Seek forward"))
+		}, prio=-2, description=_("Playback/Seek Actions"))
 		if isPluginInstalled("AutoTimer"):
 			self["key_yellow"] = Label()
 			self["key_yellow"].setText(_("AutoTimer"))
@@ -114,6 +119,26 @@ class InfoBar(InfoBarBase, InfoBarShowHide,
 
 	def __onClose(self):
 		InfoBar.instance = None
+
+	def vodSeekBack(self):
+		return self.vodSeek(-1)
+
+	def vodSeekForward(self):
+		return self.vodSeek(1)
+
+	def vodSeek(self, direction):
+		reference = self.session.nav.getCurrentServiceReferenceOriginal()
+		if not isIPToSATVOD(reference):
+			return 0
+		seek = self.getSeek()
+		if seek is None or not seek.isCurrentlySeekable() & 1:
+			self.session.open(MessageBox, _("Seeking is not available for this stream."), MessageBox.TYPE_INFO, timeout=5)
+			return 1
+		if seek.seekRelative(direction, config.seek.selfdefined_13.value * 90000):
+			self.session.open(MessageBox, _("Seeking is not available for this stream."), MessageBox.TYPE_INFO, timeout=5)
+		elif config.usage.show_infobar_on_skip.value:
+			self.doShow()
+		return 1
 
 	def __eventInfoChanged(self):
 		if self.execing:

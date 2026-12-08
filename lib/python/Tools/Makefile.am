@@ -23,6 +23,7 @@ install_PYTHON = \
 	HardwareInfo.py \
 	HybridService.py \
 	Import.py \
+	IPToSATVOD.py \
 	ISO639.py \
 	LoadPixmap.py \
 	Log.py \

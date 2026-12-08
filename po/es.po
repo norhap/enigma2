@@ -14948,6 +14948,9 @@ msgstr "Buscar avance medio"
 msgid "Seek forward short"
 msgstr "Buscar hacia adelante poco tiempo"
 
+msgid "Seeking is not available for this stream."
+msgstr "No se puede avanzar ni retroceder en este contenido."
+
 msgid "Seems a background update check is in progress, please try again later."
 msgstr "Parece que hay una actualización en segundo plano en progreso. Vuelve a intentarlo más tarde."
 

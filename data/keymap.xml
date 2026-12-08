@@ -754,6 +754,13 @@
 		<key id="KEY_REWIND" mapto="deleteBackward" flags="mr" />
 	</map>
 
+	<map context="IPToSATVODSeekActions">
+		<key id="KEY_REWIND" mapto="vodSeekBack" flags="b" />
+		<key id="KEY_FASTFORWARD" mapto="vodSeekForward" flags="b" />
+		<key id="KEY_PREVIOUSSONG" mapto="vodSeekBack" flags="b" />
+		<key id="KEY_NEXTSONG" mapto="vodSeekForward" flags="b" />
+	</map>
+
 	<map context="InfobarSeekActions">
 		<key id="KEY_PREVIOUSSONG" mapto="seekBack" flags="b" />
 		<key id="KEY_NEXTSONG" mapto="seekFwd" flags="b" />

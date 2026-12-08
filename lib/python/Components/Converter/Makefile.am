@@ -1,16 +1,76 @@
 installdir = $(pkglibdir)/python/Components/Converter
 
 install_PYTHON = \
-	__init__.py ClockToText.py Converter.py EventName.py StaticText.py EventTime.py \
-	Poll.py RemainingToText.py StringList.py ServiceName.py FrontendInfo.py ServiceInfo.py \
-	ConditionalShowHide.py ServicePosition.py ValueRange.py RdsInfo.py Streaming.py Streaming2.py \
-	StaticMultiList.py ServiceTime.py MovieInfo.py MenuEntryCompare.py StringListSelection.py \
-	ServiceOrbitalPosition.py CryptoInfo.py TextCase.py ValueBitTest.py TunerInfo.py ConfigEntryTest.py \
-	ClientsStreaming.py TemplatedMultiContent.py ProgressToText.py Combine.py SensorToText.py \
-	ValueToPixmap.py PliExtraInfo.py genre.py TransponderInfo.py RotorPosition.py VfdDisplay.py \
-	AnalogClock.py ServiceName2.py LayoutInfo.py ConverterRotator.py MovieReference.py YWeather.py \
-	EtAnalogClock.py ExtendedServiceInfo.py ExtremeInfo.py VExtraNumText.py VWeather.py VtiTempFan.py \
-	HbbtvApplicationInfo.py BhAnalogic.py BhStreamInfo.py VNetSpeedInfo.py VisionCamInfo.py \
-	RefString.py CpuUsage.py ProgressDiskSpaceInfo.py RouteInfo.py ServiceInfoEX.py Audio.py \
-	TextAddAfter.py TextAddBefore.py Textreplace.py TextToUpper.py MovieBarInfo.py HddState.py \
-	VAudioInfo.py XmlMultiContent.py ConfigEntryTestVisible.py
+	__init__.py \
+	AnalogClock.py \
+	Audio.py \
+	BhAnalogic.py \
+	BhStreamInfo.py \
+	ClientsStreaming.py \
+	ClockToText.py \
+	Combine.py \
+	ConditionalShowHide.py \
+	ConfigEntryTest.py \
+	ConfigEntryTestVisible.py \
+	Converter.py \
+	ConverterRotator.py \
+	CpuUsage.py \
+	CryptoInfo.py \
+	EtAnalogClock.py \
+	EventName.py \
+	EventTime.py \
+	ExtendedServiceInfo.py \
+	ExtremeInfo.py \
+	FrontendInfo.py \
+	genre.py \
+	HbbtvApplicationInfo.py \
+	HddState.py \
+	IPToSATVOD.py \
+	LayoutInfo.py \
+	MenuEntryCompare.py \
+	MovieBarInfo.py \
+	MovieInfo.py \
+	MovieReference.py \
+	PliExtraInfo.py \
+	Poll.py \
+	ProgressDiskSpaceInfo.py \
+	ProgressToText.py \
+	RdsInfo.py \
+	RefString.py \
+	RemainingToText.py \
+	RotorPosition.py \
+	RouteInfo.py \
+	SensorToText.py \
+	ServiceInfo.py \
+	ServiceInfoEX.py \
+	ServiceName.py \
+	ServiceName2.py \
+	ServiceOrbitalPosition.py \
+	ServicePosition.py \
+	ServiceTime.py \
+	StaticMultiList.py \
+	StaticText.py \
+	Streaming.py \
+	Streaming2.py \
+	StringList.py \
+	StringListSelection.py \
+	TemplatedMultiContent.py \
+	TextAddAfter.py \
+	TextAddBefore.py \
+	TextCase.py \
+	Textreplace.py \
+	TextToUpper.py \
+	TransponderInfo.py \
+	TunerInfo.py \
+	ValueBitTest.py \
+	ValueRange.py \
+	ValueToPixmap.py \
+	VAudioInfo.py \
+	VExtraNumText.py \
+	VfdDisplay.py \
+	VisionCamInfo.py \
+	VNetSpeedInfo.py \
+	VtiTempFan.py \
+	VWeather.py \
+	XmlMultiContent.py \
+	YWeather.py
