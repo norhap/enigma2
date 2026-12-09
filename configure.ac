@@ -494,10 +494,11 @@ AC_ARG_ENABLE([vuplus-egl-provider],
 AS_CASE([$enable_vuplus_egl_provider], [yes|no], [], [AC_MSG_ERROR([--enable-vuplus-egl-provider accepts yes or no])])
 AS_IF([test "x$enable_vuplus_egl_provider" = "xyes"], [
 	AS_IF([test "x$enable_gles_shaders" != "xyes"], [AC_MSG_ERROR([--enable-vuplus-egl-provider requires --enable-gles-shaders])])
-	PKG_CHECK_MODULES([NXPL], [nxpl], [], [
-		AC_MSG_NOTICE([nxpl.pc not found; testing Vu+ libraries directly])
-		NXPL_CFLAGS=""
-		NXPL_LIBS="-lnxpl -ldvb_client -ldvb_base"
+	AS_IF([test -z "$NXPL_LIBS"], [
+		PKG_CHECK_MODULES([NXPL], [nxpl], [], [
+			AC_MSG_NOTICE([nxpl.pc not found; testing Vu+ libraries directly])
+			NXPL_LIBS="-lnxpl -ldvb_client -ldvb_base"
+		])
 	])
 	saved_CPPFLAGS="$CPPFLAGS"
 	saved_LIBS="$LIBS"

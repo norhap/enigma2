@@ -108,7 +108,12 @@ jobs:
           vuplus_option=--enable-vuplus-egl-provider
           mkdir -p .ci-nxpl
           "$CXX" -std=c++17 -fPIC -shared -DNXPL_LINK_STUB -I. main/test_vuplus_provider.cpp -o "$PWD/.ci-nxpl/libnxplmock.so"
-          export NXPL_LIBS="$PWD/.ci-nxpl/libnxplmock.so"
+          for lib in nxpl dvb_client dvb_base; do
+            ln -s libnxplmock.so ".ci-nxpl/lib${lib}.so"
+          done
+          NXPL_LIBS="$PWD/.ci-nxpl/libnxplmock.so" ./configure --with-libsdl=no --with-boxtype=nobox --enable-dependency-tracking ac_cv_prog_c_openmp=-fopenmp --with-gstversion=1.0 --with-textlcd "$shader_option" "$native_option" "$vuplus_option"
+          export LDFLAGS="-L$PWD/.ci-nxpl"
+          export LD_LIBRARY_PATH="$PWD/.ci-nxpl${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
         fi
         ./configure --with-libsdl=no --with-boxtype=nobox --enable-dependency-tracking ac_cv_prog_c_openmp=-fopenmp --with-gstversion=1.0 --with-textlcd "$shader_option" "$native_option" "$vuplus_option"
         make
