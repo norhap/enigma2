@@ -377,7 +377,7 @@ void gTextureShader::setFramebufferResolution(float width, float height)
     glUniformMatrix4fv(m_projection_location, 1, GL_FALSE, ortho);
 }
 
-void gTextureShader::drawTexture(float x, float y, float width, float height, GLuint texture_id, float global_alpha, float radius, uint8_t edges, float u0, float v0, float u1, float v1, int alpha_test,
+bool gTextureShader::drawTexture(float x, float y, float width, float height, GLuint texture_id, float global_alpha, float radius, uint8_t edges, float u0, float v0, float u1, float v1, int alpha_test,
 								 bool luma_texture, float mask_x, float mask_y, float mask_width, float mask_height, bool output_bgra, GLuint previousTexture, float transition, bool currentPremultiplied, bool previousPremultiplied)
 {
     bind();
@@ -433,9 +433,10 @@ void gTextureShader::drawTexture(float x, float y, float width, float height, GL
     bindVAO();
     glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
     glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(vertices), vertices);
-    if (checkError("upload vertices")) {
+    bool success = checkError("upload vertices");
+    if (success) {
         glDrawArrays(GL_TRIANGLES, 0, 6);
-        checkError("draw texture");
+        success = checkError("draw texture");
     }
     if (previousTexture) {
         glActiveTexture(GL_TEXTURE1);
@@ -443,4 +444,6 @@ void gTextureShader::drawTexture(float x, float y, float width, float height, GL
         glActiveTexture(GL_TEXTURE0);
     }
     unbindVAO();
+    const bool cleanupSucceeded = checkError("restore texture state");
+    return success && cleanupSucceeded;
 }

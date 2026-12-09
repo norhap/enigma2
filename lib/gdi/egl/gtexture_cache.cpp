@@ -19,7 +19,7 @@ gTextureCache::~gTextureCache()
 		eWarning("[gTextureCache] destroyed without clearing textures or reporting context loss");
 }
 
-void gTextureCache::deleteLast()
+bool gTextureCache::deleteLast()
 {
 	Entry &entry = m_entries[m_count - 1];
 	glDeleteTextures(1, &entry.texture);
@@ -29,6 +29,13 @@ void gTextureCache::deleteLast()
 	m_bytes -= entry.bytes;
 	entry = Entry();
 	--m_count;
+	return error == GL_NO_ERROR;
+}
+
+bool gTextureCache::canCache(const gUnmanagedSurface &surface)
+{
+	return surface.bpp == 8 && surface.x > 0 && surface.y > 0 &&
+		static_cast<size_t>(surface.y) <= maxPixels / static_cast<size_t>(surface.x);
 }
 
 GLuint gTextureCache::getTexture(const gUnmanagedSurface &surface)
@@ -97,8 +104,15 @@ GLuint gTextureCache::getTexture(const gUnmanagedSurface &surface)
 		return 0;
 
 	const size_t bytes = width * height * (hasPalette ? 5 : 2) + paletteSize * sizeof(gRGB);
-	while (m_count >= maxEntries || m_bytes > maxBytes - bytes)
-		deleteLast();
+	while (m_count >= maxEntries || m_bytes > maxBytes - bytes) {
+		if (!deleteLast()) {
+			glDeleteTextures(1, &texture);
+			const GLenum error = glGetError();
+			if (error != GL_NO_ERROR)
+				eWarning("[gTextureCache] failed to delete new texture %u: 0x%x", texture, error);
+			return 0;
+		}
+	}
 	for (size_t i = m_count; i > 0; --i)
 		m_entries[i] = std::move(m_entries[i - 1]);
 	Entry &entry = m_entries[0];
@@ -115,10 +129,13 @@ GLuint gTextureCache::getTexture(const gUnmanagedSurface &surface)
 	return texture;
 }
 
-void gTextureCache::clear()
+bool gTextureCache::clear()
 {
+	bool success = true;
 	while (m_count)
-		deleteLast();
+		if (!deleteLast())
+			success = false;
+	return success;
 }
 
 void gTextureCache::contextLost()

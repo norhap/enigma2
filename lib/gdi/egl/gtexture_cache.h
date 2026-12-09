@@ -29,7 +29,7 @@ class gTextureCache
 	size_t m_count = 0;
 	size_t m_bytes = 0;
 
-	void deleteLast();
+	bool deleteLast();
 
 public:
 	gTextureCache() = default;
@@ -39,8 +39,9 @@ public:
 
 	// Only 8-bit surfaces up to 262144 pixels are cached. For other formats or
 	// larger surfaces, use uploadSurfaceTexture and manage its result separately.
+	static bool canCache(const gUnmanagedSurface &surface);
 	GLuint getTexture(const gUnmanagedSurface &surface);
-	void clear();
+	bool clear();
 	// Call only after the owning context has been lost or destroyed.
 	void contextLost();
 };

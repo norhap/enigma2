@@ -454,7 +454,7 @@ if test x"$with_accelerationaccumulation" = xyes ; then
 fi
 
 AC_ARG_ENABLE([gles-shaders],
-	AS_HELP_STRING([--enable-gles-shaders], [build experimental GLES shaders (does not enable the EGL renderer)]),
+	AS_HELP_STRING([--enable-gles-shaders], [build experimental GLES shaders and off-screen renderer (does not select EGL output)]),
 	[enable_gles_shaders="$enableval"], [enable_gles_shaders=no])
 AS_CASE([$enable_gles_shaders], [yes|no], [], [AC_MSG_ERROR([--enable-gles-shaders accepts yes or no])])
 AS_IF([test "x$enable_gles_shaders" = "xyes"], [

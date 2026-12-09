@@ -59,7 +59,7 @@ void testContextLoss()
 	glBindTexture(GL_TEXTURE_2D, sentinel);
 	const GLuint replacement = cache.getTexture(source);
 	assert(replacement && replacement != sentinel && glIsTexture(replacement));
-	cache.clear();
+	assert(cache.clear());
 	assert(glIsTexture(sentinel) && !glIsTexture(replacement));
 	glDeleteTextures(1, &sentinel);
 	assert(glGetError() == GL_NO_ERROR);
@@ -126,7 +126,7 @@ void testGlesCache()
 	source.y = 1;
 	source.stride = source.x;
 	assert(!cache.getTexture(source));
-	cache.clear();
+	assert(cache.clear());
 	assert(!glIsTexture(original) && !glIsTexture(changedPalette) && !glIsTexture(changedPixels));
 
 	uint8_t index = 0;
@@ -139,7 +139,7 @@ void testGlesCache()
 	assert(noPalette && emptyPalette && noPalette != emptyPalette);
 	single.clut.data = nullptr;
 	assert(cache.getTexture(single) == noPalette);
-	cache.clear();
+	assert(cache.clear());
 
 	GLuint ids[64] = {};
 	for (int i = 0; i < 64; ++i) {
@@ -152,7 +152,7 @@ void testGlesCache()
 	index = 64;
 	const GLuint newest = cache.getTexture(single);
 	assert(newest && glIsTexture(ids[0]) && !glIsTexture(ids[1]));
-	cache.clear();
+	assert(cache.clear());
 	assert(!glIsTexture(ids[0]) && !glIsTexture(newest));
 
 	std::vector<uint8_t> largePixels(512 * 512, 0);
@@ -168,7 +168,7 @@ void testGlesCache()
 		assert(largeIds[i]);
 	}
 	assert(!glIsTexture(largeIds[0]) && glIsTexture(largeIds[1]) && glIsTexture(largeIds[12]));
-	cache.clear();
+	assert(cache.clear());
 	shader.release();
 	assert(glGetError() == GL_NO_ERROR);
 	testContextLoss();

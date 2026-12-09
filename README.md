@@ -6,16 +6,17 @@
 ## Experimental GLES shaders
 
 The optional `--enable-gles-shaders` configure flag builds GLES text, basic
-drawing and texture shaders. It does not enable an EGL renderer: the
-framebuffer remains active. The build checks for EGL and GLES2 headers and
+drawing and texture shaders. It does not select EGL output: the framebuffer
+remains active. The build checks for EGL and GLES2 headers and
 libraries, including systems without `egl.pc` or `glesv2.pc`. The shader test
 uses software Mesa; Vu+ libraries and hardware behavior still need separate
 cross-build and device validation. The optional code can upload a snapshot of
 an 8-, 16- or 32-bit surface as a texture; it does not track later changes.
 An experimental cache reuses matching 8-bit snapshots and checks pixels and
-palette contents on every lookup. It is not connected to the renderer. Its
-16 MiB budget estimates snapshot and texture pixel storage; driver overhead
-is not included.
+palette contents on every lookup. An off-screen renderer uses that cache and
+uploads other surface formats separately. It requires a caller-owned GLES2
+context; it is not the main Enigma2 renderer. The cache's 16 MiB budget
+estimates snapshot and texture pixel storage; driver overhead is not included.
 
 ## First-boot front-panel progress
 
