@@ -1,0 +1,36 @@
+#pragma once
+
+#include <lib/gdi/egl/gegl_presenter.h>
+#include <functional>
+#include <thread>
+
+// Experimental presentation handover, not the main DC or a framebuffer driver.
+// All calls must be serialized on the thread that starts the presenter.
+class gEGLFallbackPresenter
+{
+	enum class State { idle, egl, transition, fallback };
+
+	gEGLPresenter m_presenter;
+	std::function<bool(const gUnmanagedSurface &)> m_fallback;
+	std::thread::id m_owner;
+	State m_state = State::idle;
+
+	bool onOwnerThread(const char *operation) const;
+	bool presentFallback(const gUnmanagedSurface &surface);
+
+public:
+	gEGLFallbackPresenter() = default;
+	~gEGLFallbackPresenter();
+	gEGLFallbackPresenter(const gEGLFallbackPresenter &) = delete;
+	gEGLFallbackPresenter &operator=(const gEGLFallbackPresenter &) = delete;
+
+	// Provider and callback captures must outlive a successful stop, including
+	// after failed startup or cleanup. Success may mean fallback was selected.
+	bool startWindow(INativeWindowProvider &provider, int width, int height,
+		const gUnmanagedSurface &surface, std::function<bool(const gUnmanagedSurface &)> fallback);
+	bool present(const gUnmanagedSurface &surface);
+	// After failed handover, retry with a current surface on the owner thread.
+	bool retryFallback(const gUnmanagedSurface &surface);
+	bool stop();
+	bool usingFallback() const { return m_state == State::fallback; }
+};

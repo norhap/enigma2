@@ -30,7 +30,10 @@ keep it alive across restarts because Nexus registration is retained by default.
 `E2EGL_VUPLUS_RELEASE_NXPL` and `E2EGL_VUPLUS_UNINIT_NEXUS` opt in to
 experimental shutdown cleanup and should not be enabled without device
 validation. This does not replace the main device context or provide a
-framebuffer fallback.
+framebuffer fallback. An isolated handover presenter can close EGL and send
+the current surface to a caller-supplied fallback; failed cleanup or fallback
+presentation requires an explicit retry on the owning thread. X11 tests use a
+simulated destination, not a framebuffer or a Vu+ graphics handover.
 
 ## First-boot front-panel progress
 

@@ -1,4 +1,5 @@
 #include <lib/gdi/egl/gegl_presenter.h>
+#include <lib/gdi/egl/gegl_fallback_presenter.h>
 #include <lib/gdi/egl/gles_version.h>
 #include <lib/gdi/grc.h>
 
@@ -21,6 +22,7 @@ class X11TestWindow : public INativeWindowProvider
 public:
 	bool failInit = false;
 	bool failSuspend = false;
+	int suspendFailures = 0;
 	int initCalls = 0;
 	int suspendCalls = 0;
 
@@ -54,8 +56,10 @@ public:
 	{
 		++suspendCalls;
 		assert(eglGetCurrentContext() == EGL_NO_CONTEXT);
-		if (failSuspend) {
+		if (failSuspend || suspendFailures > 0) {
 			failSuspend = false;
+			if (suspendFailures > 0)
+				--suspendFailures;
 			return false;
 		}
 		if (m_window)
@@ -131,5 +135,81 @@ void testEglNative(gRC &rc)
 		window.checkColor(false);
 		assert(presenter.stop());
 		assert(window.initCalls == 3 && window.suspendCalls == 5);
+	});
+
+	gEGLFallbackPresenter handover;
+	X11TestWindow fallbackWindow;
+	bool failFallback = false;
+	int fallbackCalls = 0;
+	uint8_t visible = 0xff;
+	auto fallback = [&](const gUnmanagedSurface &current) {
+		assert(eglGetCurrentContext() == EGL_NO_CONTEXT);
+		assert(gles::version == 0);
+		++fallbackCalls;
+		if (failFallback)
+			return false;
+		assert(current.data && current.bpp == 8 && current.stride == 1);
+		visible = *static_cast<const uint8_t *>(current.data);
+		return true;
+	};
+
+	rc.invoke([&]() {
+		assert(!handover.present(surface));
+		assert(!handover.startWindow(fallbackWindow, 16, 16, surface, {}));
+		assert(!handover.startWindow(fallbackWindow, 0, 16, surface, fallback));
+		gEGLContext foreign;
+		assert(foreign.initPbuffer(EGL_DEFAULT_DISPLAY, 16, 16));
+		assert(!handover.startWindow(fallbackWindow, 16, 16, surface, fallback));
+		assert(fallbackWindow.initCalls == 0 && fallbackCalls == 0);
+		assert(foreign.close());
+
+		fallbackWindow.failInit = true;
+		fallbackWindow.suspendFailures = 2;
+		assert(!handover.startWindow(fallbackWindow, 16, 16, surface, fallback));
+		assert(fallbackWindow.suspendCalls == 2 && fallbackCalls == 0);
+		assert(!handover.usingFallback());
+		assert(!handover.present(surface));
+	});
+	assert(!handover.retryFallback(surface));
+	assert(!handover.stop());
+	rc.invoke([&]() {
+		failFallback = true;
+		assert(!handover.retryFallback(surface));
+		assert(fallbackWindow.suspendCalls == 3 && fallbackCalls == 1);
+		assert(!handover.usingFallback());
+		failFallback = false;
+		pixel = 0;
+		assert(handover.retryFallback(surface));
+		assert(handover.usingFallback() && visible == 0 && fallbackCalls == 2);
+		assert(!handover.startWindow(fallbackWindow, 16, 16, surface, fallback));
+		pixel = 1;
+		assert(handover.present(surface) && visible == 1 && fallbackCalls == 3);
+		failFallback = true;
+		assert(!handover.present(surface));
+		assert(!handover.usingFallback() && fallbackCalls == 4);
+		assert(!handover.present(surface));
+		failFallback = false;
+		assert(handover.retryFallback(surface) && fallbackCalls == 5);
+		assert(handover.stop() && handover.stop());
+
+		fallbackWindow.failInit = false;
+		pixel = 0;
+		assert(handover.startWindow(fallbackWindow, 16, 16, surface, fallback));
+		assert(!handover.usingFallback());
+		assert(handover.present(surface));
+		fallbackWindow.checkColor(true);
+		fallbackWindow.failSuspend = true;
+		glEnable(0);
+		assert(!handover.present(surface));
+		assert(!handover.usingFallback() && fallbackCalls == 5);
+		pixel = 1;
+		assert(handover.retryFallback(surface));
+		assert(handover.usingFallback() && visible == 1 && fallbackCalls == 6);
+		assert(handover.stop());
+
+		fallbackWindow.failInit = true;
+		assert(handover.startWindow(fallbackWindow, 16, 16, surface, fallback));
+		assert(handover.usingFallback() && fallbackCalls == 7);
+		assert(handover.stop());
 	});
 }
