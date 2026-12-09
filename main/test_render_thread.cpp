@@ -6,6 +6,11 @@
 #include <thread>
 #include <vector>
 
+#ifdef ENABLE_GLES_SHADERS
+void testEglContext();
+void testEglPresenter(gRC &rc);
+#endif
+
 namespace
 {
 class TestDC : public gDC
@@ -57,5 +62,9 @@ void testRenderThread()
 	for (auto &thread : threads)
 		thread.join();
 	assert(count == 80);
+#ifdef ENABLE_GLES_SHADERS
+	rc->invoke([]() { testEglContext(); });
+	testEglPresenter(*rc);
+#endif
 	rc = nullptr;
 }

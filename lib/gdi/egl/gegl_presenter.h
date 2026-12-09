@@ -1,0 +1,35 @@
+#pragma once
+
+#include <lib/gdi/egl/gegl_context.h>
+#include <lib/gdi/egl/gegl_renderer.h>
+#include <thread>
+
+// Experimental pbuffer presentation only, not the Enigma2 main DC. The caller
+// must exclusively own the EGL display and serialize access to gles::version.
+// Operations must be serialized and performed on the starting render thread.
+class gEGLPresenter
+{
+	gEGLContext m_context;
+	gEGLRenderer m_renderer;
+	std::thread::id m_owner;
+	bool m_active = false;
+	bool m_rendererReady = false;
+	bool m_versionSet = false;
+	int m_previousVersion = 0;
+	int m_width = 0;
+	int m_height = 0;
+
+	bool onOwnerThread(const char *operation) const;
+
+public:
+	gEGLPresenter() = default;
+	~gEGLPresenter();
+	gEGLPresenter(const gEGLPresenter &) = delete;
+	gEGLPresenter &operator=(const gEGLPresenter &) = delete;
+
+	// If startup cleanup fails, call stop again on the same thread.
+	bool startPbuffer(EGLNativeDisplayType display, int width, int height);
+	// Failed draws are not swapped; the caller can retry or stop.
+	bool present(const gUnmanagedSurface &surface);
+	bool stop();
+};

@@ -3,9 +3,8 @@
 #include <locale.h>
 
 // gles_version.h
-// Runtime GLES version singleton.
-// Set exactly once by gEGLDC::initEGL() after the EGL context is created.
-// All shader and atlas files read isGLES3() to select their code paths.
+// Runtime GLES version shared by the experimental shaders.
+// The context owner must serialize changes to this value.
 
 namespace gles
 {

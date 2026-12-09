@@ -1,0 +1,92 @@
+#include <lib/gdi/egl/gegl_presenter.h>
+#include <lib/gdi/egl/gles_version.h>
+#include <lib/gdi/grc.h>
+
+#include <cassert>
+#include <cstdint>
+
+#ifdef NDEBUG
+#error "EGL presenter tests require assertions"
+#endif
+
+namespace
+{
+void checkPixel(uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha)
+{
+	uint8_t pixel[4] = {};
+	glReadPixels(4, 11, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+	assert(glGetError() == GL_NO_ERROR);
+	assert(pixel[0] == red && pixel[1] == green && pixel[2] == blue && pixel[3] == alpha);
+}
+
+GLuint boundTexture()
+{
+	GLint texture = 0;
+	glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+	assert(glGetError() == GL_NO_ERROR);
+	return static_cast<GLuint>(texture);
+}
+}
+
+void testEglPresenter(gRC &rc)
+{
+	uint8_t pixel = 0;
+	gRGB palette[] = {gRGB(200, 20, 10, 0), gRGB(5, 50, 100, 127)};
+	gUnmanagedSurface surface(1, 1, 8);
+	surface.data = &pixel;
+	surface.clut.data = palette;
+	surface.clut.colors = 2;
+	gEGLPresenter presenter;
+	assert(!presenter.present(surface));
+	assert(!presenter.startPbuffer(EGL_DEFAULT_DISPLAY, 0, 16));
+
+	rc.invoke([&]() {
+		assert(gles::version == 0);
+		assert(presenter.startPbuffer(EGL_DEFAULT_DISPLAY, 16, 16));
+		assert(gles::version == 2);
+		assert(!presenter.startPbuffer(EGL_DEFAULT_DISPLAY, 16, 16));
+		assert(presenter.present(surface));
+		checkPixel(200, 20, 10, 255);
+		const GLuint first = boundTexture();
+		assert(first && glIsTexture(first));
+		assert(presenter.present(surface));
+		assert(boundTexture() == first);
+		pixel = 1;
+		assert(presenter.present(surface));
+		assert(boundTexture() != first);
+		checkPixel(5, 50, 100, 128);
+	});
+
+	assert(!presenter.present(surface));
+	assert(!presenter.stop());
+
+	rc.invoke([&]() {
+		surface.stride = 0;
+		assert(!presenter.present(surface));
+		checkPixel(5, 50, 100, 128);
+		surface.stride = 1;
+		assert(presenter.present(surface));
+		checkPixel(5, 50, 100, 128);
+
+		uint32_t argb = 0xff123456;
+		gUnmanagedSurface surface32(1, 1, 32);
+		surface32.data = &argb;
+		assert(presenter.present(surface32));
+		checkPixel(0x12, 0x34, 0x56, 255);
+
+		const EGLDisplay display = eglGetCurrentDisplay();
+		assert(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) == EGL_TRUE);
+		assert(presenter.present(surface));
+		checkPixel(5, 50, 100, 128);
+		assert(presenter.stop());
+		assert(eglGetCurrentContext() == EGL_NO_CONTEXT);
+		assert(gles::version == 0);
+		assert(presenter.stop());
+
+		assert(presenter.startPbuffer(EGL_DEFAULT_DISPLAY, 16, 16));
+		assert(presenter.present(surface));
+		checkPixel(5, 50, 100, 128);
+		assert(presenter.stop());
+		assert(gles::version == 0);
+	});
+}

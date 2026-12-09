@@ -1,0 +1,92 @@
+#include <lib/gdi/egl/gegl_presenter.h>
+#include <lib/base/eerror.h>
+#include <lib/gdi/egl/gles_version.h>
+
+gEGLPresenter::~gEGLPresenter()
+{
+	if (m_active)
+		eWarning("[gEGLPresenter] destroyed without stopping on the owning thread");
+}
+
+bool gEGLPresenter::onOwnerThread(const char *operation) const
+{
+	if (m_owner == std::this_thread::get_id())
+		return true;
+	eWarning("[gEGLPresenter] %s called outside the owning thread", operation);
+	return false;
+}
+
+bool gEGLPresenter::startPbuffer(EGLNativeDisplayType display, int width, int height)
+{
+	if (m_active || width <= 0 || height <= 0) {
+		eWarning("[gEGLPresenter] already active or invalid dimensions %dx%d", width, height);
+		return false;
+	}
+	m_owner = std::this_thread::get_id();
+	m_active = true;
+	if (!m_context.initPbuffer(display, width, height)) {
+		if (!stop())
+			eWarning("[gEGLPresenter] context cleanup requires a retry");
+		return false;
+	}
+	m_previousVersion = gles::version;
+	gles::version = 2;
+	m_versionSet = true;
+	if (!m_renderer.init(width, height)) {
+		if (!stop())
+			eWarning("[gEGLPresenter] renderer cleanup requires a retry");
+		return false;
+	}
+	m_rendererReady = true;
+	m_width = width;
+	m_height = height;
+	return true;
+}
+
+bool gEGLPresenter::present(const gUnmanagedSurface &surface)
+{
+	if (!m_active || !m_rendererReady) {
+		eWarning("[gEGLPresenter] cannot present before startup");
+		return false;
+	}
+	if (!onOwnerThread("present") || !m_context.makeCurrent())
+		return false;
+	glViewport(0, 0, m_width, m_height);
+	glDisable(GL_BLEND);
+	glDisable(GL_SCISSOR_TEST);
+	const GLenum error = glGetError();
+	if (error != GL_NO_ERROR) {
+		eWarning("[gEGLPresenter] failed to prepare presentation: 0x%x", error);
+		return false;
+	}
+	if (!m_renderer.drawSurface(surface, 0, 0, m_width, m_height)) {
+		eWarning("[gEGLPresenter] surface drawing failed");
+		return false;
+	}
+	return m_context.swapBuffers();
+}
+
+bool gEGLPresenter::stop()
+{
+	if (!m_active)
+		return true;
+	if (!onOwnerThread("stop"))
+		return false;
+	bool released = true;
+	if (m_rendererReady) {
+		if (!m_context.makeCurrent())
+			return false;
+		released = m_renderer.release();
+		m_rendererReady = false;
+	}
+	if (m_versionSet) {
+		gles::version = m_previousVersion;
+		m_versionSet = false;
+	}
+	if (!m_context.close())
+		return false;
+	m_active = false;
+	m_owner = std::thread::id();
+	m_width = m_height = 0;
+	return released;
+}

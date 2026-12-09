@@ -17,6 +17,9 @@ palette contents on every lookup. An off-screen renderer uses that cache and
 uploads other surface formats separately. It requires a caller-owned GLES2
 context; it is not the main Enigma2 renderer. The cache's 16 MiB budget
 estimates snapshot and texture pixel storage; driver overhead is not included.
+An experimental presenter creates a GLES2 pbuffer on the render thread and
+uses the renderer and cache there. It does not create a Vu+ native window,
+replace the main device context or provide a framebuffer fallback.
 
 ## First-boot front-panel progress
 
