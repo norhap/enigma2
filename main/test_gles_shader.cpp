@@ -2,6 +2,7 @@
 #include <GLES2/gl2.h>
 #include <lib/gdi/accel.h>
 #include <lib/gdi/egl/gles_version.h>
+#include <lib/gdi/egl/shader/gshader.h>
 #include <lib/gdi/egl/shader/gtext_shader.h>
 
 #include <cassert>
@@ -14,12 +15,81 @@
 
 namespace
 {
-void checkPixel(int x, int y, uint8_t red, uint8_t alpha)
+void checkPixel(int x, int y, uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha)
 {
 	uint8_t pixel[4] = {};
 	glReadPixels(x, 15 - y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
 	assert(glGetError() == GL_NO_ERROR);
-	assert(pixel[0] == red && pixel[1] == 0 && pixel[2] == 0 && pixel[3] == alpha);
+	assert(pixel[0] == red && pixel[1] == green && pixel[2] == blue && pixel[3] == alpha);
+}
+
+void checkPixel(int x, int y, uint8_t red, uint8_t alpha)
+{
+	checkPixel(x, y, red, 0, 0, alpha);
+}
+
+void testBasicShader()
+{
+	gShader shader;
+	assert(shader.init());
+	assert(!shader.init());
+	shader.setResolution(16, 16);
+	glClear(GL_COLOR_BUFFER_BIT);
+	shader.drawRect(1, 1, 3, 3, 1, 0, 0, 1);
+	checkPixel(1, 1, 255, 0, 0, 255);
+	checkPixel(3, 3, 255, 0, 0, 255);
+	checkPixel(4, 3, 0, 0, 0, 0);
+
+	const float rectangles[] = {
+		6, 2, 6, 4, 8, 2, 8, 2, 6, 4, 8, 4,
+		10, 2, 10, 4, 12, 2, 12, 2, 10, 4, 12, 4
+	};
+	shader.drawRectBatch(rectangles, 12, 0, 1, 0, 1);
+	checkPixel(6, 2, 0, 255, 0, 255);
+	checkPixel(10, 3, 0, 255, 0, 255);
+	checkPixel(9, 2, 0, 0, 0, 0);
+
+	const float colored[] = {
+		1, 9, 0, 0, 1, 1, 1, 11, 0, 0, 1, 1, 3, 9, 0, 0, 1, 1,
+		3, 9, 0, 0, 1, 1, 1, 11, 0, 0, 1, 1, 3, 11, 0, 0, 1, 1,
+		6, 9, 1, 1, 0, 1, 6, 11, 1, 1, 0, 1, 8, 9, 1, 1, 0, 1,
+		8, 9, 1, 1, 0, 1, 6, 11, 1, 1, 0, 1, 8, 11, 1, 1, 0, 1
+	};
+	shader.drawColoredRectBatch(colored, 12);
+	checkPixel(1, 9, 0, 0, 255, 255);
+	checkPixel(7, 10, 255, 255, 0, 255);
+	shader.drawRectBatch(nullptr, 1, 1, 1, 1, 1);
+	shader.drawRectBatch(rectangles, std::numeric_limits<size_t>::max(), 1, 1, 1, 1);
+	shader.drawColoredRectBatch(nullptr, 1);
+	shader.drawColoredRectBatch(colored, std::numeric_limits<size_t>::max());
+	checkPixel(7, 10, 255, 255, 0, 255);
+
+	shader.drawLine(10, 13, 14, 13, 1, 0, 0, 1);
+	bool lineDrawn = false;
+	for (int y = 12; y <= 13; ++y)
+		for (int x = 10; x < 14; ++x)
+		{
+			uint8_t pixel[4] = {};
+			glReadPixels(x, 15 - y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+			lineDrawn |= pixel[0] == 255 && pixel[3] == 255;
+		}
+	assert(lineDrawn && glGetError() == GL_NO_ERROR);
+
+	glClear(GL_COLOR_BUFFER_BIT);
+	glEnable(GL_SCISSOR_TEST);
+	glScissor(0, 12, 2, 2);
+	shader.drawRect(0, 0, 5, 5, 0, 1, 0, 1);
+	glDisable(GL_SCISSOR_TEST);
+	checkPixel(0, 2, 0, 255, 0, 255);
+	checkPixel(1, 3, 0, 255, 0, 255);
+	checkPixel(2, 2, 0, 0, 0, 0);
+	checkPixel(0, 1, 0, 0, 0, 0);
+	shader.release();
+	assert(shader.init());
+	shader.setResolution(16, 16);
+	shader.drawRect(5, 5, 1, 1, 0, 0, 1, 1);
+	checkPixel(5, 5, 0, 0, 255, 255);
+	shader.release();
 }
 }
 
@@ -97,6 +167,7 @@ void testGlesShader()
 	assert(pixel[3] >= 127 && pixel[3] <= 128);
 
 	shader.release();
+	testBasicShader();
 	glDeleteTextures(1, &texture);
 	assert(glGetError() == GL_NO_ERROR);
 	gles::version = 0;
