@@ -4,6 +4,9 @@
 #include <lib/base/init_num.h>
 
 #include <lib/gdi/accel.h>
+#ifdef ENABLE_GLES_SHADERS
+#include <lib/gdi/egl/gframebuffer_copy.h>
+#endif
 
 #include <time.h>
 #include <sys/time.h>
@@ -266,6 +269,37 @@ void gFBDC::exec(const gOpcode *o)
 		break;
 	}
 }
+
+#ifdef ENABLE_GLES_SHADERS
+bool gFBDC::presentEGLFallback(const gUnmanagedSurface &source)
+{
+#if defined(CONFIG_ION) || defined(CONFIG_HISILICON_FB) || defined(USE_LIBVUGLES2)
+	eWarning("[gFBDC] EGL fallback is unsupported with the current framebuffer acceleration");
+	return false;
+#else
+	if (!fb->supportsEGLFallback32()) {
+		eWarning("[gFBDC] framebuffer is locked or not in a supported ARGB8888 mode");
+		return false;
+	}
+	int width, height, bpp;
+	fb->getMode(width, height, bpp);
+	if (width != surface.x || height != surface.y || bpp != surface.bpp ||
+		fb->Stride() != static_cast<unsigned int>(surface.stride)) {
+		eWarning("[gFBDC] framebuffer mode does not match the configured surface");
+		return false;
+	}
+	const int pages = fb->getNumPages();
+	if (!copyFramebufferPages(source, surface, pages == 2 ? &surface_back : nullptr,
+		fb->lfb, static_cast<size_t>(fb->Available())))
+		return false;
+	if (fb->blitChecked() < 0) {
+		eWarning("[gFBDC] EGL fallback framebuffer blit failed");
+		return false;
+	}
+	return true;
+#endif
+}
+#endif
 
 void gFBDC::setAlpha(int a)
 {

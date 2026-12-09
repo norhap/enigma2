@@ -38,6 +38,7 @@ fbClass *fbClass::getInstance()
 fbClass::fbClass(const char *fb)
 {
 	m_manual_blit=-1;
+	m_number_of_pages=0;
 	instance=this;
 	locked=0;
 	lfb = 0;
@@ -301,13 +302,42 @@ int fbClass::waitVSync()
 
 void fbClass::blit()
 {
+#ifdef ENABLE_GLES_SHADERS
+	blitChecked();
+}
+
+int fbClass::blitChecked()
+{
+#endif
 #if !defined(CONFIG_ION)
 	if (m_manual_blit == 1) {
-		if (ioctl(fbFd, FBIO_BLIT) < 0)
+		if (ioctl(fbFd, FBIO_BLIT) < 0) {
 			eDebug("[fb] FBIO_BLIT %m");
+#ifdef ENABLE_GLES_SHADERS
+			return -1;
+#endif
+		}
 	}
 #endif
+#ifdef ENABLE_GLES_SHADERS
+	return 0;
+#endif
 }
+
+#ifdef ENABLE_GLES_SHADERS
+bool fbClass::supportsEGLFallback32() const
+{
+	return fbFd >= 0 && !locked && lfb && lfb != MAP_FAILED && available > 0 &&
+		screeninfo.bits_per_pixel == 32 && !screeninfo.grayscale && !screeninfo.nonstd &&
+		screeninfo.red.offset == 16 && screeninfo.red.length == 8 && !screeninfo.red.msb_right &&
+		screeninfo.green.offset == 8 && screeninfo.green.length == 8 && !screeninfo.green.msb_right &&
+		screeninfo.blue.offset == 0 && screeninfo.blue.length == 8 && !screeninfo.blue.msb_right &&
+		screeninfo.transp.offset == 24 && screeninfo.transp.length == 8 && !screeninfo.transp.msb_right &&
+		screeninfo.xoffset == 0 && !(screeninfo.vmode & FB_VMODE_YWRAP) &&
+		(screeninfo.yoffset == 0 || (m_number_of_pages == 2 && screeninfo.yoffset == screeninfo.yres)) &&
+		(m_number_of_pages == 1 || m_number_of_pages == 2);
+}
+#endif
 
 fbClass::~fbClass()
 {

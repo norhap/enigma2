@@ -31,6 +31,10 @@ public:
 
 	void saveSettings();
 
+#ifdef ENABLE_GLES_SHADERS
+	// Render-thread only, after EGL/native-window teardown and exclusive handover.
+	bool presentEGLFallback(const gUnmanagedSurface &source);
+#endif
 	gFBDC();
 	virtual ~gFBDC();
 	int islocked() const { return fb->islocked(); }

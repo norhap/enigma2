@@ -1,6 +1,7 @@
 #include <lib/gdi/egl/gegl_presenter.h>
 #include <lib/gdi/egl/gegl_fallback_presenter.h>
 #include <lib/gdi/egl/gegl_dc.h>
+#include <lib/gdi/egl/gframebuffer_copy.h>
 #include <lib/gdi/egl/gles_version.h>
 #include <lib/gdi/grc.h>
 
@@ -230,7 +231,11 @@ void testEglNative(gRC &rc)
 	ePtr<gPixmap> pixmap = new gPixmap(&cpuSurface);
 	ePtr<gEGLDC> dc = new gEGLDC(pixmap);
 	X11TestWindow dcWindow;
-	std::vector<uint32_t> fallbackPixels;
+	std::vector<uint32_t> fallbackPixels(16 * 16 * 2, 0);
+	gUnmanagedSurface firstPage(16, 16, 32);
+	firstPage.data = fallbackPixels.data();
+	gUnmanagedSurface secondPage(firstPage);
+	secondPage.data = fallbackPixels.data() + 16 * 16;
 	bool failDcFallback = false;
 	int dcFallbackCalls = 0;
 	auto dcFallback = [&](const gUnmanagedSurface &source) {
@@ -239,9 +244,8 @@ void testEglNative(gRC &rc)
 		++dcFallbackCalls;
 		if (failDcFallback)
 			return false;
-		const uint32_t *data = static_cast<const uint32_t *>(source.data);
-		fallbackPixels.assign(data, data + 16 * 16);
-		return true;
+		return copyFramebufferPages(source, firstPage, &secondPage, fallbackPixels.data(),
+			fallbackPixels.size() * sizeof(uint32_t));
 	};
 	assert(dc->islocked());
 	rc.invoke([&]() {
@@ -297,6 +301,7 @@ void testEglNative(gRC &rc)
 		assert(dc->retryFallback() && !dc->islocked());
 		assert(dc->usingFallback() && dc->lastPresentSucceeded());
 		assert(dcFallbackCalls == 2 && fallbackPixels[1 * 16 + 1] == 0xff0000ff);
+		assert(fallbackPixels[16 * 16 + 1 * 16 + 1] == 0xff0000ff);
 	});
 	{
 		gPainter painter(dc);
@@ -308,6 +313,7 @@ void testEglNative(gRC &rc)
 	rc.invoke([&]() {
 		assert(dc->lastPresentSucceeded() && dc->usingFallback());
 		assert(dcFallbackCalls == 3 && fallbackPixels[1 * 16 + 1] == 0xffff0000);
+		assert(fallbackPixels[16 * 16 + 1 * 16 + 1] == 0xffff0000);
 		assert(dc->stop());
 		assert(dc->islocked());
 		assert(dc->startWindow(dcWindow, dcFallback));

@@ -10,6 +10,7 @@
 #ifdef ENABLE_GLES_SHADERS
 void testEglContext();
 void testEglPresenter(gRC &rc);
+void testFramebufferFallback();
 #endif
 #ifdef ENABLE_EGL_NATIVE_TESTS
 void testEglNative(gRC &rc);
@@ -69,6 +70,7 @@ void testRenderThread()
 #ifdef ENABLE_GLES_SHADERS
 	rc->invoke([]() { testEglContext(); });
 	testEglPresenter(*rc);
+	testFramebufferFallback();
 #endif
 #ifdef ENABLE_EGL_NATIVE_TESTS
 	if (std::getenv("E2EGL_TEST_NATIVE_WINDOW"))

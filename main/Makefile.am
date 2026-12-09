@@ -85,11 +85,11 @@ enigma2$(EXEEXT): $(enigma2_OBJECTS) $(enigma2_DEPENDENCIES) $(enigma2_LDADD_WHO
 	$(AM_V_CXXLD)$(CXXLD) $(AM_CXXFLAGS) $(CXXFLAGS) $(AM_LDFLAGS) $(LDFLAGS) -o $@ $(enigma2_LDFLAGS) $(enigma2_OBJECTS) \
 		-Wl,--whole-archive $(enigma2_LDADD_WHOLE) -Wl,--no-whole-archive $(enigma2_LDADD) $(LIBS)
 
-EXTRA_DIST = test_glyph_dispatch.cpp test_render_thread.cpp test_font_atlas.cpp test_gles_shader.cpp test_gles_texture.cpp test_gles_upload.cpp test_gles_cache.cpp test_egl_renderer.cpp test_egl_context.cpp test_egl_presenter.cpp test_egl_native.cpp test_vuplus_provider.cpp
-CLEANFILES = test_glyph_dispatch.o test_render_thread.o test_font_atlas.o test_gles_shader.o test_gles_texture.o test_gles_upload.o test_gles_cache.o test_egl_renderer.o test_egl_context.o test_egl_presenter.o test_egl_native.o enigma-test.o test_glyph_dispatch$(EXEEXT) test_vuplus_provider$(EXEEXT)
+EXTRA_DIST = test_glyph_dispatch.cpp test_render_thread.cpp test_font_atlas.cpp test_gles_shader.cpp test_gles_texture.cpp test_gles_upload.cpp test_gles_cache.cpp test_egl_renderer.cpp test_egl_context.cpp test_egl_presenter.cpp test_egl_native.cpp test_vuplus_provider.cpp test_fb_fallback.cpp
+CLEANFILES = test_glyph_dispatch.o test_render_thread.o test_font_atlas.o test_gles_shader.o test_gles_texture.o test_gles_upload.o test_gles_cache.o test_egl_renderer.o test_egl_context.o test_egl_presenter.o test_egl_native.o test_fb_fallback.o enigma-test.o test_glyph_dispatch$(EXEEXT) test_vuplus_provider$(EXEEXT)
 
 if ENABLE_GLES_SHADERS
-SHADER_TEST_OBJECTS = test_gles_shader.o test_gles_texture.o test_gles_upload.o test_gles_cache.o test_egl_renderer.o test_egl_context.o test_egl_presenter.o
+SHADER_TEST_OBJECTS = test_gles_shader.o test_gles_texture.o test_gles_upload.o test_gles_cache.o test_egl_renderer.o test_egl_context.o test_egl_presenter.o test_fb_fallback.o
 SHADER_TEST_ENV = EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1
 VUPLUS_PROVIDER_TEST = test_vuplus_provider$(EXEEXT)
 endif

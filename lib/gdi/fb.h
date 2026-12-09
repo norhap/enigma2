@@ -46,6 +46,10 @@ public:
 	int setOffset(int off);
 	int waitVSync();
 	void blit();
+#ifdef ENABLE_GLES_SHADERS
+	int blitChecked();
+	bool supportsEGLFallback32() const;
+#endif
 	unsigned int Stride() { return stride; }
 	fb_cmap *CMAP() { return &cmap; }
 

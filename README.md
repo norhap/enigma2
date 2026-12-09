@@ -30,7 +30,7 @@ keep it alive across restarts because Nexus registration is retained by default.
 `E2EGL_VUPLUS_RELEASE_NXPL` and `E2EGL_VUPLUS_UNINIT_NEXUS` opt in to
 experimental shutdown cleanup and should not be enabled without device
 validation. This does not replace the main device context or provide a
-framebuffer fallback. An isolated handover presenter can close EGL and send
+automatic framebuffer fallback. An isolated handover presenter can close EGL and send
 the current surface to a caller-supplied fallback; failed cleanup or fallback
 presentation requires an explicit retry on the owning thread. X11 tests use a
 simulated destination, not a framebuffer or a Vu+ graphics handover.
@@ -39,6 +39,12 @@ drawing and presents on flush through that handover. It is not selected as the
 main DC and does not implement GPU-accelerated drawing. Its lifecycle must run
 on the graphics thread; after suspension, discarded work requires painter state
 reset and a redraw.
+An experimental, explicitly called `gFBDC::presentEGLFallback` can copy a
+software ARGB8888 frame to one or two existing framebuffer pages and request a
+blit after EGL teardown. It requires exclusive framebuffer ownership, rejects
+unsupported modes and acceleration paths, and is not connected to the main
+output. Copying visible pages can tear. Tests use memory-backed pages; actual
+framebuffer handover, visibility and Vu+ hardware remain unverified.
 
 ## First-boot front-panel progress
 
