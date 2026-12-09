@@ -82,15 +82,15 @@ enigma2$(EXEEXT): $(enigma2_OBJECTS) $(enigma2_DEPENDENCIES) $(enigma2_LDADD_WHO
 	$(AM_V_CXXLD)$(CXXLD) $(AM_CXXFLAGS) $(CXXFLAGS) $(AM_LDFLAGS) $(LDFLAGS) -o $@ $(enigma2_LDFLAGS) $(enigma2_OBJECTS) \
 		-Wl,--whole-archive $(enigma2_LDADD_WHOLE) -Wl,--no-whole-archive $(enigma2_LDADD) $(LIBS)
 
-EXTRA_DIST = test_glyph_dispatch.cpp
-CLEANFILES = test_glyph_dispatch.o enigma-test.o test_glyph_dispatch$(EXEEXT)
+EXTRA_DIST = test_glyph_dispatch.cpp test_render_thread.cpp
+CLEANFILES = test_glyph_dispatch.o test_render_thread.o enigma-test.o test_glyph_dispatch$(EXEEXT)
 
 enigma-test.o: enigma.o
 	$(AM_V_GEN)objcopy --redefine-sym main=enigma_app_main $< $@
 
-test_glyph_dispatch$(EXEEXT): test_glyph_dispatch.o enigma-test.o bsod.o version_info.o $(enigma2_LDADD_WHOLE)
+test_glyph_dispatch$(EXEEXT): test_glyph_dispatch.o test_render_thread.o enigma-test.o bsod.o version_info.o $(enigma2_LDADD_WHOLE)
 	$(AM_V_CXXLD)$(CXXLD) $(AM_CXXFLAGS) $(CXXFLAGS) $(AM_LDFLAGS) $(LDFLAGS) -o $@ $(enigma2_LDFLAGS) \
-		test_glyph_dispatch.o enigma-test.o bsod.o version_info.o \
+		test_glyph_dispatch.o test_render_thread.o enigma-test.o bsod.o version_info.o \
 		-Wl,--whole-archive $(enigma2_LDADD_WHOLE) -Wl,--no-whole-archive $(enigma2_LDADD) $(LIBS)
 
 check-local: test_glyph_dispatch$(EXEEXT)

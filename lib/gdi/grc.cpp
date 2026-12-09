@@ -1,5 +1,6 @@
 #include <unistd.h>
 #include <fstream>
+#include <memory>
 #include <lib/gdi/grc.h>
 #include <lib/gdi/font.h>
 #include <lib/base/init.h>
@@ -114,7 +115,7 @@ void gRC::submit(const gOpcode &o)
 		queue[wp++] = o;
 		if (wp == MAXSIZE)
 			wp = 0;
-		if (o.opcode == gOpcode::flush || o.opcode == gOpcode::shutdown || o.opcode == gOpcode::notify)
+		if (o.opcode == gOpcode::flush || o.opcode == gOpcode::shutdown || o.opcode == gOpcode::notify || o.opcode == gOpcode::invoke)
 #ifndef SYNC_PAINT
 			pthread_cond_signal(&cond); // wakeup gdi thread
 		pthread_mutex_unlock(&mutex);
@@ -123,6 +124,25 @@ void gRC::submit(const gOpcode &o)
 #endif
 		break;
 	}
+}
+
+void gRC::invoke(const std::function<void()> &function)
+{
+#ifndef SYNC_PAINT
+	if (pthread_equal(pthread_self(), the_thread))
+	{
+		function();
+		return;
+	}
+#endif
+	std::unique_ptr<std::packaged_task<void()>> task(new std::packaged_task<void()>(function));
+	std::future<void> result = task->get_future();
+	gOpcode op;
+	op.opcode = gOpcode::invoke;
+	op.dc = nullptr;
+	op.parm.invoke = task.release();
+	submit(op);
+	result.get();
 }
 
 void *gRC::thread()
@@ -160,6 +180,11 @@ void *gRC::thread()
 				break;
 			else if (o.opcode == gOpcode::notify)
 				need_notify = 1;
+			else if (o.opcode == gOpcode::invoke)
+			{
+				std::unique_ptr<std::packaged_task<void()>> task(o.parm.invoke);
+				(*task)();
+			}
 			else if (o.opcode == gOpcode::setCompositing)
 			{
 				m_compositing = o.parm.setCompositing;

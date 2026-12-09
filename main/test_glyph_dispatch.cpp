@@ -6,6 +6,8 @@
 #include <cstdlib>
 #include <vector>
 
+void testRenderThread();
+
 namespace
 {
 constexpr int width = 160;
@@ -102,6 +104,7 @@ void checkColors(const char *text, int marked, const std::vector<gRGB> &expected
 int main(int argc, char **argv)
 {
 	assert(argc == 2);
+	testRenderThread();
 	fontRenderClass renderer;
 	const std::string added = renderer.AddFont(argv[1], "glyph-test", 100);
 	assert(added == "glyph-test");

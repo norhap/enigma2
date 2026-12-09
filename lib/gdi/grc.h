@@ -12,6 +12,8 @@
 #undef SYNC_PAINT
 
 #include <pthread.h>
+#include <functional>
+#include <future>
 #include <stack>
 #include <list>
 #include <vector>
@@ -79,6 +81,7 @@ struct gOpcode
 		setCompositing,
 		sendShow,
 		sendHide,
+		invoke,
 #ifdef USE_LIBVUGLES2
 		sendShowItem,
 		setFlush,
@@ -195,6 +198,8 @@ struct gOpcode
 
 		gCompositingData *setCompositing;
 
+		std::packaged_task<void()> *invoke;
+
 		struct psetShowHideInfo
 		{
 			ePoint point;
@@ -261,6 +266,8 @@ public:
 	virtual ~gRC();
 
 	void submit(const gOpcode &o);
+	// Synchronous; keep gRC alive and do not hold locks needed by the render thread.
+	void invoke(const std::function<void()> &function);
 
 #ifdef CONFIG_ION
 	void lock();
