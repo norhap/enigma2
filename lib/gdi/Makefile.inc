@@ -1,6 +1,6 @@
 noinst_LIBRARIES += gdi/libenigma_gdi.a
 
-gdi_libenigma_gdi_a_CXXFLAGS = -O3 $(LIBSDL_CFLAGS)
+gdi_libenigma_gdi_a_CXXFLAGS = -O3 $(LIBSDL_CFLAGS) $(GLES2_CFLAGS)
 
 gdi_libenigma_gdi_a_SOURCES = \
 	gdi/accel.cpp \
@@ -46,6 +46,14 @@ gdiinclude_HEADERS = \
 	gdi/picload.h \
 	gdi/pixmapcache.h \
 	gdi/region.h
+
+if ENABLE_GLES_SHADERS
+gdi_libenigma_gdi_a_SOURCES += \
+	gdi/egl/gles_version.cpp \
+	gdi/egl/gles_version.h \
+	gdi/egl/shader/gtext_shader.cpp \
+	gdi/egl/shader/gtext_shader.h
+endif
 
 if HAVE_LIBSDL
 gdi_libenigma_gdi_a_SOURCES += gdi/sdl.cpp

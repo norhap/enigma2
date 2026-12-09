@@ -10,9 +10,11 @@ jobs:
   build:
     runs-on: ubuntu-26.04
     strategy:
+      fail-fast: false
       matrix:
         gcc: [15]
         python: ['3.14']
+        variant: [framebuffer, gles-shaders]
     env:
       CC: "gcc-${{ matrix.gcc }}"
       CXX: "g++-${{ matrix.gcc }}"
@@ -29,6 +31,9 @@ jobs:
       run: |
         sudo apt-get -q update
         sudo apt install docbook-xsl gettext automake build-essential libcrypt-dev libunwind-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libfribidi-dev libharfbuzz-dev libtool libavahi-client-dev libgif-dev mm-common libfreetype6-dev libjpeg-turbo8-dev libcurl4-openssl-dev python3-dev zlib1g-dev swig libssl-dev linux-libc-dev libwebp-dev --reinstall docbook-xsl yarnpkg
+    - name: install Mesa development packages
+      if: matrix.variant == 'gles-shaders'
+      run: sudo apt-get install -y libegl-dev libgles-dev libgl1-mesa-dri
     - name: Check format PEP8
       run: |
         echo "checking locale format..."
@@ -90,10 +95,15 @@ jobs:
       env:
         CC: "gcc-${{ matrix.gcc }}"
         CXX: "g++-${{ matrix.gcc }}"
+        BUILD_VARIANT: ${{ matrix.variant }}
       run: |
         echo "compiling enigma2"
         autoreconf -i
-        ./configure --with-libsdl=no --with-boxtype=nobox --enable-dependency-tracking ac_cv_prog_c_openmp=-fopenmp --with-gstversion=1.0 --with-textlcd
+        shader_option=--disable-gles-shaders
+        if [ "$BUILD_VARIANT" = gles-shaders ]; then
+          shader_option=--enable-gles-shaders
+        fi
+        ./configure --with-libsdl=no --with-boxtype=nobox --enable-dependency-tracking ac_cv_prog_c_openmp=-fopenmp --with-gstversion=1.0 --with-textlcd "$shader_option"
         make
         make -C main check
         python -m compileall .

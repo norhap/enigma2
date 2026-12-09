@@ -453,6 +453,41 @@ if test x"$with_accelerationaccumulation" = xyes ; then
 	AC_DEFINE(SUPPORT_ACCUMULATED_ACCELERATION_OPERATIONS, 1,[Accumulate blit/fill acceleration operations])
 fi
 
+AC_ARG_ENABLE([gles-shaders],
+	AS_HELP_STRING([--enable-gles-shaders], [build experimental GLES text shaders (does not enable the EGL renderer)]),
+	[enable_gles_shaders="$enableval"], [enable_gles_shaders=no])
+AS_CASE([$enable_gles_shaders], [yes|no], [], [AC_MSG_ERROR([--enable-gles-shaders accepts yes or no])])
+AS_IF([test "x$enable_gles_shaders" = "xyes"], [
+	PKG_CHECK_MODULES([GLES2], [glesv2], [], [
+		AC_MSG_NOTICE([glesv2.pc not found; testing -lGLESv2 directly])
+		GLES2_CFLAGS=""
+		GLES2_LIBS="-lGLESv2"
+	])
+	PKG_CHECK_MODULES([EGL], [egl], [], [
+		AC_MSG_NOTICE([egl.pc not found; testing -lEGL directly])
+		EGL_CFLAGS=""
+		EGL_LIBS="-lEGL"
+	])
+	saved_CPPFLAGS="$CPPFLAGS"
+	saved_LIBS="$LIBS"
+	CPPFLAGS="$CPPFLAGS $GLES2_CFLAGS $EGL_CFLAGS"
+	LIBS="$GLES2_LIBS $EGL_LIBS $LIBS"
+	AC_LANG_PUSH([C++])
+	AC_MSG_CHECKING([whether EGL and GLES2 headers and libraries link])
+	AC_LINK_IFELSE([AC_LANG_PROGRAM([[
+		#include <EGL/egl.h>
+		#include <GLES2/gl2.h>
+	]], [[
+		eglGetDisplay(EGL_DEFAULT_DISPLAY);
+		glGetError();
+	]])], [AC_MSG_RESULT([yes])], [AC_MSG_FAILURE([EGL or GLES2 development headers or libraries are missing or incomplete])])
+	AC_LANG_POP([C++])
+	CPPFLAGS="$saved_CPPFLAGS"
+	LIBS="$saved_LIBS"
+	AC_DEFINE([ENABLE_GLES_SHADERS], [1], [Build experimental GLES text shaders])
+])
+AM_CONDITIONAL([ENABLE_GLES_SHADERS], [test "x$enable_gles_shaders" = "xyes"])
+
 AC_ARG_WITH(libvugles2,
 	AS_HELP_STRING([--with-libvugles2],[use libvugles2, yes or no]),
 	[with_libvugles2=$withval],[with_libvugles2=no])

@@ -3,6 +3,14 @@
 ## To build Enigma2:
  https://wiki.openpli.org/Information_for_Developers
 
+## Experimental GLES text shader
+
+The optional `--enable-gles-shaders` configure flag builds a GLES text shader.
+It does not enable an EGL renderer: the framebuffer remains active. The build
+checks for EGL and GLES2 headers and libraries, including systems without
+`egl.pc` or `glesv2.pc`. The shader test uses software Mesa; Vu+ libraries
+and hardware behavior still need separate cross-build and device validation.
+
 ## First-boot front-panel progress
 
 When no previous startup profile is available, the front-panel progress

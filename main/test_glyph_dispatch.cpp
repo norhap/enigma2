@@ -8,6 +8,9 @@
 
 void testRenderThread();
 void testFontAtlas();
+#ifdef ENABLE_GLES_SHADERS
+void testGlesShader();
+#endif
 
 namespace
 {
@@ -122,5 +125,8 @@ int main(int argc, char **argv)
 	const gRGB background(3, 5, 7);
 	checkColors("A\\c00112233B\\CC", -1, {foreground, gRGB(0x00112233), foreground});
 	checkColors("ABC", 1, {foreground, background, foreground});
+#ifdef ENABLE_GLES_SHADERS
+	testGlesShader();
+#endif
 	return 0;
 }
