@@ -416,6 +416,8 @@ protected:
 	eRect m_spinner_pos;
 	int m_spinner_num, m_spinner_i;
 
+	virtual void fillTextBackground(const gRegion &clip);
+
 public:
 	virtual void exec(const gOpcode *opcode);
 	gDC(gPixmap *pixmap);

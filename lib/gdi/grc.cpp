@@ -994,10 +994,7 @@ void gDC::exec(const gOpcode *o)
 				eRect area = o->parm.renderText->area;
 				area.moveBy(offset);
 				gRegion clip = m_current_clip & bbox & area;
-				if (m_pixmap->needClut())
-					m_pixmap->fill(clip, m_foreground_color);
-				else
-					m_pixmap->fill(clip, m_foreground_color_rgb);
+				fillTextBackground(clip);
 			}
 		}
 
@@ -1198,6 +1195,14 @@ void gDC::exec(const gOpcode *o)
 	default:
 		eFatal("[gRC] gDC Error: Illegal opcode %d, expect memory leak!", o->opcode);
 	}
+}
+
+void gDC::fillTextBackground(const gRegion &clip)
+{
+	if (m_pixmap->needClut())
+		m_pixmap->fill(clip, m_foreground_color);
+	else
+		m_pixmap->fill(clip, m_foreground_color_rgb);
 }
 
 gRGB gDC::getRGB(gColor col)
