@@ -12,6 +12,10 @@ libraries, including systems without `egl.pc` or `glesv2.pc`. The shader test
 uses software Mesa; Vu+ libraries and hardware behavior still need separate
 cross-build and device validation. The optional code can upload a snapshot of
 an 8-, 16- or 32-bit surface as a texture; it does not track later changes.
+An experimental cache reuses matching 8-bit snapshots and checks pixels and
+palette contents on every lookup. It is not connected to the renderer. Its
+16 MiB budget estimates snapshot and texture pixel storage; driver overhead
+is not included.
 
 ## First-boot front-panel progress
 
