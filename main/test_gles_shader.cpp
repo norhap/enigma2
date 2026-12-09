@@ -14,6 +14,7 @@
 #endif
 
 void testGlesTexture();
+void testGlesUpload();
 
 namespace
 {
@@ -171,6 +172,7 @@ void testGlesShader()
 	shader.release();
 	testBasicShader();
 	testGlesTexture();
+	testGlesUpload();
 	glDeleteTextures(1, &texture);
 	assert(glGetError() == GL_NO_ERROR);
 	gles::version = 0;
