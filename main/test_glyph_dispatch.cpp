@@ -1,0 +1,121 @@
+#include <lib/gdi/font.h>
+#include <lib/gdi/grc.h>
+
+#include <cassert>
+#include <cstdint>
+#include <cstdlib>
+#include <vector>
+
+namespace
+{
+constexpr int width = 160;
+constexpr int height = 90;
+
+class GlyphDC : public gDC
+{
+public:
+	bool hardware;
+	std::vector<uint8_t> coverage;
+	std::vector<gRGB> colors;
+
+	GlyphDC(gUnmanagedSurface *surface, bool hardware)
+		: gDC(new gPixmap(surface)), hardware(hardware), coverage(width * height, 0)
+	{
+	}
+
+	bool isHardwareAccelerated() const override { return hardware; }
+
+	void renderGlyph(const ePoint &pos, gPixmap *mask, const gRGB &color, const gRegion *clip) override
+	{
+		assert(hardware && mask && mask->surface && clip);
+		const gUnmanagedSurface &source = *mask->surface;
+		assert(source.bpp == 8 && source.bypp == 1);
+		colors.push_back(color);
+		if (!source.x || !source.y)
+			return;
+		assert(source.data && std::abs(source.stride) >= source.x);
+
+		const eRect bounds(pos.x(), pos.y(), source.x, source.y);
+		const uint8_t *pixels = static_cast<const uint8_t *>(source.data);
+		for (const eRect &rect : clip->rects)
+		{
+			const eRect visible = bounds & rect & eRect(0, 0, width, height);
+			for (int y = visible.top(); y < visible.bottom(); ++y)
+				for (int x = visible.left(); x < visible.right(); ++x)
+					if (pixels[(y - pos.y()) * source.stride + x - pos.x()] >> 4)
+						coverage[y * width + x] = 1;
+		}
+	}
+};
+
+void compareCoverage(const char *text, int border, const gRegion &clip, const ePoint &offset, bool expectDrawing = true)
+{
+	std::vector<uint32_t> softwarePixels(width * height, 0);
+	std::vector<uint32_t> hardwarePixels(width * height, 0);
+	gUnmanagedSurface softwareSurface(width, height, 32);
+	gUnmanagedSurface hardwareSurface(width, height, 32);
+	softwareSurface.data = softwarePixels.data();
+	hardwareSurface.data = hardwarePixels.data();
+	GlyphDC software(&softwareSurface, false);
+	GlyphDC hardware(&hardwareSurface, true);
+	software.getClip() = clip;
+	hardware.getClip() = clip;
+
+	gFont font("glyph-test", 24);
+	eTextPara paragraph(eRect(12, 8, 100, 26));
+	paragraph.setFont(&font);
+	const int result = paragraph.renderString(text, 0, border);
+	assert(result == 0);
+	paragraph.blit(software, offset, gRGB(0, 0, 0), gRGB(255, 255, 255), border != 0);
+	paragraph.blit(hardware, offset, gRGB(0, 0, 0), gRGB(255, 255, 255), border != 0);
+
+	assert(software.colors.empty());
+	if (expectDrawing)
+		assert(!hardware.colors.empty());
+	int drawn = 0;
+	for (int i = 0; i < width * height; ++i)
+	{
+		const bool softwareDrawn = softwarePixels[i] != 0;
+		assert(softwareDrawn == (hardware.coverage[i] != 0));
+		drawn += softwareDrawn;
+	}
+	assert((drawn > 0) == expectDrawing);
+}
+
+void checkColors(const char *text, int marked, const std::vector<gRGB> &expected)
+{
+	std::vector<uint32_t> pixels(width * height, 0);
+	gUnmanagedSurface surface(width, height, 32);
+	surface.data = pixels.data();
+	GlyphDC hardware(&surface, true);
+	hardware.getClip() = gRegion(eRect(0, 0, width, height));
+	gFont font("glyph-test", 24);
+	eTextPara paragraph(eRect(0, 0, width, height));
+	paragraph.setFont(&font);
+	const int result = paragraph.renderString(text, 0, 0, marked);
+	assert(result == 0);
+	paragraph.blit(hardware, ePoint(0, 0), gRGB(3, 5, 7), gRGB(230, 240, 250));
+	assert(hardware.colors == expected);
+}
+}
+
+int main(int argc, char **argv)
+{
+	assert(argc == 2);
+	fontRenderClass renderer;
+	const std::string added = renderer.AddFont(argv[1], "glyph-test", 100);
+	assert(added == "glyph-test");
+
+	const gRegion clipped = gRegion(eRect(0, 0, 37, height)) | gRegion(eRect(50, 0, 30, height));
+	compareCoverage("AGy Z", 0, clipped, ePoint(-4, 3));
+	compareCoverage("Border", 2, clipped, ePoint(-4, 3));
+	compareCoverage("\xD8\xB3\xD9\x84\xD8\xA7\xD9\x85", 0, clipped, ePoint(-4, 3));
+	compareCoverage("\xD8\xB3\xD9\x84\xD8\xA7\xD9\x85", 2, clipped, ePoint(-4, 3));
+	compareCoverage("Hidden", 0, gRegion(eRect(130, 60, 10, 10)), ePoint(0, 0), false);
+
+	const gRGB foreground(230, 240, 250);
+	const gRGB background(3, 5, 7);
+	checkColors("A\\c00112233B\\CC", -1, {foreground, gRGB(0x00112233), foreground});
+	checkColors("ABC", 1, {foreground, background, foreground});
+	return 0;
+}

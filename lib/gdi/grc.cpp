@@ -1205,6 +1205,11 @@ void gDC::fillTextBackground(const gRegion &clip)
 		m_pixmap->fill(clip, m_foreground_color_rgb);
 }
 
+void gDC::renderGlyph(const ePoint &pos, gPixmap *glyph_mask, const gRGB &color, const gRegion *textClip)
+{
+	eFatal("[gDC] Hardware renderer does not implement glyph rendering");
+}
+
 gRGB gDC::getRGB(gColor col)
 {
 	if ((!m_pixmap) || (!m_pixmap->surface->clut.data))

@@ -1127,6 +1127,7 @@ void eTextPara::blit(gDC &dc, const ePoint &offset, const gRGB &cbackground, con
 	ePtr<gPixmap> target;
 	dc.getPixmap(target);
 	gUnmanagedSurface *surface = target->surface;
+	const bool hardware = dc.isHardwareAccelerated();
 	gRGB currentforeground = foreground;
 	const gRGB background = (m_blend && surface->bpp == 32 && !marked) ? gRGB(currentforeground.r, currentforeground.g, currentforeground.b, 200) : cbackground;
 
@@ -1168,7 +1169,11 @@ void eTextPara::blit(gDC &dc, const ePoint &offset, const gRGB &cbackground, con
 		if (setcolor)
 		{
 			setcolor = false;
-			if (surface->bpp == 8)
+			if (hardware)
+			{
+				opcode = -1;
+			}
+			else if (surface->bpp == 8)
 			{
 				if (surface->clut.data)
 				{
@@ -1296,6 +1301,24 @@ void eTextPara::blit(gDC &dc, const ePoint &offset, const gRGB &cbackground, con
 				rybase += outline->top - fill->top;
 			}
 		}
+
+		if (hardware)
+		{
+			gUnmanagedSurface glyphSurface;
+			glyphSurface.x = sxbase;
+			glyphSurface.y = sybase;
+			glyphSurface.bpp = 8;
+			glyphSurface.bypp = 1;
+			glyphSurface.stride = pitch;
+			glyphSurface.data = sbase;
+
+			// The glyph mask is borrowed and must be consumed during this call.
+			gPixmap glyphMask(&glyphSurface);
+			const gRGB glyphColor = (i->flags & GS_INVERT) ? background : currentforeground;
+			dc.renderGlyph(ePoint(rxbase, rybase), &glyphMask, glyphColor, &clip);
+			continue;
+		}
+
 		dbase = (__u8*)(surface->data)+buffer_stride*rybase+rxbase*surface->bypp;
 		for (unsigned int c = 0; c < clip.rects.size(); ++c)
 		{

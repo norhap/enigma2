@@ -432,6 +432,8 @@ public:
 	gRGB getRGB(gColor col);
 	virtual eSize size() { return m_pixmap->size(); }
 	virtual int islocked() const { return 0; }
+	virtual bool isHardwareAccelerated() const { return false; }
+	virtual void renderGlyph(const ePoint &pos, gPixmap *glyph_mask, const gRGB &color, const gRegion *textClip = nullptr);
 
 	virtual void enableSpinner();
 	virtual void disableSpinner();
