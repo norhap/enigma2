@@ -83,6 +83,7 @@ jobs:
         make
         sudo make install
         popd
+        sudo ldconfig
 
 
     - name: build enigma2
