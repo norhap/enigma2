@@ -55,6 +55,8 @@ gdi_libenigma_gdi_a_SOURCES += \
 	gdi/egl/gegl_presenter.h \
 	gdi/egl/gegl_fallback_presenter.cpp \
 	gdi/egl/gegl_fallback_presenter.h \
+	gdi/egl/gegl_dc.cpp \
+	gdi/egl/gegl_dc.h \
 	gdi/egl/inative_window_provider.h \
 	gdi/egl/gles_version.cpp \
 	gdi/egl/gles_version.h \

@@ -1,5 +1,6 @@
 #include <lib/gdi/egl/gegl_presenter.h>
 #include <lib/gdi/egl/gegl_fallback_presenter.h>
+#include <lib/gdi/egl/gegl_dc.h>
 #include <lib/gdi/egl/gles_version.h>
 #include <lib/gdi/grc.h>
 
@@ -7,6 +8,7 @@
 #include <X11/Xutil.h>
 #include <cassert>
 #include <cstdint>
+#include <vector>
 
 #ifdef NDEBUG
 #error "EGL native window tests require assertions"
@@ -85,6 +87,15 @@ public:
 		assert((pixel & attributes.visual->blue_mask) == (red ? 0 : attributes.visual->blue_mask));
 		XDestroyImage(image);
 	}
+};
+
+class CountingPixmap : public gPixmap
+{
+	int &m_destroyed;
+public:
+	CountingPixmap(gUnmanagedSurface *surface, int &destroyed)
+		: gPixmap(surface), m_destroyed(destroyed) {}
+	~CountingPixmap() override { ++m_destroyed; }
 };
 }
 
@@ -212,4 +223,116 @@ void testEglNative(gRC &rc)
 		assert(handover.usingFallback() && fallbackCalls == 7);
 		assert(handover.stop());
 	});
+
+	std::vector<uint32_t> pixels(16 * 16, 0);
+	gUnmanagedSurface cpuSurface(16, 16, 32);
+	cpuSurface.data = pixels.data();
+	ePtr<gPixmap> pixmap = new gPixmap(&cpuSurface);
+	ePtr<gEGLDC> dc = new gEGLDC(pixmap);
+	X11TestWindow dcWindow;
+	std::vector<uint32_t> fallbackPixels;
+	bool failDcFallback = false;
+	int dcFallbackCalls = 0;
+	auto dcFallback = [&](const gUnmanagedSurface &source) {
+		assert(eglGetCurrentContext() == EGL_NO_CONTEXT);
+		assert(source.data == pixels.data() && source.stride == 16 * 4);
+		++dcFallbackCalls;
+		if (failDcFallback)
+			return false;
+		const uint32_t *data = static_cast<const uint32_t *>(source.data);
+		fallbackPixels.assign(data, data + 16 * 16);
+		return true;
+	};
+	assert(dc->islocked());
+	rc.invoke([&]() {
+		assert(!dc->startWindow(dcWindow, {}));
+		cpuSurface.stride = 1;
+		assert(!dc->startWindow(dcWindow, dcFallback));
+		cpuSurface.stride = 16 * 4;
+		assert(dc->startWindow(dcWindow, dcFallback));
+		assert(!dc->usingFallback() && !dc->lastPresentSucceeded());
+	});
+	assert(!dc->stop());
+	{
+		gPainter painter(dc);
+		painter.resetClip(gRegion(eRect(0, 0, 4, 4)));
+		painter.setForegroundColor(gRGB(255, 0, 0));
+		painter.fill(eRect(0, 0, 16, 16));
+		painter.sendShow(ePoint(0, 0), eSize(4, 4));
+		painter.flush();
+	}
+	rc.invoke([&]() {
+		assert(dc->lastPresentSucceeded() && !dc->usingFallback());
+		assert(pixels[1 * 16 + 1] == 0xffff0000 && pixels[5 * 16 + 5] == 0);
+		dcWindow.checkColor(true);
+		dcWindow.failSuspend = true;
+		glEnable(0);
+	});
+	{
+		gPainter painter(dc);
+		painter.setForegroundColor(gRGB(0, 0, 255));
+		painter.fill(eRect(0, 0, 16, 16));
+		painter.flush();
+	}
+	rc.invoke([&]() {
+		assert(dc->islocked() && !dc->lastPresentSucceeded() && !dc->usingFallback());
+		assert(dcFallbackCalls == 0 && pixels[1 * 16 + 1] == 0xff0000ff);
+	});
+	assert(!dc->retryFallback());
+	int destroyed = 0;
+	ePtr<gPixmap> queuedPixmap = new CountingPixmap(&cpuSurface, destroyed);
+	gOpcode queued;
+	queued.opcode = gOpcode::blit;
+	queued.dc = dc.grabRef();
+	queued.parm.blit = new gOpcode::para::pblit;
+	queued.parm.blit->pixmap = queuedPixmap.grabRef();
+	queuedPixmap = nullptr;
+	rc.submit(queued);
+	rc.invoke([&]() {
+		assert(destroyed == 1 && pixels[1 * 16 + 1] == 0xff0000ff);
+		failDcFallback = true;
+		assert(!dc->retryFallback() && dc->islocked());
+		assert(dcFallbackCalls == 1);
+		failDcFallback = false;
+		assert(dc->retryFallback() && !dc->islocked());
+		assert(dc->usingFallback() && dc->lastPresentSucceeded());
+		assert(dcFallbackCalls == 2 && fallbackPixels[1 * 16 + 1] == 0xff0000ff);
+	});
+	{
+		gPainter painter(dc);
+		painter.resetClip(gRegion(eRect(0, 0, 4, 4)));
+		painter.setForegroundColor(gRGB(255, 0, 0));
+		painter.fill(eRect(0, 0, 4, 4));
+		painter.flush();
+	}
+	rc.invoke([&]() {
+		assert(dc->lastPresentSucceeded() && dc->usingFallback());
+		assert(dcFallbackCalls == 3 && fallbackPixels[1 * 16 + 1] == 0xffff0000);
+		assert(dc->stop());
+		assert(dc->islocked());
+		assert(dc->startWindow(dcWindow, dcFallback));
+		cpuSurface.stride = 4;
+	});
+	{
+		gPainter painter(dc);
+		painter.fill(eRect(0, 0, 4, 4));
+		painter.flush();
+	}
+	rc.invoke([&]() {
+		assert(dc->islocked() && !dc->lastPresentSucceeded());
+		assert(pixels[1 * 16 + 1] == 0xffff0000);
+		cpuSurface.stride = 16 * 4;
+		assert(dc->stop());
+		dcWindow.failInit = true;
+		dcWindow.suspendFailures = 2;
+		assert(!dc->startWindow(dcWindow, dcFallback));
+		assert(dc->islocked() && !dc->lastPresentSucceeded());
+		assert(dcFallbackCalls == 3);
+		assert(dc->retryFallback());
+		assert(dc->usingFallback() && dc->lastPresentSucceeded());
+		assert(dcFallbackCalls == 4 && fallbackPixels[1 * 16 + 1] == 0xffff0000);
+		assert(dc->stop());
+	});
+	dc = nullptr;
+	pixmap = nullptr;
 }

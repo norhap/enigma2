@@ -1,0 +1,47 @@
+#pragma once
+
+#include <lib/gdi/egl/gegl_fallback_presenter.h>
+#include <lib/gdi/grc.h>
+#include <atomic>
+#include <functional>
+#include <thread>
+
+// CPU drawing to a stable, software-owned 32-bit surface, presented through
+// EGL or a supplied fallback. This is not a main DC or a framebuffer driver.
+// Lifecycle calls belong on gRC's render thread, serialized with drawing.
+// After suspension, callers must reset painter state and redraw discarded work.
+class gEGLDC : public gDC
+{
+	gEGLFallbackPresenter m_presenter;
+	std::atomic<bool> m_suspended{true};
+	std::atomic<bool> m_lastPresentSucceeded{false};
+	std::atomic<bool> m_usingFallback{false};
+	bool m_active = false;
+	std::thread::id m_owner;
+	gUnmanagedSurface *m_surface = nullptr;
+	void *m_data = nullptr;
+	int m_width = 0;
+	int m_height = 0;
+	int m_stride = 0;
+
+	bool validSurface() const;
+	bool matchesSurface() const;
+	bool onOwnerThread(const char *operation) const;
+
+public:
+	explicit gEGLDC(gPixmap *pixmap);
+	~gEGLDC() override;
+	gEGLDC(const gEGLDC &) = delete;
+	gEGLDC &operator=(const gEGLDC &) = delete;
+
+	// Provider, fallback captures and surface storage must remain valid until
+	// stop succeeds and queued operations have drained, even if start fails.
+	bool startWindow(INativeWindowProvider &provider,
+		std::function<bool(const gUnmanagedSurface &)> fallback);
+	bool retryFallback();
+	bool stop();
+	bool lastPresentSucceeded() const { return m_lastPresentSucceeded.load(); }
+	bool usingFallback() const { return m_usingFallback.load(); }
+	int islocked() const override { return m_suspended.load(); }
+	void exec(const gOpcode *opcode) override;
+};

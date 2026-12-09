@@ -423,6 +423,7 @@ protected:
 	eRect m_spinner_pos;
 	int m_spinner_num, m_spinner_i;
 
+	void discardOpcode(const gOpcode *opcode);
 	virtual void fillTextBackground(const gRegion &clip);
 
 public:

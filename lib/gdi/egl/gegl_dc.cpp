@@ -1,0 +1,135 @@
+#include <lib/gdi/egl/gegl_dc.h>
+#include <lib/base/eerror.h>
+
+#include <cstdint>
+#include <limits>
+#include <utility>
+
+gEGLDC::gEGLDC(gPixmap *pixmap) : gDC(pixmap)
+{
+}
+
+gEGLDC::~gEGLDC()
+{
+	if (m_active)
+		eWarning("[gEGLDC] destroyed without stopping on the render thread");
+}
+
+bool gEGLDC::validSurface() const
+{
+	if (!m_pixmap || !m_pixmap->surface)
+		return false;
+	const gUnmanagedSurface &s = *m_pixmap->surface;
+	return s.data && !s.data_phys && s.bpp == 32 && s.bypp == 4 &&
+		s.x > 0 && s.y > 0 && s.stride > 0 && s.x <= s.stride / 4 &&
+		s.stride % 4 == 0 && reinterpret_cast<uintptr_t>(s.data) % alignof(uint32_t) == 0 &&
+		s.y <= std::numeric_limits<int>::max() / s.stride;
+}
+
+bool gEGLDC::matchesSurface() const
+{
+	return validSurface() && m_pixmap->surface == m_surface && m_surface->data == m_data &&
+		m_surface->x == m_width && m_surface->y == m_height && m_surface->stride == m_stride;
+}
+
+bool gEGLDC::onOwnerThread(const char *operation) const
+{
+	if (m_owner == std::this_thread::get_id())
+		return true;
+	eWarning("[gEGLDC] %s called outside the owning render thread", operation);
+	return false;
+}
+
+bool gEGLDC::startWindow(INativeWindowProvider &provider,
+	std::function<bool(const gUnmanagedSurface &)> fallback)
+{
+	if (m_active || !validSurface() || !fallback) {
+		eWarning("[gEGLDC] already active or invalid surface or fallback");
+		return false;
+	}
+	m_owner = std::this_thread::get_id();
+	m_surface = m_pixmap->surface;
+	m_data = m_surface->data;
+	m_width = m_surface->x;
+	m_height = m_surface->y;
+	m_stride = m_surface->stride;
+	m_active = true;
+	m_lastPresentSucceeded.store(false);
+	const bool started = m_presenter.startWindow(provider, m_width, m_height, *m_surface, std::move(fallback));
+	m_usingFallback.store(started && m_presenter.usingFallback());
+	m_lastPresentSucceeded.store(started && m_usingFallback.load());
+	m_suspended.store(!started);
+	return started;
+}
+
+bool gEGLDC::retryFallback()
+{
+	if (!m_active || !onOwnerThread("retryFallback") || !m_suspended.load() || !matchesSurface()) {
+		eWarning("[gEGLDC] cannot retry fallback without a suspended DC and the original surface");
+		return false;
+	}
+	if (!m_presenter.retryFallback(*m_surface))
+		return false;
+	m_usingFallback.store(true);
+	m_lastPresentSucceeded.store(true);
+	m_suspended.store(false);
+	return true;
+}
+
+bool gEGLDC::stop()
+{
+	if (!m_active)
+		return true;
+	if (!onOwnerThread("stop"))
+		return false;
+	m_suspended.store(true);
+	m_usingFallback.store(false);
+	if (!m_presenter.stop())
+		return false;
+	m_active = false;
+	m_owner = std::thread::id();
+	m_surface = nullptr;
+	m_data = nullptr;
+	m_width = m_height = m_stride = 0;
+	return true;
+}
+
+void gEGLDC::exec(const gOpcode *opcode)
+{
+	if (m_suspended.load()) {
+		discardOpcode(opcode);
+		return;
+	}
+	if (!onOwnerThread("exec") || !matchesSurface()) {
+		eWarning("[gEGLDC] surface changed or drawing used the wrong thread; suspending");
+		m_lastPresentSucceeded.store(false);
+		m_usingFallback.store(false);
+		m_suspended.store(true);
+		discardOpcode(opcode);
+		return;
+	}
+	switch (opcode->opcode) {
+	case gOpcode::sendShow:
+	case gOpcode::sendHide:
+#ifdef USE_LIBVUGLES2
+	case gOpcode::sendShowItem:
+	case gOpcode::setFlush:
+	case gOpcode::setView:
+#endif
+		discardOpcode(opcode);
+		return;
+	default:
+		break;
+	}
+	const bool flush = opcode->opcode == gOpcode::flush;
+	gDC::exec(opcode);
+	if (flush) {
+		const bool success = m_presenter.present(*m_surface);
+		m_lastPresentSucceeded.store(success);
+		m_usingFallback.store(success && m_presenter.usingFallback());
+		if (!success) {
+			eWarning("[gEGLDC] presentation failed; drawing suspended pending retry");
+			m_suspended.store(true);
+		}
+	}
+}

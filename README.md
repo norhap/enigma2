@@ -34,6 +34,11 @@ framebuffer fallback. An isolated handover presenter can close EGL and send
 the current surface to a caller-supplied fallback; failed cleanup or fallback
 presentation requires an explicit retry on the owning thread. X11 tests use a
 simulated destination, not a framebuffer or a Vu+ graphics handover.
+An experimental `gEGLDC` uses a stable, software-owned 32-bit pixmap for CPU
+drawing and presents on flush through that handover. It is not selected as the
+main DC and does not implement GPU-accelerated drawing. Its lifecycle must run
+on the graphics thread; after suspension, discarded work requires painter state
+reset and a redraw.
 
 ## First-boot front-panel progress
 
