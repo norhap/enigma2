@@ -5,10 +5,11 @@
 
 ## Experimental GLES shaders
 
-The optional `--enable-gles-shaders` configure flag builds GLES text and basic
-drawing shaders. It does not enable an EGL renderer: the framebuffer remains active. The build
-checks for EGL and GLES2 headers and libraries, including systems without
-`egl.pc` or `glesv2.pc`. The shader test uses software Mesa; Vu+ libraries
+The optional `--enable-gles-shaders` configure flag builds GLES text, basic
+drawing and texture shaders. It does not enable an EGL renderer: the
+framebuffer remains active. The build checks for EGL and GLES2 headers and
+libraries, including systems without `egl.pc` or `glesv2.pc`. The shader test
+uses software Mesa; Vu+ libraries
 and hardware behavior still need separate cross-build and device validation.
 
 ## First-boot front-panel progress

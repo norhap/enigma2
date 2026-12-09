@@ -13,6 +13,8 @@
 #error "GLES shader tests require assertions"
 #endif
 
+void testGlesTexture();
+
 namespace
 {
 void checkPixel(int x, int y, uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha)
@@ -168,6 +170,7 @@ void testGlesShader()
 
 	shader.release();
 	testBasicShader();
+	testGlesTexture();
 	glDeleteTextures(1, &texture);
 	assert(glGetError() == GL_NO_ERROR);
 	gles::version = 0;

@@ -54,7 +54,9 @@ gdi_libenigma_gdi_a_SOURCES += \
 	gdi/egl/shader/gshader.cpp \
 	gdi/egl/shader/gshader.h \
 	gdi/egl/shader/gtext_shader.cpp \
-	gdi/egl/shader/gtext_shader.h
+	gdi/egl/shader/gtext_shader.h \
+	gdi/egl/shader/gtexture_shader.cpp \
+	gdi/egl/shader/gtexture_shader.h
 endif
 
 if HAVE_LIBSDL
