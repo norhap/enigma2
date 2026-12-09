@@ -488,6 +488,42 @@ AS_IF([test "x$enable_gles_shaders" = "xyes"], [
 ])
 AM_CONDITIONAL([ENABLE_GLES_SHADERS], [test "x$enable_gles_shaders" = "xyes"])
 
+AC_ARG_ENABLE([vuplus-egl-provider],
+	AS_HELP_STRING([--enable-vuplus-egl-provider], [build the experimental Vu+ NXPL window provider]),
+	[enable_vuplus_egl_provider="$enableval"], [enable_vuplus_egl_provider=no])
+AS_CASE([$enable_vuplus_egl_provider], [yes|no], [], [AC_MSG_ERROR([--enable-vuplus-egl-provider accepts yes or no])])
+AS_IF([test "x$enable_vuplus_egl_provider" = "xyes"], [
+	AS_IF([test "x$enable_gles_shaders" != "xyes"], [AC_MSG_ERROR([--enable-vuplus-egl-provider requires --enable-gles-shaders])])
+	PKG_CHECK_MODULES([NXPL], [nxpl], [], [
+		AC_MSG_NOTICE([nxpl.pc not found; testing Vu+ libraries directly])
+		NXPL_CFLAGS=""
+		NXPL_LIBS="-lnxpl -ldvb_client -ldvb_base"
+	])
+	saved_CPPFLAGS="$CPPFLAGS"
+	saved_LIBS="$LIBS"
+	CPPFLAGS="$CPPFLAGS $NXPL_CFLAGS -I$srcdir"
+	LIBS="$NXPL_LIBS $LIBS"
+	AC_LANG_PUSH([C++])
+	AC_MSG_CHECKING([whether Vu+ NXPL and Nexus client symbols link])
+	AC_LINK_IFELSE([AC_LANG_PROGRAM([[
+		#include <lib/gdi/egl/platform/vuplus/vuplus_nxpl_abi.h>
+	]], [[
+		NXPL_PlatformHandle handle = 0;
+		NXPL_NativeWindowInfoEXT info;
+		NxClient_Join(0);
+		NXPL_RegisterNexusDisplayPlatform(&handle, 0);
+		NXPL_GetDefaultNativeWindowInfoEXT(&info);
+		void *window = NXPL_CreateNativeWindowEXT(&info);
+		NXPL_DestroyNativeWindow(window);
+		NXPL_UnregisterNexusDisplayPlatform(handle);
+		NxClient_Uninit();
+	]])], [AC_MSG_RESULT([yes])], [AC_MSG_FAILURE([Vu+ NXPL or Nexus client libraries are missing or incomplete; set NXPL_CFLAGS and NXPL_LIBS if needed])])
+	AC_LANG_POP([C++])
+	CPPFLAGS="$saved_CPPFLAGS"
+	LIBS="$saved_LIBS"
+])
+AM_CONDITIONAL([ENABLE_VUPLUS_EGL_PROVIDER], [test "x$enable_vuplus_egl_provider" = "xyes"])
+
 AC_ARG_ENABLE([egl-native-tests],
 	AS_HELP_STRING([--enable-egl-native-tests], [build experimental X11 EGL window tests]),
 	[enable_egl_native_tests="$enableval"], [enable_egl_native_tests=no])

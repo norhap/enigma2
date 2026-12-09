@@ -101,11 +101,16 @@ jobs:
         autoreconf -i
         shader_option=--disable-gles-shaders
         native_option=--disable-egl-native-tests
+        vuplus_option=--disable-vuplus-egl-provider
         if [ "$BUILD_VARIANT" = gles-shaders ]; then
           shader_option=--enable-gles-shaders
           native_option=--enable-egl-native-tests
+          vuplus_option=--enable-vuplus-egl-provider
+          mkdir -p .ci-nxpl
+          "$CXX" -std=c++17 -fPIC -shared -DNXPL_LINK_STUB -I. main/test_vuplus_provider.cpp -o "$PWD/.ci-nxpl/libnxplmock.so"
+          export NXPL_LIBS="$PWD/.ci-nxpl/libnxplmock.so"
         fi
-        ./configure --with-libsdl=no --with-boxtype=nobox --enable-dependency-tracking ac_cv_prog_c_openmp=-fopenmp --with-gstversion=1.0 --with-textlcd "$shader_option" "$native_option"
+        ./configure --with-libsdl=no --with-boxtype=nobox --enable-dependency-tracking ac_cv_prog_c_openmp=-fopenmp --with-gstversion=1.0 --with-textlcd "$shader_option" "$native_option" "$vuplus_option"
         make
         make -C main check
         if [ "$BUILD_VARIANT" = gles-shaders ]; then

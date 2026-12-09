@@ -19,9 +19,18 @@ context; it is not the main Enigma2 renderer. The cache's 16 MiB budget
 estimates snapshot and texture pixel storage; driver overhead is not included.
 An experimental presenter creates a GLES2 pbuffer or accepts a native window
 provider on the render thread. Optional `--enable-egl-native-tests` builds
-X11 window tests, run with Xvfb in CI. There is no Vu+ native window provider
-yet, and this does not replace the main device context or provide a framebuffer
-fallback.
+X11 window tests, run with Xvfb in CI. `--enable-vuplus-egl-provider` also
+requires `--enable-gles-shaders` and builds an experimental Vu+ NXPL provider;
+it does not activate EGL output. It links through `nxpl.pc` or directly against
+`libnxpl`, `libdvb_client` and `libdvb_base`; `NXPL_CFLAGS` and `NXPL_LIBS`
+can be supplied for other SDK layouts. CI uses mock libraries only: the NXPL
+declarations, linking and lifecycle still require target SDK and hardware
+validation. The provider must outlive the presenter and its successful stop;
+keep it alive across restarts because Nexus registration is retained by default.
+`E2EGL_VUPLUS_RELEASE_NXPL` and `E2EGL_VUPLUS_UNINIT_NEXUS` opt in to
+experimental shutdown cleanup and should not be enabled without device
+validation. This does not replace the main device context or provide a
+framebuffer fallback.
 
 ## First-boot front-panel progress
 

@@ -1,6 +1,6 @@
 noinst_LIBRARIES += gdi/libenigma_gdi.a
 
-gdi_libenigma_gdi_a_CXXFLAGS = -O3 $(LIBSDL_CFLAGS) $(EGL_CFLAGS) $(GLES2_CFLAGS)
+gdi_libenigma_gdi_a_CXXFLAGS = -O3 $(LIBSDL_CFLAGS) $(EGL_CFLAGS) $(GLES2_CFLAGS) $(NXPL_CFLAGS)
 
 gdi_libenigma_gdi_a_SOURCES = \
 	gdi/accel.cpp \
@@ -68,6 +68,13 @@ gdi_libenigma_gdi_a_SOURCES += \
 	gdi/egl/shader/gtext_shader.h \
 	gdi/egl/shader/gtexture_shader.cpp \
 	gdi/egl/shader/gtexture_shader.h
+endif
+
+if ENABLE_VUPLUS_EGL_PROVIDER
+gdi_libenigma_gdi_a_SOURCES += \
+	gdi/egl/platform/vuplus/vuplus_window_provider.cpp \
+	gdi/egl/platform/vuplus/vuplus_window_provider.h \
+	gdi/egl/platform/vuplus/vuplus_nxpl_abi.h
 endif
 
 if HAVE_LIBSDL
