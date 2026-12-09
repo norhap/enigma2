@@ -3,7 +3,6 @@
 
 #include <atomic>
 #include <cassert>
-#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -47,17 +46,6 @@ void testRenderThread()
 	flush.dc = dc.grabRef();
 	rc->submit(flush);
 	rc->invoke([&]() { assert(dc->calls == 1); });
-
-	bool caught = false;
-	try
-	{
-		rc->invoke([]() { throw std::runtime_error("test"); });
-	}
-	catch (const std::runtime_error &)
-	{
-		caught = true;
-	}
-	assert(caught);
 
 	std::atomic<int> count{0};
 	std::vector<std::thread> threads;

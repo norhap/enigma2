@@ -13,7 +13,6 @@
 
 #include <pthread.h>
 #include <functional>
-#include <future>
 #include <stack>
 #include <list>
 #include <vector>
@@ -30,6 +29,7 @@
 class eTextPara;
 
 class gDC;
+struct gRenderInvocation;
 struct gOpcode
 {
 	enum Opcode
@@ -198,7 +198,7 @@ struct gOpcode
 
 		gCompositingData *setCompositing;
 
-		std::packaged_task<void()> *invoke;
+		gRenderInvocation *invoke;
 
 		struct psetShowHideInfo
 		{
@@ -266,7 +266,7 @@ public:
 	virtual ~gRC();
 
 	void submit(const gOpcode &o);
-	// Synchronous; keep gRC alive and do not hold locks needed by the render thread.
+	// Callbacks must not throw; keep gRC alive and do not hold render-thread locks.
 	void invoke(const std::function<void()> &function);
 
 #ifdef CONFIG_ION

@@ -1,5 +1,6 @@
 #include <unistd.h>
 #include <fstream>
+#include <future>
 #include <memory>
 #include <lib/gdi/grc.h>
 #include <lib/gdi/font.h>
@@ -15,6 +16,12 @@
 #ifdef GFX_DEBUG_DRAWRECT
 #include "../base/benchmark.h"
 #endif
+
+struct gRenderInvocation
+{
+	std::function<void()> function;
+	std::promise<void> completion;
+};
 
 #ifndef SYNC_PAINT
 void *gRC::thread_wrapper(void *ptr)
@@ -135,8 +142,8 @@ void gRC::invoke(const std::function<void()> &function)
 		return;
 	}
 #endif
-	std::unique_ptr<std::packaged_task<void()>> task(new std::packaged_task<void()>(function));
-	std::future<void> result = task->get_future();
+	std::unique_ptr<gRenderInvocation> task(new gRenderInvocation{function, std::promise<void>()});
+	std::future<void> result = task->completion.get_future();
 	gOpcode op;
 	op.opcode = gOpcode::invoke;
 	op.dc = nullptr;
@@ -182,8 +189,9 @@ void *gRC::thread()
 				need_notify = 1;
 			else if (o.opcode == gOpcode::invoke)
 			{
-				std::unique_ptr<std::packaged_task<void()>> task(o.parm.invoke);
-				(*task)();
+				std::unique_ptr<gRenderInvocation> task(o.parm.invoke);
+				task->function();
+				task->completion.set_value();
 			}
 			else if (o.opcode == gOpcode::setCompositing)
 			{
