@@ -3,12 +3,16 @@
 
 #include <atomic>
 #include <cassert>
+#include <cstdlib>
 #include <thread>
 #include <vector>
 
 #ifdef ENABLE_GLES_SHADERS
 void testEglContext();
 void testEglPresenter(gRC &rc);
+#endif
+#ifdef ENABLE_EGL_NATIVE_TESTS
+void testEglNative(gRC &rc);
 #endif
 
 namespace
@@ -65,6 +69,10 @@ void testRenderThread()
 #ifdef ENABLE_GLES_SHADERS
 	rc->invoke([]() { testEglContext(); });
 	testEglPresenter(*rc);
+#endif
+#ifdef ENABLE_EGL_NATIVE_TESTS
+	if (std::getenv("E2EGL_TEST_NATIVE_WINDOW"))
+		testEglNative(*rc);
 #endif
 	rc = nullptr;
 }

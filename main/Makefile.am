@@ -5,7 +5,7 @@ AM_CPPFLAGS = \
 	-include $(top_builddir)/enigma2_config.h
 
 AM_CXXFLAGS = \
-	$(LIBSDL_CFLAGS) $(EGL_CFLAGS) $(GLES2_CFLAGS)
+	$(LIBSDL_CFLAGS) $(EGL_CFLAGS) $(GLES2_CFLAGS) $(EGL_TEST_X11_CFLAGS)
 
 bin_PROGRAMS = enigma2
 
@@ -84,21 +84,26 @@ enigma2$(EXEEXT): $(enigma2_OBJECTS) $(enigma2_DEPENDENCIES) $(enigma2_LDADD_WHO
 	$(AM_V_CXXLD)$(CXXLD) $(AM_CXXFLAGS) $(CXXFLAGS) $(AM_LDFLAGS) $(LDFLAGS) -o $@ $(enigma2_LDFLAGS) $(enigma2_OBJECTS) \
 		-Wl,--whole-archive $(enigma2_LDADD_WHOLE) -Wl,--no-whole-archive $(enigma2_LDADD) $(LIBS)
 
-EXTRA_DIST = test_glyph_dispatch.cpp test_render_thread.cpp test_font_atlas.cpp test_gles_shader.cpp test_gles_texture.cpp test_gles_upload.cpp test_gles_cache.cpp test_egl_renderer.cpp test_egl_context.cpp test_egl_presenter.cpp
-CLEANFILES = test_glyph_dispatch.o test_render_thread.o test_font_atlas.o test_gles_shader.o test_gles_texture.o test_gles_upload.o test_gles_cache.o test_egl_renderer.o test_egl_context.o test_egl_presenter.o enigma-test.o test_glyph_dispatch$(EXEEXT)
+EXTRA_DIST = test_glyph_dispatch.cpp test_render_thread.cpp test_font_atlas.cpp test_gles_shader.cpp test_gles_texture.cpp test_gles_upload.cpp test_gles_cache.cpp test_egl_renderer.cpp test_egl_context.cpp test_egl_presenter.cpp test_egl_native.cpp
+CLEANFILES = test_glyph_dispatch.o test_render_thread.o test_font_atlas.o test_gles_shader.o test_gles_texture.o test_gles_upload.o test_gles_cache.o test_egl_renderer.o test_egl_context.o test_egl_presenter.o test_egl_native.o enigma-test.o test_glyph_dispatch$(EXEEXT)
 
 if ENABLE_GLES_SHADERS
 SHADER_TEST_OBJECTS = test_gles_shader.o test_gles_texture.o test_gles_upload.o test_gles_cache.o test_egl_renderer.o test_egl_context.o test_egl_presenter.o
 SHADER_TEST_ENV = EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1
 endif
 
+if ENABLE_EGL_NATIVE_TESTS
+NATIVE_TEST_OBJECTS = test_egl_native.o
+NATIVE_TEST_LIBS = $(EGL_TEST_X11_LIBS)
+endif
+
 enigma-test.o: enigma.o
 	$(AM_V_GEN)objcopy --redefine-sym main=enigma_app_main $< $@
 
-test_glyph_dispatch$(EXEEXT): test_glyph_dispatch.o test_render_thread.o test_font_atlas.o $(SHADER_TEST_OBJECTS) enigma-test.o bsod.o version_info.o $(enigma2_LDADD_WHOLE)
+test_glyph_dispatch$(EXEEXT): test_glyph_dispatch.o test_render_thread.o test_font_atlas.o $(SHADER_TEST_OBJECTS) $(NATIVE_TEST_OBJECTS) enigma-test.o bsod.o version_info.o $(enigma2_LDADD_WHOLE)
 	$(AM_V_CXXLD)$(CXXLD) $(AM_CXXFLAGS) $(CXXFLAGS) $(AM_LDFLAGS) $(LDFLAGS) -o $@ $(enigma2_LDFLAGS) \
-		test_glyph_dispatch.o test_render_thread.o test_font_atlas.o $(SHADER_TEST_OBJECTS) enigma-test.o bsod.o version_info.o \
-		-Wl,--whole-archive $(enigma2_LDADD_WHOLE) -Wl,--no-whole-archive $(enigma2_LDADD) $(LIBS)
+		test_glyph_dispatch.o test_render_thread.o test_font_atlas.o $(SHADER_TEST_OBJECTS) $(NATIVE_TEST_OBJECTS) enigma-test.o bsod.o version_info.o \
+		-Wl,--whole-archive $(enigma2_LDADD_WHOLE) -Wl,--no-whole-archive $(enigma2_LDADD) $(NATIVE_TEST_LIBS) $(LIBS)
 
 check-local: test_glyph_dispatch$(EXEEXT)
 	$(SHADER_TEST_ENV) timeout 30s ./test_glyph_dispatch$(EXEEXT) "$(top_srcdir)/data/fonts/DejaVuSans.ttf"

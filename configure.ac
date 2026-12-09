@@ -488,6 +488,17 @@ AS_IF([test "x$enable_gles_shaders" = "xyes"], [
 ])
 AM_CONDITIONAL([ENABLE_GLES_SHADERS], [test "x$enable_gles_shaders" = "xyes"])
 
+AC_ARG_ENABLE([egl-native-tests],
+	AS_HELP_STRING([--enable-egl-native-tests], [build experimental X11 EGL window tests]),
+	[enable_egl_native_tests="$enableval"], [enable_egl_native_tests=no])
+AS_CASE([$enable_egl_native_tests], [yes|no], [], [AC_MSG_ERROR([--enable-egl-native-tests accepts yes or no])])
+AS_IF([test "x$enable_egl_native_tests" = "xyes"], [
+	AS_IF([test "x$enable_gles_shaders" != "xyes"], [AC_MSG_ERROR([--enable-egl-native-tests requires --enable-gles-shaders])])
+	PKG_CHECK_MODULES([EGL_TEST_X11], [x11])
+	AC_DEFINE([ENABLE_EGL_NATIVE_TESTS], [1], [Build experimental X11 EGL window tests])
+])
+AM_CONDITIONAL([ENABLE_EGL_NATIVE_TESTS], [test "x$enable_egl_native_tests" = "xyes"])
+
 AC_ARG_WITH(libvugles2,
 	AS_HELP_STRING([--with-libvugles2],[use libvugles2, yes or no]),
 	[with_libvugles2=$withval],[with_libvugles2=no])

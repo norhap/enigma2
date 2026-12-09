@@ -29,6 +29,38 @@ bool gEGLPresenter::startPbuffer(EGLNativeDisplayType display, int width, int he
 			eWarning("[gEGLPresenter] context cleanup requires a retry");
 		return false;
 	}
+	return startRenderer(width, height);
+}
+
+bool gEGLPresenter::startWindow(INativeWindowProvider &provider, int width, int height)
+{
+	if (m_active || width <= 0 || height <= 0) {
+		eWarning("[gEGLPresenter] already active or invalid dimensions %dx%d", width, height);
+		return false;
+	}
+	if (eglGetCurrentContext() != EGL_NO_CONTEXT) {
+		eWarning("[gEGLPresenter] cannot open a native window while another context is current");
+		return false;
+	}
+	m_owner = std::this_thread::get_id();
+	m_active = true;
+	m_provider = &provider;
+	if (!provider.init(width, height)) {
+		eWarning("[gEGLPresenter] native window initialization failed");
+		if (!stop())
+			eWarning("[gEGLPresenter] native window cleanup requires a retry");
+		return false;
+	}
+	if (!m_context.initWindow(provider.getNativeDisplay(), provider.getNativeWindow(), width, height)) {
+		if (!stop())
+			eWarning("[gEGLPresenter] native window cleanup requires a retry");
+		return false;
+	}
+	return startRenderer(width, height);
+}
+
+bool gEGLPresenter::startRenderer(int width, int height)
+{
 	m_previousVersion = gles::version;
 	gles::version = 2;
 	m_versionSet = true;
@@ -85,6 +117,13 @@ bool gEGLPresenter::stop()
 	}
 	if (!m_context.close())
 		return false;
+	if (m_provider) {
+		if (!m_provider->suspend()) {
+			eWarning("[gEGLPresenter] native window suspension failed");
+			return false;
+		}
+		m_provider = nullptr;
+	}
 	m_active = false;
 	m_owner = std::thread::id();
 	m_width = m_height = 0;

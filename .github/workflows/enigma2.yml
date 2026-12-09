@@ -33,7 +33,7 @@ jobs:
         sudo apt install docbook-xsl gettext automake build-essential libcrypt-dev libunwind-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libfribidi-dev libharfbuzz-dev libtool libavahi-client-dev libgif-dev mm-common libfreetype6-dev libjpeg-turbo8-dev libcurl4-openssl-dev python3-dev zlib1g-dev swig libssl-dev linux-libc-dev libwebp-dev --reinstall docbook-xsl yarnpkg
     - name: install Mesa development packages
       if: matrix.variant == 'gles-shaders'
-      run: sudo apt-get install -y libegl-dev libgles-dev libgl1-mesa-dri
+      run: sudo apt-get install -y libegl-dev libgles-dev libgl1-mesa-dri libx11-dev xvfb xauth
     - name: Check format PEP8
       run: |
         echo "checking locale format..."
@@ -100,11 +100,16 @@ jobs:
         echo "compiling enigma2"
         autoreconf -i
         shader_option=--disable-gles-shaders
+        native_option=--disable-egl-native-tests
         if [ "$BUILD_VARIANT" = gles-shaders ]; then
           shader_option=--enable-gles-shaders
+          native_option=--enable-egl-native-tests
         fi
-        ./configure --with-libsdl=no --with-boxtype=nobox --enable-dependency-tracking ac_cv_prog_c_openmp=-fopenmp --with-gstversion=1.0 --with-textlcd "$shader_option"
+        ./configure --with-libsdl=no --with-boxtype=nobox --enable-dependency-tracking ac_cv_prog_c_openmp=-fopenmp --with-gstversion=1.0 --with-textlcd "$shader_option" "$native_option"
         make
         make -C main check
+        if [ "$BUILD_VARIANT" = gles-shaders ]; then
+          xvfb-run -a env EGL_PLATFORM=x11 LIBGL_ALWAYS_SOFTWARE=1 E2EGL_TEST_NATIVE_WINDOW=1 timeout 30s ./main/test_glyph_dispatch ./data/fonts/DejaVuSans.ttf
+        fi
         python -m compileall .
         echo "checking enigma2 compiles completed"

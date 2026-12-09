@@ -53,6 +53,7 @@ gdi_libenigma_gdi_a_SOURCES += \
 	gdi/egl/gegl_context.h \
 	gdi/egl/gegl_presenter.cpp \
 	gdi/egl/gegl_presenter.h \
+	gdi/egl/inative_window_provider.h \
 	gdi/egl/gles_version.cpp \
 	gdi/egl/gles_version.h \
 	gdi/egl/gegl_renderer.cpp \

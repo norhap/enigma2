@@ -2,10 +2,11 @@
 
 #include <lib/gdi/egl/gegl_context.h>
 #include <lib/gdi/egl/gegl_renderer.h>
+#include <lib/gdi/egl/inative_window_provider.h>
 #include <thread>
 
-// Experimental pbuffer presentation only, not the Enigma2 main DC. The caller
-// must exclusively own the EGL display and serialize access to gles::version.
+// Experimental presentation, not the Enigma2 main DC. The caller must
+// exclusively own the EGL display and serialize access to gles::version.
 // Operations must be serialized and performed on the starting render thread.
 class gEGLPresenter
 {
@@ -18,8 +19,10 @@ class gEGLPresenter
 	int m_previousVersion = 0;
 	int m_width = 0;
 	int m_height = 0;
+	INativeWindowProvider *m_provider = nullptr;
 
 	bool onOwnerThread(const char *operation) const;
+	bool startRenderer(int width, int height);
 
 public:
 	gEGLPresenter() = default;
@@ -29,6 +32,9 @@ public:
 
 	// If startup cleanup fails, call stop again on the same thread.
 	bool startPbuffer(EGLNativeDisplayType display, int width, int height);
+	// Provider must outlive the presenter until stop succeeds, including after
+	// partial startup or a failed stop.
+	bool startWindow(INativeWindowProvider &provider, int width, int height);
 	// Failed draws are not swapped; the caller can retry or stop.
 	bool present(const gUnmanagedSurface &surface);
 	bool stop();
