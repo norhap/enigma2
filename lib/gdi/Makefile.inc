@@ -14,6 +14,8 @@ gdi_libenigma_gdi_a_SOURCES = \
 	gdi/font_arabic.cpp \
 	gdi/font_arabic.h \
 	gdi/gfont.cpp \
+	gdi/gfont_atlas.cpp \
+	gdi/gfont_atlas.h \
 	gdi/glcddc.cpp \
 	gdi/gmaindc.cpp \
 	gdi/gpixmap.cpp \

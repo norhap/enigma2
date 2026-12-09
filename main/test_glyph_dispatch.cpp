@@ -7,6 +7,7 @@
 #include <vector>
 
 void testRenderThread();
+void testFontAtlas();
 
 namespace
 {
@@ -105,6 +106,7 @@ int main(int argc, char **argv)
 {
 	assert(argc == 2);
 	testRenderThread();
+	testFontAtlas();
 	fontRenderClass renderer;
 	const std::string added = renderer.AddFont(argv[1], "glyph-test", 100);
 	assert(added == "glyph-test");

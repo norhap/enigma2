@@ -1,7 +1,7 @@
 #ifndef __lib_gdi_accel_h
 #define __lib_gdi_accel_h
 
-#include <base/elock.h>
+#include <lib/base/elock.h>
 #include <list>
 
 struct gUnmanagedSurface;
