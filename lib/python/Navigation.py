@@ -17,6 +17,7 @@ from ServiceReference import ServiceReference, isPlayableForCur
 from Screens.InfoBar import InfoBar
 from Screens.Toast import Toast
 from os.path import exists
+from sys import modules
 from Screens.InfoBarGenerics import streamrelay
 from Components.PluginComponent import plugins
 from Plugins.Plugin import PluginDescriptor
@@ -517,6 +518,16 @@ class Navigation:
 		if ref:
 			if ref.flags & eServiceReference.isGroup:
 				ref = getBestPlayableServiceReference(ref, eServiceReference(), simulate)
+			handler = getattr(self, "ipToSAT", None)
+			if simulate and handler is None:
+				# Plugins are loaded before Navigation, but their session handlers start later.
+				handler = getattr(modules.get("Plugins.Extensions.IPToSAT.plugin"), "IPToSAT", None)
+			if simulate and hasattr(handler, "resolveRecordingReference"):
+				try:
+					ref = handler.resolveRecordingReference(ref)
+				except (OSError, ValueError):
+					print("[Navigation] IPToSAT could not resolve the simulated recording service.")
+					return None
 			if type != (pNavigation.isPseudoRecording | pNavigation.isFromEPGrefresh):
 				ref, isStreamRelay = streamrelay.streamrelayChecker(ref)
 			for f in Navigation.recordServiceExtensions:

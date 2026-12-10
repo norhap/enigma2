@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-07 22:25+0100\n"
+"POT-Creation-Date: 2026-12-10 08:38+0100\n"
 "PO-Revision-Date: 2024-10-30 17:31+0100\n"
 "Last-Translator: Kuatto\n"
 "Language-Team: Álvaro <mi casa>\n"
@@ -8827,9 +8827,6 @@ msgstr "Si se establece en 'sí', mostrará los paquetes de 'idiomas' y 'PO' en 
 msgid "If the Deep Standby workaround is enabled wait until the system time is synchronized. Depending on the requirement the device wake up will continuing after a maximum of 2 minutes."
 msgstr "Si la solución alternativa Deep Standby está habilitada, espere hasta que se sincronice la hora del sistema. Dependiendo de los requisitos, la activación del dispositivo continuará después de un máximo de 2 minutos."
 
-msgid "If the recording has not finished:\nIf you switch to another channel in your subscription, the recording will stop."
-msgstr "Si la grabación no ha terminado:\nSi cambia a otro canal en su suscripción, la grabación se detendrá."
-
 msgid "If the text is too long to be displayed on the front panel display, it will be repeated (number of times):"
 msgstr "Si el texto es demasiado largo para mostrarse en la pantalla del display, se repetirá (número de veces):"
 
@@ -8850,9 +8847,6 @@ msgstr "Si está utilizando un conmutador no asignado DiSEqC, ingrese el número
 
 msgid "If you see this, something is wrong with\nyour scart connection. Press OK to return."
 msgstr "Si ves esto, algo anda mal\nsu conexión euroconector. pulse OK para regresar."
-
-msgid "If you switch to another channel in your subscription, the recording will stop."
-msgstr "Si cambias a otro canal de su suscripción, la grabación se detendrá."
 
 msgid "If your TV has a brightness or contrast enhancement, disable it. If there is something called \"dynamic\", set it to standard. Adjust the backlight level to a value suiting your taste. Turn down contrast on your TV as much as possible.\nThen turn the brightness setting as low as possible, but make sure that the two lowermost shades of gray stay distinguishable.\nDo not care about the bright shades now. They will be set up in the next step.\nIf you are happy with the result, press OK."
 msgstr "Si su televisor tiene una mejora de brillo o contraste, desactívela. Si hay algo llamado \"dinámico\", configúrelo como estándar. Ajuste el nivel de luz de fondo a un valor que se adapte a sus gustos. Baje el contraste de su televisor tanto como sea posible.\nLuego, baje la configuración de brillo lo más posible, pero asegúrese de que los dos tonos de gris más bajos permanezcan distinguibles.\nNo te preocupes por los tonos brillantes ahora. Se configurarán en el siguiente paso.\nSi está satisfecho con el resultado, pulse OK."
@@ -20433,9 +20427,6 @@ msgstr "Cuando el receptor se despierta desde reposo o reposo profundo, enviará
 msgid "When the receiver wakes from Standby, announce it as the active source so the TV switches to the connected HDMI input."
 msgstr "Cuando el receptor salga del Reposo, anuncielo como fuente activa para que el televisor cambie a la entrada HDMI conectada."
 
-msgid "When this timer starts:\nIf the receiver is not in standby mode, if you switch to channels from your subscription, the recording will stop."
-msgstr "Cuando comienza este cronómetro:\nSi el receptor no está en reposo, si cambia a canales de su suscripción, la grabación se detendrá."
-
 msgid "Where to save temporary timeshift recordings?"
 msgstr "¿Dónde guardar las grabaciones timeshift temporales?"
 
@@ -20866,6 +20857,9 @@ msgstr "Su receptor se pondrá en standby debido al temporizador de descanso aut
 
 msgid "Your receiver will restart after pressing OK on your remote control."
 msgstr "Su receptor se reiniciará tras presionar OK en su mando a distancia."
+
+msgid "Your subscription only allows one connection. Viewing its channels while recording may interrupt the recording."
+msgstr "Su suscripción solo permite una conexión. Ver sus canales durante la grabación puede interrumpir la grabación."
 
 msgid "Your wireless LAN internet connection could not be started!\nHave you attached your USB WLAN Stick?\n\nPlease choose what you want to do next."
 msgstr "¡No se pudo iniciar su conexión a Internet LAN inalámbrica!\n¿Has conectado su memoria USB WLAN?\n\nElija lo que desea hacer a continuación."

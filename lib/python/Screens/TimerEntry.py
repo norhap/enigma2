@@ -262,11 +262,21 @@ class TimerEntry(ConfigListScreen, Screen):
 			self.list.append(getConfigListEntry(_("After event"), self.timerentry_afterevent))
 			self.list.append(getConfigListEntry(_("Recording type"), self.timerentry_recordingtype))
 		self[widget].list = self.list
+		message = self._getIPToSATRecordingWarning()
+		self["description"].setText(message or "")
+
+	def _getIPToSATRecordingWarning(self):
+		if self.timerentry_justplay.value == "zap":
+			return None
+		handler = getattr(self.session.nav, "ipToSAT", None)
+		if hasattr(handler, "recordingWarning"):
+			return handler.recordingWarning(self.timerentry_service_ref)
 		if isPluginInstalled("IPToSAT"):
 			from Plugins.Extensions.IPToSAT.plugin import allowsMultipleRecordings  # noqa: E402
-			if self.timerentry_justplay.value != "zap" and config.plugins.IPToSAT.enable.value and not allowsMultipleRecordings():
+			if config.plugins.IPToSAT.enable.value and not allowsMultipleRecordings():
 				if config.plugins.IPToSAT.username.value in str(self.timerentry_service_ref) or config.plugins.IPToSAT.domain.value.replace("http://", "").replace("https://", "") in str(self.timerentry_service_ref):
-					self["description"].setText(_("When this timer starts:\nIf the receiver is not in standby mode, if you switch to channels from your subscription, the recording will stop."))
+					return _("Your subscription only allows one connection. Viewing its channels while recording may interrupt the recording.")
+		return None
 
 	def newConfig(self):
 		newConfigSelected = [
@@ -406,15 +416,23 @@ class TimerEntry(ConfigListScreen, Screen):
 			self.timerentry_service_ref = service_ref
 			self.timer.eit = eit
 
-	def keyGo(self, result=None):
-		if self.timer.justplay != "zap":
+	def _validateIPToSATTimer(self):
+		if self.timerentry_justplay.value != "zap":
+			handler = getattr(self.session.nav, "ipToSAT", None)
+			if hasattr(handler, "validateRecordingTimer"):
+				return handler.validateRecordingTimer(self.timerentry_service_ref, external=self.timerentry_fallback.value)
 			if isPluginInstalled("IPToSAT"):
 				if resolveFilename(SCOPE_CONFIG, "iptosat.json") and config.plugins.IPToSAT.enable.value:
 					with open(resolveFilename(SCOPE_CONFIG, "iptosat.json", "r")) as fr:
 						for refiptosat in fr.readlines():
 							if "sref" in refiptosat and str(self.timerentry_service_ref) in refiptosat:
 								self.session.open(MessageBox, _("Channel in IPToSAT:\n\nSelect an IPTV channel to record."), MessageBox.TYPE_ERROR)
-								return
+								return False
+		return True
+
+	def keyGo(self, result=None):
+		if not self._validateIPToSATTimer():
+			return
 		if not self.timerentry_service_ref.isRecordable():
 			self.session.openWithCallback(self.selectChannelSelector, MessageBox, _("You didn't select a channel to record from."), MessageBox.TYPE_ERROR)
 		else:

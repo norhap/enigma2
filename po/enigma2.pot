@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Norhap Enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-07 22:25+0100\n"
+"POT-Creation-Date: 2026-12-10 08:38+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -8827,9 +8827,6 @@ msgstr ""
 msgid "If the Deep Standby workaround is enabled wait until the system time is synchronized. Depending on the requirement the device wake up will continuing after a maximum of 2 minutes."
 msgstr ""
 
-msgid "If the recording has not finished:\nIf you switch to another channel in your subscription, the recording will stop."
-msgstr ""
-
 msgid "If the text is too long to be displayed on the front panel display, it will be repeated (number of times):"
 msgstr ""
 
@@ -8849,9 +8846,6 @@ msgid "If you are using a DiSEqC uncommitted switch enter the port number requir
 msgstr ""
 
 msgid "If you see this, something is wrong with\nyour scart connection. Press OK to return."
-msgstr ""
-
-msgid "If you switch to another channel in your subscription, the recording will stop."
 msgstr ""
 
 msgid "If your TV has a brightness or contrast enhancement, disable it. If there is something called \"dynamic\", set it to standard. Adjust the backlight level to a value suiting your taste. Turn down contrast on your TV as much as possible.\nThen turn the brightness setting as low as possible, but make sure that the two lowermost shades of gray stay distinguishable.\nDo not care about the bright shades now. They will be set up in the next step.\nIf you are happy with the result, press OK."
@@ -20433,9 +20427,6 @@ msgstr ""
 msgid "When the receiver wakes from Standby, announce it as the active source so the TV switches to the connected HDMI input."
 msgstr ""
 
-msgid "When this timer starts:\nIf the receiver is not in standby mode, if you switch to channels from your subscription, the recording will stop."
-msgstr ""
-
 msgid "Where to save temporary timeshift recordings?"
 msgstr ""
 
@@ -20865,6 +20856,9 @@ msgid "Your receiver will got to standby due to the sleeptimer."
 msgstr ""
 
 msgid "Your receiver will restart after pressing OK on your remote control."
+msgstr ""
+
+msgid "Your subscription only allows one connection. Viewing its channels while recording may interrupt the recording."
 msgstr ""
 
 msgid "Your wireless LAN internet connection could not be started!\nHave you attached your USB WLAN Stick?\n\nPlease choose what you want to do next."

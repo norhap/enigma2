@@ -3044,18 +3044,25 @@ class InfoBarInstantRecord:
 			info["eventid"] = curEvent[4]
 			# info["end"] = curEvent[1]
 
-	def startInstantRecording(self, limitEvent=False):
+	def startInstantRecording(self, limitEvent=False, onStarted=None):
 		begin = int(time())
 		end = begin + self.currentEventTime()  # time now + remaining event time: instant record with (stop after current event).
 		name = _("Instant record")
 		info = {}
 		self.getProgramInfoAndEvent(info, name)
 		serviceref = info["serviceref"]
-		event = info["event"]
 		if serviceRefIPToSAT():
-			self.session.open(MessageBox, _("Channel in IPToSAT:\n\nSelect an IPTV channel to record."), MessageBox.TYPE_ERROR)
+			handler = getattr(self.session, "ipToSAT", None)
+			if handler is not None and hasattr(handler, "recordInstant"):
+				handler.recordInstant(serviceref, boundFunction(self._startInstantRecording, info, begin, end, limitEvent, onStarted))
+			else:
+				self.session.open(MessageBox, _("Channel in IPToSAT:\n\nSelect an IPTV channel to record."), MessageBox.TYPE_ERROR)
 			return
 
+		return self._startInstantRecording(info, begin, end, limitEvent, onStarted, serviceref)
+
+	def _startInstantRecording(self, info, begin, end, limitEvent, onStarted, serviceref):
+		event = info["event"]
 		if isinstance(serviceref, eServiceReference):
 			serviceref = ServiceReference(serviceref)
 
@@ -3077,8 +3084,7 @@ class InfoBarInstantRecord:
 				name_date = ' '.join((name, strftime('%F %T', localtime(simulTimerList[1].begin))))
 				print("[InfoBarGenerics] Timer conflicts with", name_date)
 				recording.autoincrease = True  # start with max available length, then increment
-				if recording.setAutoincreaseEnd():
-					self.session.nav.RecordTimer.record(recording)
+				if recording.setAutoincreaseEnd() and self.session.nav.RecordTimer.record(recording) is None:
 					self.recording.append(recording)
 					AddPopup(_("Record time limited due to conflicting timer") + "\n" + f"{name_date}", MessageBox.TYPE_INFO, timeout=5)
 				elif serviceref:
@@ -3089,6 +3095,18 @@ class InfoBarInstantRecord:
 				else:
 					AddPopup(_("Recording could not be done because the serviceMP3 player is not installed") if not isPluginInstalled("ServiceApp") else _("It could not be recorded with the ServiceApp player"), MessageBox.TYPE_INFO, timeout=5)
 			recording.autoincrease = False
+
+		if recording in self.recording:
+			if onStarted is not None:
+				onStarted(recording)
+			return recording
+		return None
+
+	def _instantRecordingStarted(self, mode, recording):
+		if mode == "manualduration":
+			self.changeDuration(self.recording.index(recording))
+		elif mode == "manualendtime":
+			self.setEndtime(self.recording.index(recording))
 
 	def isInstantRecordRunning(self):
 		print("[InfoBarGenerics] self.recording:", self.recording)
@@ -3148,11 +3166,8 @@ class InfoBarInstantRecord:
 		elif answer[1] == ("event") and not config.epg.eit.value and self.currentEventTime() == 0:
 			self.startInstantRecording(limitEvent=self.currentEventTime())
 		elif answer[1] in ("indefinitely", "manualduration", "manualendtime", "event"):
-			self.startInstantRecording(limitEvent=answer[1] in ("event", "manualendtime", "manualduration") or False)
-			if answer[1] == "manualduration":
-				self.changeDuration(len(self.recording) - 1)
-			elif answer[1] == "manualendtime":
-				self.setEndtime(len(self.recording) - 1)
+			self.startInstantRecording(limitEvent=answer[1] in ("event", "manualendtime", "manualduration") or False,
+				onStarted=boundFunction(self._instantRecordingStarted, answer[1]))
 		elif "timeshift" in answer[1]:
 			ts = self.getTimeshift()
 			if ts:
