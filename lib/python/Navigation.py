@@ -587,6 +587,25 @@ class Navigation:
 	def getRealRecordingsCount(self):
 		return len(self.getRecordings(False, pNavigation.isRealRecording))
 
+	def getRecordingsCheckBeforeActivateDeepStandby(self, modifyTimer=True):  # Only for "real" recordings.
+		now = time()
+		rec = self.RecordTimer.isRecording()
+		nextRecTime = self.RecordTimer.getNextRecordingTime()
+		if rec or (nextRecTime > 0 and (nextRecTime - now) < 360):
+			if modifyTimer:
+				# Set the after-event of the chain of recordings to deep standby
+				# so that the record timer shuts the box down after the recording(s).
+				lastRecordEnd = 0
+				for timer in self.RecordTimer.timer_list:
+					if lastRecordEnd == 0 or lastRecordEnd >= timer.begin:
+						if not timer.justplay and timer.afterEvent != RecordTimer.AFTEREVENT.DEEPSTANDBY:
+							timer.afterEvent = RecordTimer.AFTEREVENT.DEEPSTANDBY
+							print("[Navigation] Set after-event for recording '%s' to deep standby." % timer.name)
+						if timer.end > lastRecordEnd:
+							lastRecordEnd = timer.end + 900
+			rec = True
+		return rec
+
 	def stopService(self):
 		self.cancelStreamRetry()
 		if self.pnav:
