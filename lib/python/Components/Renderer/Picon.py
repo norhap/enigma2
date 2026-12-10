@@ -1,5 +1,5 @@
 from os.path import isdir, join
-from os import listdir
+from os import scandir
 from re import sub
 from Components.Renderer.Renderer import Renderer
 from enigma import ePixmap, eServiceCenter, eServiceReference, getDesktop, iServiceInformation
@@ -27,11 +27,10 @@ class PiconLocator:
 			for directory in self.piconDirectories:
 				path = join(mountpoint, directory) + '/'
 				if isdir(path) and path not in self.searchPaths:
-					for fn in listdir(path):
-						if fn.endswith('.png') or fn.endswith('.svg'):
+					with scandir(path) as entries:
+						if any(entry.name.endswith(('.png', '.svg')) for entry in entries):
 							print("[Picon] adding path:", path)
 							self.searchPaths.append(path)
-							break
 		except:
 			pass
 
