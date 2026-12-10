@@ -4,7 +4,6 @@ from time import sleep
 from struct import unpack, Struct
 from ctypes import CDLL, c_longlong
 from enigma import getDesktop, iPlayableService
-from ServiceReference import serviceRefIPToSAT
 from Screens.Screen import Screen
 from Screens.MessageBox import MessageBox
 from Screens.ChoiceBox import ChoiceBox
@@ -174,20 +173,20 @@ class CutListEditor(Screen, InfoBarBase, InfoBarSeek, InfoBarCueSheetSupport, He
 		InfoBarBase.__init__(self, steal_current_service=True)
 		HelpableScreen.__init__(self)
 		self.console = Console()
-		if serviceRefIPToSAT():
-			from Plugins.Extensions.IPToSAT.plugin import killActivePlayer  # noqa: E402
-			killActivePlayer()
 		self.old_service = session.nav.getCurrentlyPlayingServiceReference()
 		self.service = service
 		session.nav.playService(service)
-		self.pauseService()
+		self.waiting_for_service = session.nav.getCurrentService() is None
+		if not self.waiting_for_service:
+			self.pauseService()
 
 		# disable cutlists. we want to freely browse around in the movie
 		# However, downloading and uploading the cue sheet restores the
 		# default state, so we need to keep disabling it.
 		self.cut_state = 2
 
-		self.getCuesheet()
+		if not self.waiting_for_service:
+			self.getCuesheet()
 
 		# preserve the original cuts to possibly restore them later
 		self.prev_cuts = self.cut_list[:]
@@ -236,6 +235,7 @@ class CutListEditor(Screen, InfoBarBase, InfoBarSeek, InfoBarCueSheetSupport, He
 
 		self.onExecBegin.append(self.showTutorial)
 		self.__event_tracker = ServiceEventTracker(screen=self, eventmap={
+			iPlayableService.evStart: self.__serviceStarted,
 			iPlayableService.evCuesheetChanged: self.refillList
 		})
 
@@ -253,6 +253,20 @@ class CutListEditor(Screen, InfoBarBase, InfoBarSeek, InfoBarCueSheetSupport, He
 		if self.service:
 			if self.service.getPath().lower().endswith(".stream"):
 				self["status"] = Label(_("WARNING: This movie is an IPTV stream.\nIt cannot be cut with this type of stream."))
+
+	def __serviceStarted(self):
+		if (not self.waiting_for_service
+				or self.session.nav.getCurrentlyPlayingServiceOrGroup() != self.service
+				or self.session.nav.getCurrentService() is None):
+			return
+		self.waiting_for_service = False
+		self.pauseService()
+		self.getCuesheet()
+		self.prev_cuts = self.cut_list[:]
+		self.last_mark = [x for x in self.prev_cuts if x[1] == self.CUT_TYPE_LAST]
+		self.last_cuts = self.getCutlist()
+		self["cutlist"].list = self.last_cuts
+		self.__onShown(override=True)
 
 	def __onShown(self, override=False):
 		if self.already_shown and not override:
@@ -371,8 +385,9 @@ class CutListEditor(Screen, InfoBarBase, InfoBarSeek, InfoBarCueSheetSupport, He
 		self.close()
 
 	def getCutlist(self):
-		length = self.getSeek() and self.getSeek().getLength()
-		length = not length[0] and length[1] or 0
+		seek = self.getSeek()
+		length = seek and seek.getLength()
+		length = length[1] if length and not length[0] else 0
 
 		in_len = out_len = 0
 		last_pts, last_type = 0, self.CUT_TYPE_LAST

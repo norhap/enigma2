@@ -1,1 +1,92 @@
+enigma2 test environment
 
+
+The goal is to test as much components of enigma2 with as less dependencies
+as possible. So we create an environment which emulates "all" runtime
+dependencies with fixed value. 
+
+Most tests cover Python, with C++ dependencies re-implemented in Python
+(usually as dummy functions). The native H.264 parser test below is an exception.
+
+When testing components, they should be kept seperated. If this is not
+possible, you can try overriding imports, for example you can replace
+Notification support with dummy notifications to prevent the whole GUI from
+loading...
+
+If even that doesn't help, the component is bad, and should be fixed. Please
+try to seperate changes to the test system from changes from components.
+Please don't add specific test functionality into the components. If they
+are not remote controllable, the component is badly writen anyway.
+
+Usually, all dummy functions are implemented to not fail. They emit special
+events to signal what has been done. These results will be compared to the
+expected test results, so they should be consistent with each run. If you
+want to test failures, you need to install "fault hooks", where you can
+inject faults.
+
+For example:
+
+The timer test initializes
+ - the "real" navigation stuff,
+ - the real record config,
+ - the real parental control,
+ - inserts a fake null-notification handler,
+
+then it installs a timer, and runs the enigma mainloop (enigma.run()).
+Core events happening during the duration of the test (like "record prepare,
+record start, record stop") will be recorded, and compared after the test.
+
+(compare is not yet implemented)
+
+Starting these tests must currently done with
+PYTHONPATH=.:..:../lib/python/ python test_timer.py
+
+Audio and subtitle menu regression tests can run without the receiver:
+
+python -B -m unittest discover -s tests -p test_audio_selection.py -v
+
+These tests execute methods extracted from AudioSelection with GUI and service
+stubs. They cover configured audio choices, numeric track selection, translated
+subtitle types, AISubs menu entries and FPS formatting, not hardware playback.
+
+Event time display regression tests also run without the receiver:
+
+python -B -m unittest discover -s tests -p test_remaining_to_text.py -v
+
+They execute EventTime, RemainingToText and the cached decorator with a fixed
+event and clock, checking independent OSD/VFD modes, live setting changes,
+display order, absent events and legacy time sources.
+
+Instant recording handover regression tests also run without the receiver:
+
+python -B -m unittest discover -s tests -p test_instant_recording.py -v
+
+They execute InfoBarInstantRecord, RecordTimer, Navigation and TimerEntry
+methods with service/timer stubs, checking normal DVB recording, deferred
+IPToSAT handover, captured programme metadata, duration dialogs, native URL
+preparation, conflict simulation, scheduled waits/failures and repeat cleanup.
+They also construct CutListEditor with immediate and deferred playback,
+checking its initial pause, original cut/last-position snapshots, empty seek
+interface during handover and subsequent cue-sheet updates. The editor uses
+normal service-start events rather than importing IPToSAT. Verify preview,
+seeking and restoring existing marks after opening it from an IPToSAT channel
+on the receiver.
+Run the corresponding IPToSAT tests in that repository for external-player
+shutdown, connection priorities and subscription protection. Scheduled HTTP
+recording, including standby, must still be checked on the receiver.
+
+Native H.264 access-point regression tests run without the receiver:
+
+python -B -m unittest discover -s tests -p test_pvrparse_h264.py -v
+
+They require a C++11 compiler (c++, g++ or clang++; override with CXX).
+They compile the actual TS parser declaration and methods with in-memory index
+writers and stubbed logging/clock dependencies. Thirteen cases cover generic
+AUDs followed by verified IDR NALs, non-IDR and invalid NALs, existing picture
+types, missing PTS, disabled access points, access-unit separation and packet
+boundaries. Both access-point offsets/PTS and the I-frame classification used
+by the structure-index reader are checked.
+The lookahead is limited to the current TS packet; IDRs in later packets are
+not newly detected. Rebuild/install Enigma2 and create a fresh editable copy
+to regenerate existing indices. Playback, seeking and physical MovieCut cuts
+still need receiver validation.
