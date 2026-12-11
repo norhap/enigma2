@@ -2,7 +2,6 @@
 from datetime import datetime, timezone, timedelta
 from json import loads
 from os.path import exists
-from re import compile
 from twisted.internet.reactor import callInThread
 from ssl import create_default_context, _create_unverified_context as SkipCertificateVerification
 from urllib.parse import unquote
@@ -1031,7 +1030,6 @@ class OSCamInfoSetup(Setup):
 	def __init__(self, session):
 		self.status = None
 		self.oldIP = config.oscaminfo.ip.value
-		self.hostValidator = compile(r"(\d*[a-zA-Z]+[\.]*\d*)+$")
 		Setup.__init__(self, session, setup="OSCamInfoSetup")
 		title = _("Information Settings")
 		self.setTitle(title + " OSCam" if getSysSoftcam() == "OSCam" else title + " NCam")
@@ -1046,12 +1044,13 @@ class OSCamInfoSetup(Setup):
 
 	def validate(self):
 		footnote = None
-		if self.getCurrentItem() == config.oscaminfo.ip and self.oldIP != config.oscaminfo.ip.value:
-			try:
-				if not self.hostValidator.match(config.oscaminfo.ip.value):
-					ip_address(config.oscaminfo.ip.value)
-			except ValueError:
-				footnote = _("IP address is invalid!")
+		value = config.oscaminfo.ip.value
+		if self.getCurrentItem() == config.oscaminfo.ip and self.oldIP != value:
+			if not (all(x.isalnum() or x in ".-" for x in value) and any(x.isalpha() for x in value)):  # Not a hostname, so it must be an IP address.
+				try:
+					ip_address(value)
+				except ValueError:
+					footnote = _("IP address is invalid!")
 			self.setFootnote(footnote)
 			self.status = footnote
 
