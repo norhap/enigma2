@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-10 08:38+0100\n"
+"POT-Creation-Date: 2026-12-11 22:35+0100\n"
 "PO-Revision-Date: 2024-10-30 17:31+0100\n"
 "Last-Translator: Kuatto\n"
 "Language-Team: Álvaro <mi casa>\n"
@@ -9355,9 +9355,6 @@ msgstr "La IP %s no es válida.\nDesactive el modo cliente si va a utilizar esta
 msgid "IP address"
 msgstr "Dirección IP"
 
-msgid "IP address is invalid!"
-msgstr "¡La dirección IP no es válida!"
-
 msgid "IP address:"
 msgstr "Dirección IP:"
 
@@ -13716,6 +13713,9 @@ msgstr "Tipo de grabación"
 
 msgid "Recording(s) are in progress or coming up in few seconds!"
 msgstr "La(s) grabación(es) están en progreso o comenzarán en pocos segundos!"
+
+msgid "Recording(s) are in progress or coming up in few seconds!\nEntering standby, after recording the box will shutdown."
+msgstr "¡Hay grabaciones en curso o a punto de comenzar en unos segundos! El dispositivo entrará en modo reposo; tras finalizar la grabación, se apagará."
 
 msgid "recording..."
 msgstr "grabando…"

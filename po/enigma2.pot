@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Norhap Enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-10 08:38+0100\n"
+"POT-Creation-Date: 2026-12-11 22:35+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -8695,6 +8695,9 @@ msgstr ""
 msgid "Hostname or IP address"
 msgstr ""
 
+msgid "Hostname or IP address is invalid!"
+msgstr ""
+
 msgid "Hostname:"
 msgstr ""
 
@@ -9350,9 +9353,6 @@ msgid "IP %s is not valid.\nDisable client mode if you are going to use this add
 msgstr ""
 
 msgid "IP address"
-msgstr ""
-
-msgid "IP address is invalid!"
 msgstr ""
 
 msgid "IP address:"
@@ -13712,6 +13712,9 @@ msgid "Recording type"
 msgstr ""
 
 msgid "Recording(s) are in progress or coming up in few seconds!"
+msgstr ""
+
+msgid "Recording(s) are in progress or coming up in few seconds!\nEntering standby, after recording the box will shutdown."
 msgstr ""
 
 msgid "recording..."
