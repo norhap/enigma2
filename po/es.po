@@ -8695,6 +8695,9 @@ msgstr "¡El Hostname no se puede resolver a la dirección IP!"
 msgid "Hostname or IP address"
 msgstr "Hostname o dirección IP"
 
+msgid "Hostname or IP address is invalid!"
+msgstr "¡El nombre de host o la dirección IP no son válidos!"
+
 msgid "Hostname:"
 msgstr "Hostname:"
 

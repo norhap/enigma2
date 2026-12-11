@@ -33,6 +33,32 @@ inactive_softcam = None
 MODULE_NAME = __name__.split(".")[-1]
 
 
+def isValidHostOrIP(value):
+	try:
+		ip_address(value)
+		return True
+	except ValueError:
+		pass
+	if ":" in value:
+		return False
+	try:
+		hostname = value.encode("idna").decode("ascii").removesuffix(".")
+	except UnicodeError:
+		return False
+	if not hostname or len(hostname) > 253:
+		return False
+	labels = hostname.split(".")
+	if len(labels) == 4 and all(label.isdecimal() for label in labels):
+		return False
+	return all(
+		1 <= len(label) <= 63
+		and label[0].isalnum()
+		and label[-1].isalnum()
+		and all(char.isalnum() or char == "-" for char in label)
+		for label in labels
+	)
+
+
 class OSCamGlobals():
 	def __init__(self):
 		pass
@@ -1043,14 +1069,9 @@ class OSCamInfoSetup(Setup):
 		self.validate()
 
 	def validate(self):
-		footnote = None
 		value = config.oscaminfo.ip.value
-		if self.getCurrentItem() == config.oscaminfo.ip and self.oldIP != value:
-			if not (all(x.isalnum() or x in ".-" for x in value) and any(x.isalpha() for x in value)):  # Not a hostname, so it must be an IP address.
-				try:
-					ip_address(value)
-				except ValueError:
-					footnote = _("IP address is invalid!")
+		if self.getCurrentItem() == config.oscaminfo.ip:
+			footnote = _("Hostname or IP address is invalid!") if self.oldIP != value and not isValidHostOrIP(value) else None
 			self.setFootnote(footnote)
 			self.status = footnote
 
@@ -1058,6 +1079,10 @@ class OSCamInfoSetup(Setup):
 		def keySaveCallback(result):
 			Setup.keySave(self)
 		if config.oscaminfo.ip.value != self.oldIP:
+			if not isValidHostOrIP(config.oscaminfo.ip.value):
+				self.status = _("Hostname or IP address is invalid!")
+				self.session.open(MessageBox, self.status, type=MessageBox.TYPE_ERROR)
+				return
 			try:
 				getaddrinfo(config.oscaminfo.ip.value, config.oscaminfo.port.value)
 				self.status = None
