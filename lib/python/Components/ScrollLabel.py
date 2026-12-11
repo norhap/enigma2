@@ -21,6 +21,7 @@ class ScrollLabel(GUIComponent):
 		self.pageHeight = 0
 		self.totalTextHeight = 0
 		self.currentPosition = 0
+		self.onSelectionChanged = []
 		self.leftColX = 0
 		self.rightColX = 0
 		self.colors = []
@@ -264,6 +265,8 @@ class ScrollLabel(GUIComponent):
 			self.slider.setStartEnd(start, start + visible)
 		self.leftText.move(ePoint(self.leftColX, -self.currentPosition))
 		self.rightText.move(ePoint(self.rightColX, -self.currentPosition))
+		for callback in self.onSelectionChanged:
+			callback()
 
 	def getColors(self):
 		return self.colors

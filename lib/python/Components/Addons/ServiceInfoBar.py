@@ -63,7 +63,8 @@ class ServiceInfoBar(GUIAddon):
 		self.serviceEnded = False
 
 	def onContainerShown(self):
-		self.textRenderer.GUIcreate(self.relatedScreen.instance)
+		if self.textRenderer.instance is None:
+			self.textRenderer.GUIcreate(self.relatedScreen.instance)
 		self.l.setItemHeight(self.instance.size().height())
 		self.l.setItemWidth(self.instance.size().width())
 		self.updateAddon()
@@ -82,8 +83,8 @@ class ServiceInfoBar(GUIAddon):
 				}
 			)
 		self.currentServiceSource = self.source.screen["CurrentService"]
-		if self.currentServiceSource and self.updateAddon not in self.currentServiceSource.onManualNewService:
-			self.currentServiceSource.onManualNewService.append(self.scheduleAddonUpdate)
+		if self.currentServiceSource:
+			self.subscribe(self.currentServiceSource.onManualNewService, self.scheduleAddonUpdate)
 		self.frontendInfoSource = self.source.screen["FrontendInfo"]
 
 	def destroy(self):
@@ -270,7 +271,7 @@ class ServiceInfoBar(GUIAddon):
 				if string:
 					return key
 			elif key == "catchup":
-				match = re.search(r"catchupdays=(\d*)", pending_sref)
+				match = re.search(r"catchupdays=(\d+)", pending_sref)
 				if match and int(match.group(1)) > 0:
 					return key
 			elif key == "servicetype":
@@ -401,7 +402,7 @@ class ServiceInfoBar(GUIAddon):
 			elif attrib == "elements":
 				self.elements = value.split(",")
 			elif attrib == "separatorLineColor":
-				self.foreColor = parseColor(value).argb()
+				self.separatorLineColor = parseColor(value).argb()
 			elif attrib == "separatorLineThickness":
 				self.separatorLineThickness = self.parseScale(value)
 			elif attrib == "autoresizeMode":

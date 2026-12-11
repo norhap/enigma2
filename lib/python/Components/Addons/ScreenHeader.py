@@ -26,8 +26,8 @@ class ScreenHeader(GUIAddon):
 
 	def onContainerShown(self):
 		for x, val in self.sources.items():
-			if hasattr(val, "onChanged") and self.constructTitleItem not in val.onChanged:
-				val.onChanged.append(self.constructTitleItem)
+			if hasattr(val, "onChanged"):
+				self.subscribe(val.onChanged, self.constructTitleItem)
 		self.l.setItemHeight(self.instance.size().height())
 		self.l.setItemWidth(self.instance.size().width())
 		self.constructTitleItem()
@@ -71,7 +71,7 @@ class ScreenHeader(GUIAddon):
 						png=x.pixmap))
 					xPos += pixWidth + offset
 			else:
-				foreColor = self.titleForeground if idx == 0 else self.pathForeground
+				foreColor = self.titleForeground if idx == textItemsOffset else self.pathForeground
 				if isOneItem:
 					itemHeight = self.instance.size().height()
 					yPos = 3
