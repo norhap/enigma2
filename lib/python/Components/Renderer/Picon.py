@@ -37,6 +37,8 @@ class PiconLocator:
 	def __onMountpointRemoved(self, mountpoint):
 		for directory in self.piconDirectories:
 			path = join(mountpoint, directory) + '/'
+			if self.activePiconPath == path:
+				self.activePiconPath = None
 			try:
 				self.searchPaths.remove(path)
 				print("[Picon] removed path:", path)
@@ -50,6 +52,8 @@ class PiconLocator:
 			self.__onMountpointRemoved(part.mountpoint)
 
 	def findPicon(self, serviceName):
+		if self.activePiconPath is not None and not isdir(self.activePiconPath):
+			self.activePiconPath = None
 		if self.activePiconPath is not None:
 			for ext in ('.png', '.svg'):
 				pngname = self.activePiconPath + serviceName + ext
@@ -149,18 +153,24 @@ def getDABImage(serviceName):
 
 def getDefaultPiconPath():
 	if piconLocator.activePiconPath:
-		return piconLocator.activePiconPath
-	if len(piconLocator.searchPaths) == 1:
-		return piconLocator.searchPaths[0]
+		if isdir(piconLocator.activePiconPath):
+			return piconLocator.activePiconPath
+		piconLocator.activePiconPath = None
+	paths = [path for path in piconLocator.searchPaths if isdir(path)]
+	if len(paths) == 1:
+		return paths[0]
 
-	def piconCount(path):
+	bestPath, bestCount = None, -1
+	for path in paths:
 		try:
 			with scandir(path) as entries:
-				return sum(1 for entry in entries if entry.name.endswith((".png", ".svg")))
-		except OSError:  # e.g. the folder was deleted or renamed after it was added
-			return 0
-
-	return max(piconLocator.searchPaths, key=piconCount, default=None)
+				count = sum(1 for entry in entries if entry.name.endswith((".png", ".svg")))
+		except OSError as error:
+			print(f"[Picon] Unable to scan '{path}': {error}")
+			continue
+		if count > bestCount:
+			bestPath, bestCount = path, count
+	return bestPath
 
 
 class Picon(Renderer):
