@@ -25,7 +25,9 @@ jobs:
       with:
         python-version: ${{ matrix.python }}
     - name: Test experimental EGL trial supervisor
-      run: python tests/test_egl_trial_supervisor.py
+      run: |
+        python tests/test_egl_trial_supervisor.py
+        python tests/test_egl_trial_launcher.py
     - name: install python packages and flake8
       run: |
         pip3 install netifaces pyopenssl python-wifi service_identity twisted flake8

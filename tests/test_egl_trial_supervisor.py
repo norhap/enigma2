@@ -3,6 +3,7 @@ from pathlib import Path
 import select
 import subprocess
 import sys
+import tempfile
 import unittest
 
 
@@ -11,10 +12,10 @@ SUPERVISOR = Path(__file__).resolve().parents[1] / "tools" / "egl_trial_supervis
 
 @unittest.skipUnless(os.name == "posix", "requires POSIX descriptor passing")
 class EglTrialSupervisorTest(unittest.TestCase):
-	def run_trial(self, code, timeout=1):
+	def run_trial(self, code, timeout=1, env=None):
 		return subprocess.run(
 			[sys.executable, str(SUPERVISOR), str(timeout), sys.executable, "-c", code],
-			capture_output=True, text=True, timeout=8,
+			capture_output=True, text=True, timeout=8, env=env,
 		)
 
 	def test_confirmation_acknowledged_and_child_exits_normally(self):
@@ -84,6 +85,44 @@ class EglTrialSupervisorTest(unittest.TestCase):
 			if process.poll() is None:
 				process.kill()
 				process.wait()
+
+	def test_launcher_confirmation_marker_is_private_and_session_scoped(self):
+		with tempfile.TemporaryDirectory() as state:
+			env = os.environ.copy()
+			env["E2EGL_SUPERVISOR_STATE_DIR"] = state
+			env["E2EGL_CHILD_LD_PRELOAD"] = ""
+			result = self.run_trial(
+				"import os; "
+				"assert 'E2EGL_SUPERVISOR_STATE_DIR' not in os.environ; "
+				"assert 'E2EGL_CHILD_LD_PRELOAD' not in os.environ; "
+				"assert os.environ['LD_PRELOAD'] == ''; "
+				"os.write(int(os.environ['E2EGL_CONFIRM_FD']), b'\\x01'); "
+				"assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'",
+				env=env,
+			)
+			self.assertEqual(result.returncode, 0, result.stderr)
+			self.assertEqual((Path(state) / "confirmed").read_text(), "confirmed\n")
+
+	def test_failed_trial_does_not_create_confirmation(self):
+		with tempfile.TemporaryDirectory() as state:
+			env = os.environ.copy()
+			env["E2EGL_SUPERVISOR_STATE_DIR"] = state
+			result = self.run_trial("import time; time.sleep(20)", timeout=0.2, env=env)
+			self.assertEqual(result.returncode, 124, result.stderr)
+			self.assertFalse((Path(state) / "confirmed").exists())
+
+	def test_confirmation_record_failure_stops_trial(self):
+		with tempfile.TemporaryDirectory() as state:
+			env = os.environ.copy()
+			env["E2EGL_SUPERVISOR_STATE_DIR"] = str(Path(state) / "missing")
+			result = self.run_trial(
+				"import os,time; "
+				"os.write(int(os.environ['E2EGL_CONFIRM_FD']), b'\\x01'); "
+				"os.read(int(os.environ['E2EGL_ACK_FD']), 1); time.sleep(20)",
+				env=env,
+			)
+			self.assertEqual(result.returncode, 124, result.stderr)
+			self.assertIn("Unable to acknowledge or record confirmation", result.stderr)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,110 @@
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import unittest
+
+
+LAUNCHER = Path(__file__).resolve().parents[1] / "tools" / "enigma2.sh.in"
+
+
+def launcher_function(name):
+	source = LAUNCHER.read_text(encoding="utf-8")
+	match = re.search(r"^" + re.escape(name) + r"\(\) \{\n.*?^\}", source, re.MULTILINE | re.DOTALL)
+	if not match:
+		raise ValueError("launcher function not found: " + name)
+	return match.group().replace("@bindir@", "$bindir").replace("@sysconfdir@", "$sysconfdir")
+
+
+@unittest.skipUnless(os.name == "posix", "requires POSIX shell")
+class EglTrialLauncherTest(unittest.TestCase):
+	def setUp(self):
+		self.temp = tempfile.TemporaryDirectory()
+		self.addCleanup(self.temp.cleanup)
+		self.root = Path(self.temp.name)
+		self.bin = self.root / "bin"
+		self.bin.mkdir()
+		self.request = self.root / "request"
+		self.make_executable("enigma2", "#!/bin/sh\nprintf 'backend=%s\\n' \"${E2EGL_TRIAL_ACTIVE-unset}\"\n")
+
+	def make_executable(self, name, content):
+		path = self.bin / name
+		path.write_text(content, encoding="utf-8")
+		path.chmod(0o755)
+		return path
+
+	def run_launcher(self, body):
+		functions = "\n".join(launcher_function(name) for name in ("prepare_egl_trial", "finish_egl_trial", "run_enigma"))
+		env = os.environ.copy()
+		env.update({
+			"bindir": str(self.bin),
+			"sysconfdir": str(self.root),
+			"EGL_TRIAL_RUNTIME": str(self.root),
+			"EGL_TRIAL_REQUEST": str(self.request),
+			"E2EGL_TRIAL_ACTIVE": "1",
+			"COREDUMP_ENABLED": "0",
+			"GST_DIAGNOSTICS": "0",
+			"FILE": "",
+			"LIBS": "",
+			"DEBUG_LVL": "3",
+			"DEBUG_TIME": "2",
+		})
+		return subprocess.run(["sh", "-c", functions + "\n" + body], env=env, capture_output=True, text=True, timeout=5)
+
+	def test_default_start_cannot_inherit_trial_mode(self):
+		result = self.run_launcher("prepare_egl_trial; (run_enigma); RET=$?; finish_egl_trial; echo result=$RET")
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertIn("backend=unset", result.stdout)
+		self.assertIn("result=0", result.stdout)
+
+	def test_unconfirmed_trial_restarts_without_repeating_request(self):
+		self.make_executable("egl_trial_supervisor.py", "#!/bin/sh\nprintf 'trial=%s\\n' \"$E2EGL_TRIAL_ACTIVE\"\nexit 124\n")
+		self.request.touch()
+		result = self.run_launcher(
+			"prepare_egl_trial; (run_enigma); RET=$?; finish_egl_trial; echo result=$RET; "
+			"prepare_egl_trial; (run_enigma)"
+		)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertIn("trial=1", result.stdout)
+		self.assertIn("result=3", result.stdout)
+		self.assertIn("backend=unset", result.stdout)
+		self.assertFalse(self.request.exists())
+		self.assertFalse(list(self.root.glob("enigma2-egl-trial.*")))
+
+	def test_confirmed_trial_preserves_exit_code_and_cleans_state(self):
+		self.make_executable("egl_trial_supervisor.py", "#!/bin/sh\n: > \"$E2EGL_SUPERVISOR_STATE_DIR/confirmed\"\nexit 2\n")
+		self.request.touch()
+		result = self.run_launcher("prepare_egl_trial; (run_enigma); RET=$?; finish_egl_trial; echo result=$RET")
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertIn("result=2", result.stdout)
+		self.assertFalse(list(self.root.glob("enigma2-egl-trial.*")))
+
+	def test_unconfirmed_service_stop_does_not_restart(self):
+		self.make_executable("egl_trial_supervisor.py", "#!/bin/sh\nexit 143\n")
+		self.request.touch()
+		result = self.run_launcher("prepare_egl_trial; (run_enigma); RET=$?; finish_egl_trial; echo result=$RET")
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertIn("result=143", result.stdout)
+		self.assertIn("stopped before confirmation", result.stderr)
+		self.assertFalse(list(self.root.glob("enigma2-egl-trial.*")))
+
+	def test_failed_supervisor_cannot_confirm_with_stale_marker(self):
+		self.make_executable("egl_trial_supervisor.py", "#!/bin/sh\n: > \"$E2EGL_SUPERVISOR_STATE_DIR/confirmed\"\nexit 125\n")
+		self.request.touch()
+		result = self.run_launcher("prepare_egl_trial; (run_enigma); RET=$?; finish_egl_trial; echo result=$RET")
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertIn("result=3", result.stdout)
+		self.assertFalse(list(self.root.glob("enigma2-egl-trial.*")))
+
+	def test_missing_supervisor_falls_back_and_consumes_request(self):
+		self.request.touch()
+		result = self.run_launcher("prepare_egl_trial; (run_enigma); RET=$?; finish_egl_trial; echo result=$RET")
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertIn("backend=unset", result.stdout)
+		self.assertIn("supervisor is unavailable", result.stderr)
+		self.assertFalse(self.request.exists())
+
+
+if __name__ == "__main__":
+	unittest.main()

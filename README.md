@@ -47,9 +47,10 @@ output. Copying visible pages can tear. Tests use memory-backed pages; actual
 framebuffer handover, visibility and Vu+ hardware remain unverified.
 
 An isolated experimental trial supervisor is tested independently and installed
-only with `--enable-gles-shaders`. It is not connected to the launcher or to EGL
-selection and does not change the active renderer. It cannot recover from a
-kernel or system-wide hang.
+only with `--enable-gles-shaders`. The launcher can consume a one-shot trial
+request and supervise that GUI process; no menu currently creates requests and
+the main renderer remains framebuffer. A trial applies to one session only. It
+cannot recover from a kernel or system-wide hang.
 
 ## First-boot front-panel progress
 

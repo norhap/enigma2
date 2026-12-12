@@ -73,6 +73,49 @@ fi
 # 	touch /etc/enigma2/settings
 # fi
 
+# A trial request is consumed once and applies only to the next GUI process.
+EGL_TRIAL_RUNTIME="/run"
+EGL_TRIAL_REQUEST="${EGL_TRIAL_RUNTIME}/enigma2-egl-trial-request"
+prepare_egl_trial() {
+	EGL_TRIAL_DIR=""
+	[ -f "${EGL_TRIAL_REQUEST}" ] || return
+	if [ ! -x "@bindir@/egl_trial_supervisor.py" ]; then
+		echo "[enigma2.sh] EGL trial supervisor is unavailable; using framebuffer" >&2
+		rm -f "${EGL_TRIAL_REQUEST}" || echo "[enigma2.sh] Cannot remove EGL trial request" >&2
+		return
+	fi
+	EGL_TRIAL_DIR=$(umask 077; mktemp -d "${EGL_TRIAL_RUNTIME}/enigma2-egl-trial.XXXXXX") || {
+		echo "[enigma2.sh] Cannot create EGL trial state; using framebuffer" >&2
+		rm -f "${EGL_TRIAL_REQUEST}" || echo "[enigma2.sh] Cannot remove EGL trial request" >&2
+		EGL_TRIAL_DIR=""
+		return
+	}
+	if ! mv "${EGL_TRIAL_REQUEST}" "${EGL_TRIAL_DIR}/request"; then
+		echo "[enigma2.sh] Cannot claim EGL trial request; using framebuffer" >&2
+		rmdir "${EGL_TRIAL_DIR}" || echo "[enigma2.sh] Cannot remove EGL trial state" >&2
+		EGL_TRIAL_DIR=""
+		return
+	fi
+	if ! rm "${EGL_TRIAL_DIR}/request"; then
+		echo "[enigma2.sh] Cannot consume EGL trial request; using framebuffer" >&2
+		EGL_TRIAL_DIR=""
+	fi
+}
+
+finish_egl_trial() {
+	[ -n "${EGL_TRIAL_DIR}" ] || return
+	if [ ! -f "${EGL_TRIAL_DIR}/confirmed" ] || [ "${RET}" -eq 124 ] || [ "${RET}" -eq 125 ]; then
+		if [ "${RET}" -eq 143 ]; then
+			echo "[enigma2.sh] EGL trial stopped before confirmation" >&2
+		else
+			echo "[enigma2.sh] EGL trial not confirmed; returning to framebuffer" >&2
+			RET=3
+		fi
+	fi
+	rm -f "${EGL_TRIAL_DIR}/confirmed" || echo "[enigma2.sh] Cannot remove EGL trial confirmation" >&2
+	rmdir "${EGL_TRIAL_DIR}" || echo "[enigma2.sh] Cannot remove EGL trial state" >&2
+}
+
 # Enigma main loop.
 run_enigma() {
 	FORCE_HTTP1=1
@@ -106,6 +149,11 @@ run_enigma() {
 		export GST_DEBUG_NO_COLOR=1
 		unset GST_DEBUG_FILE
 		echo "[enigma2.sh] Selected GStreamer diagnostics enabled" >&2
+	fi
+	unset E2EGL_TRIAL_ACTIVE E2EGL_SUPERVISOR_STATE_DIR E2EGL_CHILD_LD_PRELOAD LD_PRELOAD
+	if [ -n "${EGL_TRIAL_DIR}" ]; then
+		E2EGL_TRIAL_ACTIVE=1 E2EGL_SUPERVISOR_STATE_DIR="${EGL_TRIAL_DIR}" E2EGL_CHILD_LD_PRELOAD="${LIBS}" \
+			ENIGMA_DEBUG_LVL="${DEBUG_LVL}" ENIGMA_DEBUG_TIME="${DEBUG_TIME}" exec "@bindir@/egl_trial_supervisor.py" 120 "@bindir@/enigma2"
 	fi
 	LD_PRELOAD="${LIBS}" ENIGMA_DEBUG_LVL="${DEBUG_LVL}" ENIGMA_DEBUG_TIME="${DEBUG_TIME}" exec "@bindir@/enigma2"
 }
@@ -199,6 +247,7 @@ while : ; do
 			echo "[enigma2.sh] GStreamer diagnostics require an Enigma2 debug log file" >&2
 		fi
 	fi
+	prepare_egl_trial
 	if [ -n "${FILE}" ]; then
 		run_enigma >> "${FILE}" 2>&1 &
 	else
@@ -249,6 +298,8 @@ while : ; do
 			fi
 			;;
 	esac
+
+	finish_egl_trial
 
 	# Enigma2 exit codes:
 	#

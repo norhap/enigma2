@@ -23,6 +23,9 @@ def supervise(command, timeout):
 	confirm_read, confirm_write = os.pipe()
 	ack_read, ack_write = os.pipe()
 	env = os.environ.copy()
+	state_dir = env.pop("E2EGL_SUPERVISOR_STATE_DIR", None)
+	if "E2EGL_CHILD_LD_PRELOAD" in env:
+		env["LD_PRELOAD"] = env.pop("E2EGL_CHILD_LD_PRELOAD")
 	env[CONFIRM_ENV] = str(confirm_write)
 	env[ACK_ENV] = str(ack_read)
 	pending_signals = []
@@ -86,8 +89,11 @@ def supervise(command, timeout):
 					break
 				try:
 					os.write(ack_write, b"\x06")
+					if state_dir:
+						with open(os.path.join(state_dir, "confirmed"), "x", encoding="ascii") as marker:
+							marker.write("confirmed\n")
 				except OSError as error:
-					failure = "Unable to acknowledge confirmation: %s" % error
+					failure = "Unable to acknowledge or record confirmation: %s" % error
 					break
 				confirmed = True
 				print("[EGL trial] Confirmation received", file=sys.stderr)
