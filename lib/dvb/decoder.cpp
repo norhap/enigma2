@@ -3,7 +3,6 @@
 #include <lib/base/eerror.h>
 #include <lib/base/wrappers.h>
 #include <lib/dvb/decoder.h>
-#include <lib/dvb/hevc_hdr_detector.h>
 #include <lib/components/tuxtxtapp.h>
 #include <linux/dvb/audio.h>
 #include <linux/dvb/video.h>
@@ -279,7 +278,7 @@ int eDVBVideo::m_close_invalidates_attributes = -1;
 eDVBVideo::eDVBVideo(eDVBDemux *demux, int dev, bool fcc_enable)
 	: m_demux(demux), m_dev(dev), m_fcc_enable(fcc_enable),
 	m_width(-1), m_height(-1), m_framerate(-1), m_aspect(-1), m_progressive(-1), m_gamma(-1),
-	m_hdr_detector(0), m_hdr_gamma(-1), m_driver_gamma(-1), m_hdr_gamma_authoritative(false), m_gamma_from_driver_event(false)
+	m_driver_gamma(-1)
 {
 	char filename[128] = {};
 	sprintf(filename, "/dev/dvb/adapter%d/video%d", demux ? demux->adapter : 0, dev);
@@ -308,11 +307,6 @@ eDVBVideo::eDVBVideo(eDVBDemux *demux, int dev, bool fcc_enable)
 		m_fd_demux = -1;
 	}
 
-	if (demux && m_dev == 0)
-	{
-		m_hdr_detector = new eHEVCHDRDetector(demux, sigc::mem_fun(*this, &eDVBVideo::hdr_gamma_detected));
-		eDebug("[eHEVCHDRDetector] attached to video decoder %d (FCC=%d)", m_dev, m_fcc_enable);
-	}
 #ifndef DREAMBOX
 	if (m_fd >= 0)
 	{
@@ -358,24 +352,11 @@ eDVBVideo::eDVBVideo(eDVBDemux *demux, int dev, bool fcc_enable)
 
 int eDVBVideo::startPid(int pid, int type)
 {
-	if (m_hdr_detector)
-		m_hdr_detector->stop();
 	m_gamma = -1;
-	m_hdr_gamma = -1;
 	m_driver_gamma = -1;
-	m_hdr_gamma_authoritative = false;
-	m_gamma_from_driver_event = false;
-
-	if (type == H265_HEVC)
-		eDebug("[eHEVCHDRDetector] HEVC start request decoder=%d PID=%04x FCC=%d detector=%s",
-			m_dev, pid, m_fcc_enable, m_hdr_detector ? "yes" : "no");
 
 	if (m_fcc_enable)
-	{
-		if (type == H265_HEVC && m_hdr_detector)
-			m_hdr_detector->start(pid);
 		return 0;
-	}
 
 	if (m_fd >= 0)
 	{
@@ -468,16 +449,11 @@ int eDVBVideo::startPid(int pid, int type)
 		else
 			eDebugNoNewLine("ok\n");
 	}
-	if (type == H265_HEVC && m_hdr_detector)
-		m_hdr_detector->start(pid);
 	return 0;
 }
 
 void eDVBVideo::stop()
 {
-	if (m_hdr_detector)
-		m_hdr_detector->stop();
-
 	if (m_fcc_enable)
 		return;
 
@@ -580,8 +556,6 @@ int eDVBVideo::getPTS(pts_t &now)
 
 eDVBVideo::~eDVBVideo()
 {
-	delete m_hdr_detector;
-	m_hdr_detector = 0;
 	if (m_fd >= 0)
 		::close(m_fd);
 	if (m_fd_demux >= 0)
@@ -609,34 +583,6 @@ int eDVBVideo::read_driver_gamma()
 	if (driver_gamma >= 0 && driver_gamma <= 3)
 		m_driver_gamma = driver_gamma;
 	return m_driver_gamma;
-}
-
-void eDVBVideo::hdr_gamma_detected(int gamma)
-{
-	if (gamma != 0 && gamma != 2 && gamma != 3)
-		return;
-
-	if (!m_gamma_from_driver_event && m_driver_gamma < 0)
-		read_driver_gamma();
-
-	m_hdr_gamma = gamma;
-	m_hdr_gamma_authoritative = gamma == 2 || gamma == 3;
-
-	/* A valid native HDR/HLG value remains the highest-confidence source. */
-	if (m_driver_gamma >= 2)
-		return;
-
-	if (m_hdr_gamma_authoritative)
-	{
-		eDebug("[eDVBVideo%d] HEVC bitstream gamma %d", m_dev, gamma);
-		publish_gamma(gamma);
-	}
-	else if (!m_gamma_from_driver_event && m_driver_gamma < 1)
-	{
-		/* Do not replace the native 'traditional HDR' value, which the parser cannot infer. */
-		eDebug("[eDVBVideo%d] HEVC bitstream gamma 0 (SDR fallback)", m_dev);
-		publish_gamma(0);
-	}
 }
 
 void eDVBVideo::video_event(int)
@@ -698,16 +644,11 @@ void eDVBVideo::video_event(int)
 				if (driver_gamma >= 0 && driver_gamma <= 3)
 				{
 					m_driver_gamma = driver_gamma;
-					m_gamma_from_driver_event = true;
-					int gamma = driver_gamma;
-					if (m_hdr_gamma_authoritative && m_hdr_gamma >= 2 && gamma < 2)
-						gamma = m_hdr_gamma;
-						eDebugNoNewLine("GAMMA_CHANGED %d\n", gamma);
-					publish_gamma(gamma);
-					if (m_hdr_detector && driver_gamma >= 2)
-						m_hdr_detector->stop();
+					eDebugNoNewLine("GAMMA_CHANGED %d\n", driver_gamma);
+					publish_gamma(driver_gamma);
 				}
-				eDebugNoNewLine("invalid GAMMA_CHANGED %d\n", driver_gamma);
+				else
+					eDebugNoNewLine("invalid GAMMA_CHANGED %d\n", driver_gamma);
 			}
 			else
 				eDebugNoNewLine("unhandled DVBAPI Video Event %d\n", evt.type);
@@ -824,11 +765,7 @@ int eDVBVideo::getGamma()
 		{
 			const int driver_gamma = read_driver_gamma();
 			if (driver_gamma >= 0)
-			{
 				m_gamma = driver_gamma;
-				if (m_hdr_detector && driver_gamma >= 2)
-					m_hdr_detector->stop();
-			}
 		}
 	}
 	return m_gamma;
