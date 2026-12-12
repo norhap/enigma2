@@ -111,6 +111,9 @@ finish_egl_trial() {
 			echo "[enigma2.sh] EGL trial not confirmed; returning to framebuffer" >&2
 			RET=3
 		fi
+	elif [ "${RET}" -gt 128 ] && [ "${RET}" -ne 143 ]; then
+		echo "[enigma2.sh] EGL trial exited unexpectedly; returning to framebuffer" >&2
+		RET=3
 	fi
 	rm -f "${EGL_TRIAL_DIR}/confirmed" || echo "[enigma2.sh] Cannot remove EGL trial confirmation" >&2
 	rmdir "${EGL_TRIAL_DIR}" || echo "[enigma2.sh] Cannot remove EGL trial state" >&2

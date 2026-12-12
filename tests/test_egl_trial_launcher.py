@@ -93,6 +93,15 @@ class EglTrialLauncherTest(unittest.TestCase):
 		self.assertIn("stopped before confirmation", result.stderr)
 		self.assertFalse(list(self.root.glob("enigma2-egl-trial.*")))
 
+	def test_confirmed_trial_crash_restarts_in_framebuffer(self):
+		self.make_executable("egl_trial_supervisor.py", "#!/bin/sh\n: > \"$E2EGL_SUPERVISOR_STATE_DIR/confirmed\"\nexit 139\n")
+		self.request.touch()
+		result = self.run_launcher("prepare_egl_trial; (run_enigma); RET=$?; finish_egl_trial; echo result=$RET")
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertIn("result=3", result.stdout)
+		self.assertIn("exited unexpectedly", result.stderr)
+		self.assertFalse(list(self.root.glob("enigma2-egl-trial.*")))
+
 	def test_failed_supervisor_cannot_confirm_with_stale_marker(self):
 		self.make_executable("egl_trial_supervisor.py", "#!/bin/sh\n: > \"$E2EGL_SUPERVISOR_STATE_DIR/confirmed\"\nexit 125\n")
 		self.request.touch()
