@@ -253,6 +253,11 @@ void testEglNative(gRC &rc)
 		cpuSurface.stride = 1;
 		assert(!dc->startWindow(dcWindow, dcFallback));
 		cpuSurface.stride = 16 * 4;
+		gEGLContext foreign;
+		assert(foreign.initPbuffer(EGL_DEFAULT_DISPLAY, 16, 16));
+		assert(!dc->startWindow(dcWindow, dcFallback));
+		assert(dcWindow.initCalls == 0 && dcFallbackCalls == 0);
+		assert(foreign.close());
 		assert(dc->startWindow(dcWindow, dcFallback));
 		assert(!dc->usingFallback() && !dc->lastPresentSucceeded());
 	});

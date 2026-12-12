@@ -47,6 +47,10 @@ bool gEGLDC::startWindow(INativeWindowProvider &provider,
 		eWarning("[gEGLDC] already active or invalid surface or fallback");
 		return false;
 	}
+	if (eglGetCurrentContext() != EGL_NO_CONTEXT) {
+		eWarning("[gEGLDC] cannot start while another context is current");
+		return false;
+	}
 	m_owner = std::this_thread::get_id();
 	m_surface = m_pixmap->surface;
 	m_data = m_surface->data;
