@@ -120,6 +120,13 @@ jobs:
         ./configure --with-libsdl=no --with-boxtype=nobox --enable-dependency-tracking ac_cv_prog_c_openmp=-fopenmp --with-gstversion=1.0 --with-textlcd "$shader_option" "$native_option" "$vuplus_option"
         make
         make -C main check
+        make -C tools DESTDIR="$RUNNER_TEMP/enigma2-tools" bindir=/usr/bin install
+        if [ "$BUILD_VARIANT" = gles-shaders ]; then
+          test -x "$RUNNER_TEMP/enigma2-tools/usr/bin/egl_trial_supervisor.py"
+          "$RUNNER_TEMP/enigma2-tools/usr/bin/egl_trial_supervisor.py" --help >/dev/null
+        else
+          test ! -e "$RUNNER_TEMP/enigma2-tools/usr/bin/egl_trial_supervisor.py"
+        fi
         if [ "$BUILD_VARIANT" = gles-shaders ]; then
           xvfb-run -a env EGL_PLATFORM=x11 LIBGL_ALWAYS_SOFTWARE=1 E2EGL_TEST_NATIVE_WINDOW=1 timeout 30s ./main/test_glyph_dispatch ./data/fonts/DejaVuSans.ttf
         fi
