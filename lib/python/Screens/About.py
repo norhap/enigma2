@@ -1,4 +1,4 @@
-from enigma import eConsoleAppContainer, eDVBResourceManager, eGetEnigmaDebugLvl, eLabel, eTimer, getDesktop, getE2Rev, ePoint, eSize
+from enigma import eConsoleAppContainer, eDVBResourceManager, eGetEnigmaDebugLvl, eLabel, eTimer, getDesktop, getE2Rev, getEnigmaBranch, ePoint, eSize
 from os import listdir, remove
 from os.path import getmtime, isfile, join
 from glob import glob
@@ -280,7 +280,7 @@ class About(Screen):
 		AboutText += _("Image: ") + about.getImageTypeString()
 		# [WanWizard] Removed until we find a reliable way to determine the installation date
 		# AboutText += _("Installed: ") + about.getFlashDateString() + "\n"
-		enigmabranch = about.getEnigmaVersionString()
+		enigmabranch = getEnigmaBranch()
 		enigmaversion = _("Branch Enigma2: ") + enigmabranch
 		self["EnigmaVersion"] = StaticText(enigmaversion)
 		AboutText += "\n" + enigmaversion + "\n"

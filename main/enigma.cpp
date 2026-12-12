@@ -454,6 +454,11 @@ const char *getEnigmaVersionString()
 	return enigma2_version;
 }
 
+const char *getEnigmaBranch()
+{
+	return enigma2_branch;
+}
+
 const char *getBoxType()
 {
 	return MACHINE;
