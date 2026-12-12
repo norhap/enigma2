@@ -2,11 +2,13 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 
 
 LAUNCHER = Path(__file__).resolve().parents[1] / "tools" / "enigma2.sh.in"
+SUPERVISOR = LAUNCHER.parent / "egl_trial_supervisor.py"
 
 
 def launcher_function(name):
@@ -49,6 +51,8 @@ class EglTrialLauncherTest(unittest.TestCase):
 			"LIBS": "",
 			"DEBUG_LVL": "3",
 			"DEBUG_TIME": "2",
+			"TRIAL_TEST_PYTHON": sys.executable,
+			"TRIAL_TEST_SUPERVISOR": str(SUPERVISOR),
 		})
 		return subprocess.run(["sh", "-c", functions + "\n" + body], env=env, capture_output=True, text=True, timeout=5)
 
@@ -104,6 +108,41 @@ class EglTrialLauncherTest(unittest.TestCase):
 		self.assertIn("backend=unset", result.stdout)
 		self.assertIn("supervisor is unavailable", result.stderr)
 		self.assertFalse(self.request.exists())
+
+	@unittest.skipUnless(os.name == "posix", "requires POSIX descriptor passing")
+	def test_real_supervisor_confirms_one_session(self):
+		self.make_executable("egl_trial_supervisor.py", '#!/bin/sh\nexec "$TRIAL_TEST_PYTHON" "$TRIAL_TEST_SUPERVISOR" "$@"\n')
+		self.make_executable(
+			"enigma2",
+			"#!/usr/bin/env python3\nimport os\n"
+			"assert os.environ['E2EGL_TRIAL_ACTIVE'] == '1'\n"
+			"os.write(int(os.environ['E2EGL_CONFIRM_FD']), b'\\x01')\n"
+			"assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'\n",
+		)
+		self.request.touch()
+		result = self.run_launcher("prepare_egl_trial; (run_enigma); RET=$?; finish_egl_trial; echo result=$RET")
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertIn("result=0", result.stdout)
+		self.assertIn("Confirmation received", result.stderr)
+		self.assertFalse(self.request.exists())
+		self.assertFalse(list(self.root.glob("enigma2-egl-trial.*")))
+
+	@unittest.skipUnless(os.name == "posix", "requires POSIX descriptor passing")
+	def test_real_supervisor_restarts_after_confirmation_channel_closes(self):
+		self.make_executable("egl_trial_supervisor.py", '#!/bin/sh\nexec "$TRIAL_TEST_PYTHON" "$TRIAL_TEST_SUPERVISOR" "$@"\n')
+		self.make_executable(
+			"enigma2",
+			"#!/usr/bin/env python3\nimport os,time\n"
+			"os.close(int(os.environ['E2EGL_CONFIRM_FD']))\n"
+			"time.sleep(20)\n",
+		)
+		self.request.touch()
+		result = self.run_launcher("prepare_egl_trial; (run_enigma); RET=$?; finish_egl_trial; echo result=$RET")
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertIn("result=3", result.stdout)
+		self.assertIn("returning to framebuffer", result.stderr)
+		self.assertFalse(self.request.exists())
+		self.assertFalse(list(self.root.glob("enigma2-egl-trial.*")))
 
 
 if __name__ == "__main__":
