@@ -13,6 +13,12 @@ CONFIRM_ENV = "E2EGL_CONFIRM_FD"
 ACK_ENV = "E2EGL_ACK_FD"
 
 
+def exit_status(status, confirmed):
+	if status < 0:
+		return 128 - status
+	return status if confirmed or status else 125
+
+
 def supervise(command, timeout):
 	confirm_read, confirm_write = os.pipe()
 	ack_read, ack_write = os.pipe()
@@ -50,7 +56,7 @@ def supervise(command, timeout):
 			if status is not None:
 				if not confirmed:
 					print("[EGL trial] Child exited before confirmation", file=sys.stderr)
-				return status if status >= 0 else 128 - status
+				return exit_status(status, confirmed)
 			for signum in pending_signals:
 				child.send_signal(signum)
 			pending_signals.clear()
@@ -71,7 +77,7 @@ def supervise(command, timeout):
 						pass
 					else:
 						print("[EGL trial] Child exited before confirmation", file=sys.stderr)
-						return status if status >= 0 else 128 - status
+						return exit_status(status, False)
 				if request != b"\x01":
 					failure = "Confirmation channel closed or invalid"
 					break

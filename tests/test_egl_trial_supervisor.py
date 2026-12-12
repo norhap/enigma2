@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+import select
 import subprocess
 import sys
 import unittest
@@ -59,6 +60,30 @@ class EglTrialSupervisorTest(unittest.TestCase):
 		result = self.run_trial("raise SystemExit(7)")
 		self.assertEqual(result.returncode, 7, result.stderr)
 		self.assertIn("Child exited before confirmation", result.stderr)
+
+	def test_successful_exit_without_confirmation_is_failure(self):
+		result = self.run_trial("pass")
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("Child exited before confirmation", result.stderr)
+
+	def test_signal_is_forwarded_to_child(self):
+		import signal
+		process = subprocess.Popen(
+			[sys.executable, str(SUPERVISOR), "5", sys.executable, "-c",
+			 "import time; print('ready', flush=True); time.sleep(20)"],
+			stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+		)
+		try:
+			ready, _, _ = select.select([process.stdout], [], [], 5)
+			self.assertTrue(ready, "child did not start")
+			self.assertEqual(process.stdout.readline().strip(), "ready")
+			process.send_signal(signal.SIGTERM)
+			_, stderr = process.communicate(timeout=5)
+			self.assertEqual(process.returncode, 128 + signal.SIGTERM, stderr)
+		finally:
+			if process.poll() is None:
+				process.kill()
+				process.wait()
 
 
 if __name__ == "__main__":
