@@ -549,6 +549,7 @@ class Network:
 		(callback) = extra_args
 		if callback is not None:
 			optional = (self.avahi_daemon + " stop", self.avahi_daemon + " start", "killall -9 udhcpc", "rm -f /var/run/udhcpc*")
+
 			def required(command):
 				if command in optional:
 					return False
