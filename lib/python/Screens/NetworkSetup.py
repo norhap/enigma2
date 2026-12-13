@@ -281,21 +281,27 @@ class NetworkAdapterSelection(Screen, HelpableScreen):
 		iNetwork.stopGetInterfacesConsole()
 
 	def restartLan(self):
-		iNetwork.restartNetwork(self.restartLanDataAvail)
 		self.restartLanRef = self.session.openWithCallback(self.restartfinishedCB, MessageBox, _("Please wait while we configure your network..."), type=MessageBox.TYPE_INFO, enable_input=False)
+		iNetwork.restartNetwork(self.restartLanDataAvail)
 
 	def restartLanDataAvail(self, data):
 		if data:
 			iNetwork.getInterfaces(self.getInterfacesDataAvail)
+		else:
+			self.restartLanRef.close(False)
 
 	def getInterfacesDataAvail(self, data):
 		if data:
 			self.restartLanRef.close(True)
+		else:
+			self.restartLanRef.close(False)
 
 	def restartfinishedCB(self, data):
 		if data:
 			self.updateList()
 			self.session.open(MessageBox, _("Finished configuring your network"), type=MessageBox.TYPE_INFO, timeout=10, default=False)
+		elif data is False:
+			self.session.open(MessageBox, _("Failed to restart the network. Please check the network configuration and logs."), type=MessageBox.TYPE_ERROR)
 
 	def openNetworkWizard(self):
 		if exists(resolveFilename(SCOPE_PLUGINS, "SystemPlugins/NetworkWizard/networkwizard.xml")):
@@ -388,11 +394,16 @@ class DNSSettings(Setup, HelpableScreen):
 				self["key_blue"].setText(_("Remove DNS"))
 
 	def keySave(self):
-		self.RefreshNameServerUsed()
 		iNetwork.clearNameservers()
 		for nameserver in self.nameserverEntries:
 			iNetwork.addNameserver(nameserver.value)
-		iNetwork.writeNameserverConfig()
+		try:
+			iNetwork.writeNameserverConfig()
+		except OSError as err:
+			print("[NetworkSetup] Unable to write DNS settings: %s" % err)
+			self.addDNS = False
+			self.session.open(MessageBox, _("Failed to save DNS settings. Please check the logs."), type=MessageBox.TYPE_ERROR)
+			return
 		if not self.addDNS:
 			Setup.keySave(self)
 		else:
@@ -405,12 +416,6 @@ class DNSSettings(Setup, HelpableScreen):
 		self.dns = len(dnsNameList)
 		if current:
 			Setup.keySave(self) if self.dns <= index < self.dns + current else Setup.keyCancel(self)
-
-	def RefreshNameServerUsed(self):
-		print("[NetworkSetup] currentIndex:", self["config"].getCurrentIndex())
-		index = self["config"].getCurrentIndex()
-		if index < len(self.nameservers):
-			self.createSetup()
 
 	def addDNServer(self):
 		if not self.addDNS:
@@ -568,12 +573,6 @@ class IPv6Setup(ConfigListScreen, Screen, HelpableScreen):
 	def resetInetdData(self):
 		self.writeInetdData()
 
-	def setDataInetd(self):
-		if self.IPv6ConfigEntry.value:
-			self.sockTypetcp = "tcp6"
-			self.sockTypeudp = "udp6"
-		self.writeInetdData()
-
 	def writeInetdData(self):
 		inetdData = "# /etc/inetd.conf:  see inetd(8) for further informations.\n"
 		inetdData += "#\n"
@@ -606,34 +605,53 @@ class IPv6Setup(ConfigListScreen, Screen, HelpableScreen):
 			inetdData += "8001	stream	" + self.sockTypetcp + "	nowait	root	/usr/bin/streamproxy	streamproxy\n"
 		if fileExists("/usr/bin/transtreamproxy"):
 			inetdData += "8002	stream	" + self.sockTypetcp + "	nowait	root	/usr/bin/transtreamproxy	transtreamproxy\n"
-		open("/etc/inetd.conf", "w").write(inetdData)
-		enable_ipv6 = "/etc/enigma2/ipv6"
-		if exists(enable_ipv6):
-			self.session.open(MessageBox, _("Successfully restored /etc/inetd.conf\n\nIPv6 is enabled"), type=MessageBox.TYPE_INFO, timeout=10)
-		else:
-			self.session.open(MessageBox, _("Successfully restored /etc/inetd.conf\n\nIPv6 is disabled"), type=MessageBox.TYPE_INFO, timeout=10)
+		try:
+			with open("/etc/inetd.conf", "w") as fd:
+				fd.write(inetdData)
+		except OSError as err:
+			print("[NetworkSetup] Unable to restore inetd.conf: %s" % err)
+			self.session.open(MessageBox, _("Failed to update /etc/inetd.conf. Please check the logs."), type=MessageBox.TYPE_ERROR)
+			return
 		self.inetdRestart()
-		self.close()
 
 	def inetdRestart(self):
 		if fileExists("/etc/init.d/inetd.busybox"):
-			self.commands.append('/etc/init.d/inetd.busybox restart')
+			self.inetdConsole = Console()
+			self.inetdConsole.ePopen('/etc/init.d/inetd.busybox restart', self.inetdRestartFinished)
+		else:
+			self.session.open(MessageBox, _("Unable to restart inetd. Please check the network configuration."), type=MessageBox.TYPE_ERROR)
+
+	def inetdRestartFinished(self, output, retval, extra_args):
+		if retval:
+			print("[NetworkSetup] inetd restart failed: %s" % output)
+			self.session.open(MessageBox, _("Unable to restart inetd. Please check the network configuration."), type=MessageBox.TYPE_ERROR)
+		else:
+			self.session.open(MessageBox, _("Network service configuration updated."), type=MessageBox.TYPE_INFO, timeout=10)
+			self.close()
 
 	def keySave(self):
 		enable_ipv6 = "/etc/enigma2/ipv6"
-		if not self.IPv6ConfigEntry.value and exists(disable_ipv6):
-			with open(disable_ipv6, "w") as fd:
-				fd.write("1")
-			print("[NetworkSetup] IPv6 is now deactived")
-			if exists(enable_ipv6):
-				Console().ePopen('rm %s' % enable_ipv6)
-		else:
-			with open(disable_ipv6, "w") as fd:
-				fd.write("0")
-			with open(enable_ipv6, "w") as fd:
-				fd.write("1")
-			print("[NetworkSetup] IPv6 is now actived")
-		self.setDataInetd()
+		if not exists(disable_ipv6):
+			self.session.open(MessageBox, _("Unable to change IPv6 settings. Please check the network configuration."), type=MessageBox.TYPE_ERROR)
+			return
+		try:
+			if not self.IPv6ConfigEntry.value:
+				with open(disable_ipv6, "w") as fd:
+					fd.write("1")
+				print("[NetworkSetup] IPv6 is now deactived")
+				if exists(enable_ipv6):
+					unlink(enable_ipv6)
+			else:
+				with open(disable_ipv6, "w") as fd:
+					fd.write("0")
+				with open(enable_ipv6, "w") as fd:
+					fd.write("1")
+				print("[NetworkSetup] IPv6 is now actived")
+		except OSError as err:
+			print("[NetworkSetup] Unable to change IPv6 settings: %s" % err)
+			self.session.open(MessageBox, _("Unable to change IPv6 settings. Please check the network configuration."), type=MessageBox.TYPE_ERROR)
+			return
+		self.close()
 
 	def keyCancel(self):
 		ConfigListScreen.keyCancel(self)
@@ -902,18 +920,16 @@ class AdapterSetup(ConfigListScreen, HelpableScreen, Screen):
 				self.finished_cb()
 			else:
 				self.close('cancel')
-		config.network.save()
 
 	def keySaveConfirm(self, ret=False):
-		if BoxInfo.getItem("WakeOnLAN") and iNetwork.isWirelessInterface(self.iface):
-			config.network.wol.value = False
-			config.network.wol.save()
 		if ret:
+			if BoxInfo.getItem("WakeOnLAN") and iNetwork.isWirelessInterface(self.iface):
+				config.network.wol.value = False
+				config.network.wol.save()
+			config.network.save()
 			num_configured_if = len(iNetwork.getConfiguredAdapters())
 			if num_configured_if >= 1:
 				if self.iface in iNetwork.getConfiguredAdapters() and not self.twoIfacesActive:
-					if not self.activateInterfaceEntry.value:  # Always confirm IP on current interface without losing if interface is not up.
-						iNetwork.deactivateInterface(self.iface, self.deactivateInterfaceCB)
 					self.applyConfig(True)
 				else:
 					message = _("A second configured interface has been found.\n\nDo you want to disable the second network interface?")
@@ -933,16 +949,20 @@ class AdapterSetup(ConfigListScreen, HelpableScreen, Screen):
 		if not data:
 			self.applyConfig(True)
 		else:
-			configuredInterfaces = iNetwork.getConfiguredAdapters()
+			configuredInterfaces = [interface for interface in iNetwork.getConfiguredAdapters()
+				if interface != self.iface and iNetwork.getAdapterAttribute(interface, "up")]
 			for interface in configuredInterfaces:
-				if interface == self.iface:
-					continue
 				iNetwork.setAdapterAttribute(interface, "up", False)
-			iNetwork.deactivateInterface(configuredInterfaces, self.deactivateSecondInterfaceCB)
+			if configuredInterfaces:
+				iNetwork.deactivateInterface(configuredInterfaces, self.deactivateSecondInterfaceCB)
+			else:
+				self.applyConfig(True)
 
 	def deactivateSecondInterfaceCB(self, data):
 		if data:
 			self.applyConfig(True)
+		else:
+			self.networkOperationFailed()
 
 	def applyConfig(self, ret=False):
 		global staticip
@@ -971,35 +991,57 @@ class AdapterSetup(ConfigListScreen, HelpableScreen, Screen):
 				iNetwork.setAdapterAttribute(self.iface, "configStrings", self.configStrings(self.iface))
 				self.ws.writeConfig(self.iface)
 
-			if not self.activateInterfaceEntry.value:
-				iNetwork.deactivateInterface(self.iface, self.deactivateInterfaceCB)
-				iNetwork.writeNetworkConfig()
-				self.applyConfigRef = self.session.openWithCallback(self.applyConfigfinishedCB, MessageBox, _("Please wait for activation of your network configuration..."), type=MessageBox.TYPE_INFO, enable_input=False, simple=self.messageSimple)
+			self.applyConfigRef = self.session.openWithCallback(self.applyConfigfinishedCB, MessageBox, _("Please wait for activation of your network configuration..."), type=MessageBox.TYPE_INFO, enable_input=False, simple=self.messageSimple)
+			if self.oldInterfaceState:
+				callback = self.activateInterfaceCB if self.activateInterfaceEntry.value else self.deactivateInterfaceCB
+				iNetwork.deactivateInterface(self.iface, callback)
 			else:
-				if not self.oldInterfaceState:
-					iNetwork.activateInterface(self.iface, self.deactivateInterfaceCB)
-				else:
-					iNetwork.deactivateInterface(self.iface, self.activateInterfaceCB)
-				iNetwork.writeNetworkConfig()
-				self.applyConfigRef = self.session.openWithCallback(self.applyConfigfinishedCB, MessageBox, _("Please wait for activation of your network configuration..."), type=MessageBox.TYPE_INFO, enable_input=False, simple=self.messageSimple)
+				self.activateInterfaceCB(True) if self.activateInterfaceEntry.value else self.deactivateInterfaceCB(True)
 		else:
 			self.keyCancel()
 
 	def deactivateInterfaceCB(self, data):
-		if data:
+		if data and self.writeNetworkConfig():
 			self.applyConfigDataAvail(True)
+		elif not data:
+			self.networkOperationFailed()
 
 	def activateInterfaceCB(self, data):
-		if data:
+		if data and self.writeNetworkConfig():
 			iNetwork.activateInterface(self.iface, self.applyConfigDataAvail)
+		elif not data:
+			self.networkOperationFailed()
+
+	def writeNetworkConfig(self):
+		try:
+			if iNetwork.writeNetworkConfig():
+				return True
+		except OSError as err:
+			print("[NetworkSetup] Unable to write network configuration: %s" % err)
+		self.networkOperationFailed()
+		return False
+
+	def networkOperationFailed(self):
+		if self.applyConfigRef is not None:
+			ref = self.applyConfigRef
+			self.applyConfigRef = None
+			ref.close(False)
+		else:
+			self.session.open(MessageBox, _("Failed to apply the network configuration. Please check the logs."), type=MessageBox.TYPE_ERROR)
 
 	def applyConfigDataAvail(self, data):
 		if data:
 			iNetwork.getInterfaces(self.getInterfacesDataAvail)
+		else:
+			self.networkOperationFailed()
 
 	def getInterfacesDataAvail(self, data):
-		if data:
-			self.applyConfigRef.close(True)
+		if data and self.applyConfigRef is not None:
+			ref = self.applyConfigRef
+			self.applyConfigRef = None
+			ref.close(True)
+		elif not data:
+			self.networkOperationFailed()
 
 	def applyConfigfinishedCB(self, data):
 		message = _("Your network configuration has been activated.") if self.activateInterfaceEntry.value else _("Your network configuration has been disabled.")
@@ -1011,6 +1053,8 @@ class AdapterSetup(ConfigListScreen, HelpableScreen, Screen):
 					self.session.openWithCallback(lambda x: self.finished_cb(), MessageBox, message, type=MessageBox.TYPE_INFO, simple=self.messageSimple, timeout=5)
 			else:
 				self.session.openWithCallback(self.ConfigfinishedCB, MessageBox, message, type=MessageBox.TYPE_INFO, simple=self.messageSimple, timeout=5)
+		elif data is False:
+			self.session.open(MessageBox, _("Failed to apply the network configuration. Please check the logs."), type=MessageBox.TYPE_ERROR)
 
 	def ConfigfinishedCB(self, data):
 		if data is not None and data:
@@ -1354,21 +1398,27 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 
 	def restartLan(self, ret=False):
 		if ret:
-			iNetwork.restartNetwork(self.restartLanDataAvail)
 			self.restartLanRef = self.session.openWithCallback(self.restartfinishedCB, MessageBox, _("Please wait while your network is restarting..."), type=MessageBox.TYPE_INFO, enable_input=False)
+			iNetwork.restartNetwork(self.restartLanDataAvail)
 
 	def restartLanDataAvail(self, data):
 		if data:
 			iNetwork.getInterfaces(self.getInterfacesDataAvail)
+		else:
+			self.restartLanRef.close(False)
 
 	def getInterfacesDataAvail(self, data):
 		if data:
 			self.restartLanRef.close(True)
+		else:
+			self.restartLanRef.close(False)
 
 	def restartfinishedCB(self, data):
 		if data:
 			self.updateStatusbar()
 			self.session.open(MessageBox, _("Finished restarting your network"), type=MessageBox.TYPE_INFO, timeout=10, default=False)
+		elif data is False:
+			self.session.open(MessageBox, _("Failed to restart the network. Please check the network configuration and logs."), type=MessageBox.TYPE_ERROR)
 
 	def dataAvail(self, data):
 		self.LinkState = None

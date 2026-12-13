@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Norhap Enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-11 22:35+0100\n"
+"POT-Creation-Date: 2026-12-13 22:34+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -7324,10 +7324,22 @@ msgstr ""
 msgid "FAILED"
 msgstr ""
 
+msgid "Failed to apply the network configuration. Please check the logs."
+msgstr ""
+
 msgid "failed to execute command!"
 msgstr ""
 
 msgid "Failed to fetch weather for %s"
+msgstr ""
+
+msgid "Failed to restart the network. Please check the network configuration and logs."
+msgstr ""
+
+msgid "Failed to save DNS settings. Please check the logs."
+msgstr ""
+
+msgid "Failed to update /etc/inetd.conf. Please check the logs."
 msgstr ""
 
 msgid "Failed to write /tmp/positionersetup.log: "
@@ -11280,6 +11292,9 @@ msgstr ""
 msgid "Network servers:"
 msgstr ""
 
+msgid "Network service configuration updated."
+msgstr ""
+
 msgid "Network Services"
 msgstr ""
 
@@ -11538,6 +11553,9 @@ msgid "No matching place names found"
 msgstr ""
 
 msgid "no module found"
+msgstr ""
+
+msgid "No network adapters found."
 msgstr ""
 
 msgid "No network connection available."
@@ -17453,12 +17471,6 @@ msgstr ""
 msgid "successful"
 msgstr ""
 
-msgid "Successfully restored /etc/inetd.conf\n\nIPv6 is disabled"
-msgstr ""
-
-msgid "Successfully restored /etc/inetd.conf\n\nIPv6 is enabled"
-msgstr ""
-
 msgid "Sudan"
 msgstr ""
 
@@ -19066,6 +19078,9 @@ msgstr ""
 msgid "Unable to backup settings as the AutoBackup plugin is missing, do you want to continue?"
 msgstr ""
 
+msgid "Unable to change IPv6 settings. Please check the network configuration."
+msgstr ""
+
 msgid "Unable to change password!"
 msgstr ""
 
@@ -19082,6 +19097,9 @@ msgid "Unable to reconnect to the stream. Please try the channel again later."
 msgstr ""
 
 msgid "Unable to register the DAB+ transponder"
+msgstr ""
+
+msgid "Unable to restart inetd. Please check the network configuration."
 msgstr ""
 
 msgid "Unable to start the DAB+ feed"

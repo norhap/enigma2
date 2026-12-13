@@ -67,20 +67,25 @@ class Console(object):
 	def ePopen(self, cmd, callback=None, extra_args=None):
 		return ConsoleItem(self.appContainers, cmd, callback, extra_args, self.binary)
 
-	def eBatch(self, cmds, callback, extra_args=None, debug=False):
+	def eBatch(self, cmds, callback, extra_args=None, debug=False, withResults=False):
 		self.debug = debug
 		cmd = cmds.pop(0)
-		self.ePopen(cmd, self.eBatchCB, [cmds, callback, extra_args])
+		self.ePopen(cmd, self.eBatchCB, [cmds, callback, extra_args, cmd, [] if withResults else None])
 
 	def eBatchCB(self, data, retVal, extraArg):
-		(cmds, callback, extraArgs) = extraArg
+		(cmds, callback, extraArgs, completed, results) = extraArg
+		if results is not None:
+			results.append((completed, retVal))
 		if self.debug:
 			print("[Console] eBatch DEBUG: retVal=%s, cmds left=%d, data:\n%s" % (retVal, len(cmds), data))
 		if cmds:
 			cmd = cmds.pop(0)
-			self.ePopen(cmd, self.eBatchCB, [cmds, callback, extraArgs])
+			self.ePopen(cmd, self.eBatchCB, [cmds, callback, extraArgs, cmd, results])
 		else:
-			callback(extraArgs)
+			if results is None:
+				callback(extraArgs)
+			else:
+				callback(extraArgs, results)
 
 	def kill(self, name):
 		if name in self.appContainers:

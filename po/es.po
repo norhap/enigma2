@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-11 22:35+0100\n"
+"POT-Creation-Date: 2026-12-13 22:34+0100\n"
 "PO-Revision-Date: 2024-10-30 17:31+0100\n"
 "Last-Translator: Kuatto\n"
 "Language-Team: Álvaro <mi casa>\n"
@@ -7324,11 +7324,23 @@ msgstr "Fallido"
 msgid "failed"
 msgstr "fallido"
 
+msgid "Failed to apply the network configuration. Please check the logs."
+msgstr "No se pudo aplicar la configuración de red. Compruebe los registros."
+
 msgid "failed to execute command!"
 msgstr "no se pudo ejecutar el comando!"
 
 msgid "Failed to fetch weather for %s"
 msgstr "No se pudo obtener el tiempo de %s"
+
+msgid "Failed to restart the network. Please check the network configuration and logs."
+msgstr "No se pudo reiniciar la red. Compruebe la configuración de red y los registros."
+
+msgid "Failed to save DNS settings. Please check the logs."
+msgstr "No se pudieron guardar la configuración de DNS. Compruebe los registros."
+
+msgid "Failed to update /etc/inetd.conf. Please check the logs."
+msgstr "No se pudo actualizar /etc/inetd.conf. Compruebe los registros."
 
 msgid "Failed to write /tmp/positionersetup.log: "
 msgstr "Fallo al escribir /tmp/positionersetup.log: "
@@ -11280,6 +11292,9 @@ msgstr "Búsqueda de redes"
 msgid "Network servers:"
 msgstr "Servidores de Red:"
 
+msgid "Network service configuration updated."
+msgstr "Configuración del servicio de red actualizada."
+
 msgid "Network Services"
 msgstr "Servicios de Red"
 
@@ -11539,6 +11554,9 @@ msgstr "No se encontraron nombres de lugares coincidentes"
 
 msgid "no module found"
 msgstr "módulo no encontrado"
+
+msgid "No network adapters found."
+msgstr "No se encontraron adaptadores de red."
 
 msgid "No network connection available."
 msgstr "No hay conexión de Red disponible."
@@ -17453,12 +17471,6 @@ msgstr "Exitoso:"
 msgid "successful"
 msgstr "exitoso"
 
-msgid "Successfully restored /etc/inetd.conf\n\nIPv6 is disabled"
-msgstr "/etc/inetd.conf restaurado exitosamente\n\nIPv6 está deshabilitado"
-
-msgid "Successfully restored /etc/inetd.conf\n\nIPv6 is enabled"
-msgstr "/etc/inetd.conf restaurado exitosamente\n\nIPv6 está habilitado"
-
 msgid "Sudan"
 msgstr "Sudán"
 
@@ -19066,6 +19078,9 @@ msgstr "No es posible acceder a '%s'."
 msgid "Unable to backup settings as the AutoBackup plugin is missing, do you want to continue?"
 msgstr "No se puede realizar una copia de seguridad de la configuración porque falta el plugin AutoBackup, ¿desea continuar?"
 
+msgid "Unable to change IPv6 settings. Please check the network configuration."
+msgstr "No se pudieron cambiar la configuración de IPv6. Compruebe la configuración de red."
+
 msgid "Unable to change password!"
 msgstr "No se puede cambiar la contraseña!"
 
@@ -19083,6 +19098,9 @@ msgstr "No se puede volver a conectar al stream. Por favor, intenta acceder al c
 
 msgid "Unable to register the DAB+ transponder"
 msgstr "No se pudo registrar el transpondedor DAB+"
+
+msgid "Unable to restart inetd. Please check the network configuration."
+msgstr "No se pudo reiniciar inetd. Compruebe la configuración de red."
 
 msgid "Unable to start the DAB+ feed"
 msgstr "No se puede iniciar el feed DAB+"

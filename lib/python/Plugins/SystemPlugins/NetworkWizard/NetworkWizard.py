@@ -204,7 +204,9 @@ class NetworkWizard(WizardLanguage, ShowRemoteControl, Time):
 			self.isInterfaceUp = iNetwork.getAdapterAttribute(self.selectedInterface, 'up')
 			self.resetRef.close(True)
 		else:
-			print("[NetworkWizard] we should never come here!")
+			print("[NetworkWizard] No network adapters found after resetting the network.")
+			self.resetRef.close(False)
+			self.session.open(MessageBox, _("No network adapters found."), type=MessageBox.TYPE_ERROR)
 
 	def AdapterSetupEnd(self, iface):
 		self.originalInterfaceStateChanged = True
