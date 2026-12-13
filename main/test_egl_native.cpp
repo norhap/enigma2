@@ -9,6 +9,7 @@
 #include <X11/Xutil.h>
 #include <cassert>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #ifdef NDEBUG
@@ -28,6 +29,7 @@ public:
 	int suspendFailures = 0;
 	int initCalls = 0;
 	int suspendCalls = 0;
+	std::function<void()> onSuspend;
 
 	bool init(int width, int height) override
 	{
@@ -59,6 +61,8 @@ public:
 	{
 		++suspendCalls;
 		assert(eglGetCurrentContext() == EGL_NO_CONTEXT);
+		if (onSuspend)
+			onSuspend();
 		if (failSuspend || suspendFailures > 0) {
 			failSuspend = false;
 			if (suspendFailures > 0)
@@ -277,6 +281,14 @@ void testEglNative(gRC &rc)
 		assert(dc->stop() && !dc->isPresentingEGL());
 		assert(dc->startWindow(dcWindow, dcFallback));
 		assert(!dc->isPresentingEGL());
+	});
+	{
+		gPainter painter(dc);
+		painter.flush();
+	}
+	rc.invoke([&]() {
+		assert(dc->isPresentingEGL());
+		dcWindow.onSuspend = [&]() { assert(!dc->isPresentingEGL()); };
 		dcWindow.failSuspend = true;
 		glEnable(0);
 	});
