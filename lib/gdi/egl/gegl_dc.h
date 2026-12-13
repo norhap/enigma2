@@ -12,10 +12,11 @@
 // After suspension, callers must reset painter state and redraw discarded work.
 class gEGLDC : public gDC
 {
+	enum class PresentationState { unavailable, egl, fallback };
+
 	gEGLFallbackPresenter m_presenter;
 	std::atomic<bool> m_suspended{true};
-	std::atomic<bool> m_lastPresentSucceeded{false};
-	std::atomic<bool> m_usingFallback{false};
+	std::atomic<PresentationState> m_presentationState{PresentationState::unavailable};
 	bool m_active = false;
 	std::thread::id m_owner;
 	gUnmanagedSurface *m_surface = nullptr;
@@ -40,8 +41,10 @@ public:
 		std::function<bool(const gUnmanagedSurface &)> fallback);
 	bool retryFallback();
 	bool stop();
-	bool lastPresentSucceeded() const { return m_lastPresentSucceeded.load(); }
-	bool usingFallback() const { return m_usingFallback.load(); }
+	bool lastPresentSucceeded() const { return m_presentationState.load() != PresentationState::unavailable; }
+	bool usingFallback() const { return m_presentationState.load() == PresentationState::fallback; }
+	// True only after a successful EGL presentation, not startup or fallback.
+	bool isPresentingEGL() const { return m_presentationState.load() == PresentationState::egl; }
 	int islocked() const override { return m_suspended.load(); }
 	void exec(const gOpcode *opcode) override;
 };

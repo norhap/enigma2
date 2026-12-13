@@ -58,10 +58,10 @@ bool gEGLDC::startWindow(INativeWindowProvider &provider,
 	m_height = m_surface->y;
 	m_stride = m_surface->stride;
 	m_active = true;
-	m_lastPresentSucceeded.store(false);
+	m_presentationState.store(PresentationState::unavailable);
 	const bool started = m_presenter.startWindow(provider, m_width, m_height, *m_surface, std::move(fallback));
-	m_usingFallback.store(started && m_presenter.usingFallback());
-	m_lastPresentSucceeded.store(started && m_usingFallback.load());
+	if (started && m_presenter.usingFallback())
+		m_presentationState.store(PresentationState::fallback);
 	m_suspended.store(!started);
 	return started;
 }
@@ -74,8 +74,7 @@ bool gEGLDC::retryFallback()
 	}
 	if (!m_presenter.retryFallback(*m_surface))
 		return false;
-	m_usingFallback.store(true);
-	m_lastPresentSucceeded.store(true);
+	m_presentationState.store(PresentationState::fallback);
 	m_suspended.store(false);
 	return true;
 }
@@ -86,9 +85,8 @@ bool gEGLDC::stop()
 		return true;
 	if (!onOwnerThread("stop"))
 		return false;
+	m_presentationState.store(PresentationState::unavailable);
 	m_suspended.store(true);
-	m_lastPresentSucceeded.store(false);
-	m_usingFallback.store(false);
 	if (!m_presenter.stop())
 		return false;
 	m_active = false;
@@ -107,8 +105,7 @@ void gEGLDC::exec(const gOpcode *opcode)
 	}
 	if (!onOwnerThread("exec") || !matchesSurface()) {
 		eWarning("[gEGLDC] surface changed or drawing used the wrong thread; suspending");
-		m_lastPresentSucceeded.store(false);
-		m_usingFallback.store(false);
+		m_presentationState.store(PresentationState::unavailable);
 		m_suspended.store(true);
 		discardOpcode(opcode);
 		return;
@@ -130,8 +127,8 @@ void gEGLDC::exec(const gOpcode *opcode)
 	gDC::exec(opcode);
 	if (flush) {
 		const bool success = m_presenter.present(*m_surface);
-		m_lastPresentSucceeded.store(success);
-		m_usingFallback.store(success && m_presenter.usingFallback());
+		m_presentationState.store(!success ? PresentationState::unavailable :
+			m_presenter.usingFallback() ? PresentationState::fallback : PresentationState::egl);
 		if (!success) {
 			eWarning("[gEGLDC] presentation failed; drawing suspended pending retry");
 			m_suspended.store(true);
