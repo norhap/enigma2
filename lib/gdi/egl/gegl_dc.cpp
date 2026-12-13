@@ -87,6 +87,7 @@ bool gEGLDC::stop()
 	if (!onOwnerThread("stop"))
 		return false;
 	m_suspended.store(true);
+	m_lastPresentSucceeded.store(false);
 	m_usingFallback.store(false);
 	if (!m_presenter.stop())
 		return false;

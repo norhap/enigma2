@@ -320,7 +320,7 @@ void testEglNative(gRC &rc)
 		assert(dcFallbackCalls == 3 && fallbackPixels[1 * 16 + 1] == 0xffff0000);
 		assert(fallbackPixels[16 * 16 + 1 * 16 + 1] == 0xffff0000);
 		assert(dc->stop());
-		assert(dc->islocked());
+		assert(dc->islocked() && !dc->lastPresentSucceeded() && !dc->usingFallback());
 		assert(dc->startWindow(dcWindow, dcFallback));
 		cpuSurface.stride = 4;
 	});
@@ -343,6 +343,7 @@ void testEglNative(gRC &rc)
 		assert(dc->usingFallback() && dc->lastPresentSucceeded());
 		assert(dcFallbackCalls == 4 && fallbackPixels[1 * 16 + 1] == 0xffff0000);
 		assert(dc->stop());
+		assert(dc->islocked() && !dc->lastPresentSucceeded() && !dc->usingFallback());
 	});
 	dc = nullptr;
 	pixmap = nullptr;
