@@ -40,6 +40,14 @@ class Wlan:
 	def __init__(self, iface=None):
 		self.iface = iface
 		self.oldInterfaceState = None
+		self.scanConsole = Console()
+		self.scanPreparing = False
+		self.scanStopping = False
+		self.scanStopPending = False
+		self.scanPrepared = False
+		self.scanBcmStarted = False
+		self.scanIface = None
+		self.scanStopCallbacks = []
 
 		a = ''
 		b = ''
@@ -68,20 +76,30 @@ class Wlan:
 		return ifnames
 
 	def setInterface(self, iface=None):
+		if self.scanIface is not None and iface != self.scanIface:
+			self.stopGetNetworkListForInterface(self.scanIface)
 		self.iface = iface
 
 	def getInterface(self):
 		return self.iface
 
 	def getNetworkList(self):
+		if self.scanPreparing or self.scanStopping:
+			return {}
 		if self.oldInterfaceState is None:
 			self.oldInterfaceState = iNetwork.getAdapterAttribute(self.iface, "up")
+			if self.oldInterfaceState is None:
+				print("[Wlan] Cannot determine interface state for %s" % self.iface)
+				return {}
+			self.scanIface = self.iface
 		if self.oldInterfaceState is False:
-			if iNetwork.getAdapterAttribute(self.iface, "up") is False:
-				iNetwork.setAdapterAttribute(self.iface, "up", True)
-				Console().ePopen("ifconfig " + self.iface + " up")
+			if not self.scanPrepared:
+				commands = [("ifconfig", "ifconfig", self.iface, "up")]
 				if existBcmWifi(self.iface):
-					eConsoleAppContainer().execute("wl up")
+					commands.append(("wl", "wl", "up"))
+				self.scanPreparing = True
+				self.scanConsole.eBatch(commands, self.scanPrepareFinished, self.iface, withResults=True)
+				return {}
 		elif existBcmWifi(self.iface):  # Wizard config.misc.firstrun.value is active from enigma2.sh and driver BcmWifi "wlan3".
 			eConsoleAppContainer().execute("wl up")
 		aps = {}
@@ -116,15 +134,59 @@ class Wlan:
 		print("[Wlan] apsresults1 = %s" % aps)
 		return aps
 
-	def stopGetNetworkList(self):
-		if self.oldInterfaceState:
-			if self.oldInterfaceState is False:
-				iNetwork.setAdapterAttribute(self.iface, "up", False)
-				Console().ePopen("ifconfig " + self.iface + " down")
-				if existBcmWifi(self.iface):
-					eConsoleAppContainer().execute("wl down")
-				self.oldInterfaceState = None
-				self.iface = None
+	def scanPrepareFinished(self, iface, results):
+		self.scanPreparing = False
+		self.scanPrepared = results[0][1] == 0
+		self.scanBcmStarted = len(results) > 1 and results[1][1] == 0
+		if self.scanPrepared:
+			iNetwork.setAdapterAttribute(iface, "up", True)
+		if any(retval != 0 for command, retval in results):
+			print("[Wlan] Unable to prepare %s for scanning: %s" % (iface, results))
+			self.scanStopPending = True
+		if self.scanStopPending:
+			self.stopGetNetworkListForInterface(iface)
+
+	def stopGetNetworkList(self, callback=None):
+		if callback is not None:
+			self.scanStopCallbacks.append(callback)
+		self.stopGetNetworkListForInterface(self.scanIface)
+
+	def stopGetNetworkListForInterface(self, iface):
+		if self.scanPreparing:
+			self.scanStopPending = True
+			return
+		if self.scanStopping:
+			return
+		self.scanStopPending = False
+		if self.oldInterfaceState is False and (self.scanPrepared or self.scanBcmStarted):
+			commands = [("ifconfig", "ifconfig", iface, "down")]
+			if existBcmWifi(iface):
+				commands.append(("wl", "wl", "down"))
+			self.scanStopping = True
+			self.scanConsole.eBatch(commands, self.scanStopFinished, iface, withResults=True)
+		else:
+			self.oldInterfaceState = None
+			self.scanPrepared = False
+			self.scanBcmStarted = False
+			self.scanIface = None
+			self.notifyScanStopped(True)
+
+	def scanStopFinished(self, iface, results):
+		self.scanStopping = False
+		if results[0][1] == 0:
+			iNetwork.setAdapterAttribute(iface, "up", False)
+		if any(retval != 0 for command, retval in results):
+			print("[Wlan] Unable to restore %s after scanning: %s" % (iface, results))
+		self.oldInterfaceState = None
+		self.scanPrepared = False
+		self.scanBcmStarted = False
+		self.scanIface = None
+		self.notifyScanStopped(all(retval == 0 for command, retval in results))
+
+	def notifyScanStopped(self, success):
+		callbacks, self.scanStopCallbacks = self.scanStopCallbacks, []
+		for callback in callbacks:
+			callback(success)
 
 
 iWlan = Wlan()

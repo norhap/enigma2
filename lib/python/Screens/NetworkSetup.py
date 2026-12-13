@@ -1022,6 +1022,8 @@ class AdapterSetup(ConfigListScreen, HelpableScreen, Screen):
 		return False
 
 	def networkOperationFailed(self):
+		if not iNetwork.config_ready:
+			iNetwork.getInterfaces()
 		if self.applyConfigRef is not None:
 			ref = self.applyConfigRef
 			self.applyConfigRef = None
@@ -1079,6 +1081,8 @@ class AdapterSetup(ConfigListScreen, HelpableScreen, Screen):
 		if data is not None:
 			if data:
 				self.close('cancel')
+			else:
+				self.networkOperationFailed()
 
 	def runAsync(self, finished_cb):
 		self.finished_cb = finished_cb

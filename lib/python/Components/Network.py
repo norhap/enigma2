@@ -3,6 +3,7 @@ from enigma import eConsoleAppContainer
 
 from os import listdir, unlink, symlink, remove
 from os.path import basename, exists, isdir, isfile, realpath, islink
+from ipaddress import IPv6Address
 import re
 import netifaces as ni
 from subprocess import call
@@ -72,6 +73,9 @@ class Network:
 				del self.ifaces[device]
 		for device in devices:
 			self.getAddrInet(device, None)
+		if not devices:
+			self.config_ready = True
+			self.msgPlugins()
 		if callback is not None:
 			callback(bool(devices))
 
@@ -619,13 +623,52 @@ class Network:
 				if not self.dnsConsole.appContainers:
 					statecallback(self.DnsState)
 
+	def isPreparedWlanOnly(self, iface):
+		marker = "/run/enigma2-wlan-prepared/" + iface
+		if not isfile(marker) or not self.isWirelessInterface(iface):
+			return False
+		if any(exists(path) for path in (
+			"/var/run/udhcpc.%s.pid" % iface,
+			"/var/run/dhclient.%s.pid" % iface,
+			"/var/run/dhcpcd-%s.pid" % iface,
+			"/var/run/wpa_supplicant/" + iface,
+		)):
+			return False
+		try:
+			try:
+				with open("/var/run/ifstate") as state:
+					if any(line.split("=", 1)[0].strip() == iface for line in state):
+						return False
+			except FileNotFoundError:
+				pass
+			addresses = ni.ifaddresses(iface)
+			if addresses.get(ni.AF_INET):
+				return False
+			if any(not IPv6Address(entry["addr"].split("%", 1)[0]).is_link_local for entry in addresses.get(ni.AF_INET6, [])):
+				return False
+		except (OSError, ValueError, KeyError) as err:
+			print("[Network] Cannot verify prepared WLAN %s: %s" % (iface, err))
+			return False
+		return True
+
+	def forgetPreparedWlan(self, iface):
+		try:
+			unlink("/run/enigma2-wlan-prepared/" + iface)
+		except FileNotFoundError:
+			pass
+		except OSError as err:
+			print("[Network] Cannot remove prepared WLAN state for %s: %s" % (iface, err))
+
 	def deactivateInterface(self, ifaces, callback=None):
 		self.config_ready = False
 		self.msgPlugins()
 		commands = []
 
 		def buildCommands(iface):
-			commands.append((self.ifdown_bin, self.ifdown_bin, "-f", iface))
+			if self.isPreparedWlanOnly(iface):
+				print("[Network] Deactivating scan-only WLAN %s without ifdown" % iface)
+			else:
+				commands.append((self.ifdown_bin, self.ifdown_bin, "-f", iface))
 			commands.append((self.ip_bin, self.ip_bin, "addr", "flush", "dev", iface, "scope", "global"))
 			# wpa_supplicant sometimes doesn't quit properly on SIGTERM
 			if exists('/var/run/wpa_supplicant/' + iface):
@@ -652,8 +695,14 @@ class Network:
 	def deactivateInterfaceFinished(self, extra_args, results):
 		(ifaces, callback) = extra_args
 		if not self.deactivateInterfaceConsole.appContainers:
+			success = all(retval == 0 for command, retval in results if not (isinstance(command, str) and command.startswith("wpa_cli ")))
+			if success:
+				for iface in ifaces if isinstance(ifaces, (list, tuple)) else (ifaces,):
+					self.forgetPreparedWlan(iface)
+			if not success or callback is None:
+				self.getInterfaces()
 			if callback is not None:
-				callback(all(retval == 0 for command, retval in results if not (isinstance(command, str) and command.startswith("wpa_cli "))))
+				callback(success)
 
 	def activateInterface(self, iface, callback=None):
 		if self.config_ready:
@@ -665,13 +714,18 @@ class Network:
 			return
 		commands = []
 		commands.append((self.ifup_bin, self.ifup_bin, iface))
-		self.activateInterfaceConsole.eBatch(commands, self.activateInterfaceFinished, callback, debug=True, withResults=True)
+		self.activateInterfaceConsole.eBatch(commands, self.activateInterfaceFinished, (iface, callback), debug=True, withResults=True)
 
 	def activateInterfaceFinished(self, extra_args, results):
-		callback = extra_args
+		iface, callback = extra_args
 		if not self.activateInterfaceConsole.appContainers:
+			success = all(retval == 0 for command, retval in results)
+			if success:
+				self.forgetPreparedWlan(iface)
+			if not success or callback is None:
+				self.getInterfaces()
 			if callback is not None:
-				callback(all(retval == 0 for command, retval in results))
+				callback(success)
 
 	def sysfsPath(self, iface):
 		try:

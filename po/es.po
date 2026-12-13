@@ -7336,6 +7336,9 @@ msgstr "No se pudo obtener el tiempo de %s"
 msgid "Failed to restart the network. Please check the network configuration and logs."
 msgstr "No se pudo reiniciar la red. Compruebe la configuración de red y los registros."
 
+msgid "Failed to restore the wireless interface after scanning. Please check the logs."
+msgstr "No se pudo restaurar la interfaz inalámbrica después de buscar redes. Compruebe los registros."
+
 msgid "Failed to save DNS settings. Please check the logs."
 msgstr "No se pudieron guardar la configuración de DNS. Compruebe los registros."
 

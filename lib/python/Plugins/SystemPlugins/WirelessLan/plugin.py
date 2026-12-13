@@ -1,5 +1,6 @@
 from enigma import eTimer, eEnv
 from Screens.Screen import Screen
+from Screens.MessageBox import MessageBox
 from Components.ActionMap import ActionMap, NumberActionMap
 from Components.Pixmap import MultiPixmap
 from Components.Label import Label  # noqa: F401
@@ -205,6 +206,7 @@ class WlanScan(Screen):
 		self.iface = iface
 		self.skin_path = plugin_path
 		self.oldInterfaceState = iNetwork.getAdapterAttribute(self.iface, "up")
+		self.stoppingScan = False
 		self.APList = None
 		self.newAPList = None
 		self.WlanList = None
@@ -242,25 +244,28 @@ class WlanScan(Screen):
 
 	def select(self):
 		cur = self["list"].getCurrent()
-		if cur is not None:
-			iWlan.stopGetNetworkList()
-			self.rescanTimer.stop()
-			del self.rescanTimer
-			if cur[0] is not None:
-				self.close(cur[0])
-			else:
-				self.close(None)
-		else:
-			iWlan.stopGetNetworkList()
-			self.rescanTimer.stop()
-			del self.rescanTimer
-			self.close(None)
+		self.finishScan(cur[0] if cur is not None else None)
 
 	def cancel(self):
-		iWlan.stopGetNetworkList()
+		self.finishScan(None)
+
+	def finishScan(self, result):
+		if self.stoppingScan:
+			return
+		self.stoppingScan = True
 		self.rescanTimer.stop()
 		del self.rescanTimer
-		self.close(None)
+		iWlan.stopGetNetworkList(lambda success: self.scanStopped(result, success))
+
+	def scanStopped(self, result, success):
+		if not self.__dict__:
+			return
+		if not success:
+			print("[WirelessLan] Unable to restore the interface after scanning")
+			self.session.openWithCallback(lambda answer: self.close(None), MessageBox,
+				_("Failed to restore the wireless interface after scanning. Please check the logs."), type=MessageBox.TYPE_ERROR)
+		else:
+			self.close(result)
 
 	def rescanTimerFired(self):
 		self.rescanTimer.stop()
