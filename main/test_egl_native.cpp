@@ -1,6 +1,7 @@
 #include <lib/gdi/egl/gegl_presenter.h>
 #include <lib/gdi/egl/gegl_fallback_presenter.h>
 #include <lib/gdi/egl/gegl_dc.h>
+#include <lib/gdi/egl/gegl_framebuffer_handover.h>
 #include <lib/gdi/egl/gframebuffer_copy.h>
 #include <lib/gdi/egl/gles_version.h>
 #include <lib/gdi/grc.h>
@@ -10,6 +11,7 @@
 #include <cassert>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <vector>
 
 #ifdef NDEBUG
@@ -499,6 +501,114 @@ void testEglNative(gRC &rc)
 		assert(dc->isPresentingEGL() && pixels[1 * 16 + 1] == 0xffff0000);
 		dcWindow.checkColor(true);
 		assert(dc->stop());
+	});
+
+	using Handover = gEGLFramebufferHandover;
+	using Result = Handover::AcquireResult;
+	std::unique_ptr<Handover> handover;
+	int acquireCalls = 0, releaseCalls = 0, restartCalls = 0;
+	bool busy = true, owned = false, failRelease = false, failRestart = false;
+	rc.invoke([&]() {
+		assert(dc->startWindow(dcWindow, dcFallback));
+		handover.reset(new Handover(*dc,
+			[&]() {
+				++acquireCalls;
+				if (busy)
+					return Result::busy;
+				busy = owned = true;
+				return Result::acquired;
+			},
+			[&]() {
+				++releaseCalls;
+				assert(owned);
+				if (failRelease)
+					return false;
+				busy = owned = false;
+				return true;
+			},
+			[&]() {
+				++restartCalls;
+				assert(!busy && !owned);
+				return !failRestart && dc->startWindow(dcWindow, dcFallback);
+			}));
+	});
+	assert(handover->acquire() == Result::error);
+	assert(!handover->releaseAndRestart());
+	rc.invoke([&]() {
+		assert(handover->acquire() == Result::busy);
+		assert(handover->acquire() == Result::busy);
+		assert(!handover->releaseAndRestart());
+		assert(acquireCalls == 2 && releaseCalls == 0 && restartCalls == 0);
+		assert(!dc->startWindow(dcWindow, dcFallback));
+	});
+	busy = false;
+	rc.invoke([&]() {
+		assert(handover->acquire() == Result::acquired);
+		assert(handover->acquire() == Result::error);
+		assert(!dc->startWindow(dcWindow, dcFallback));
+		assert(handover->releaseAndRestart());
+		assert(!handover->releaseAndRestart());
+		assert(acquireCalls == 3 && releaseCalls == 1 && restartCalls == 1);
+	});
+	{
+		gPainter painter(dc);
+		painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+		painter.setForegroundColor(gRGB(0, 0, 255));
+		painter.fill(eRect(0, 0, 16, 16));
+		painter.flush();
+	}
+	rc.invoke([&]() {
+		assert(dc->isPresentingEGL());
+		dcWindow.checkColor(false);
+		failRelease = true;
+		assert(handover->acquire() == Result::acquired);
+		assert(!handover->releaseAndRestart());
+		assert(!handover->releaseAndRestart());
+		assert(handover->acquire() == Result::error);
+		assert(owned && releaseCalls == 2 && restartCalls == 1);
+		assert(!dc->startWindow(dcWindow, dcFallback));
+		owned = busy = false; // Test-only recovery of the simulated framebuffer.
+		assert(dc->finishFramebufferHandover());
+		assert(dc->startWindow(dcWindow, dcFallback));
+		assert(dc->stop());
+
+		failRelease = false;
+		failRestart = true;
+		assert(dc->startWindow(dcWindow, dcFallback));
+		handover.reset(new Handover(*dc,
+			[&]() { busy = owned = true; return Result::acquired; },
+			[&]() { busy = owned = false; return true; },
+			[&]() { ++restartCalls; return false; }));
+		assert(handover->acquire() == Result::acquired);
+		assert(!handover->releaseAndRestart());
+		assert(!handover->releaseAndRestart());
+		assert(handover->acquire() == Result::error);
+		assert(!owned && !busy && dc->islocked() && restartCalls == 2);
+		assert(dc->startWindow(dcWindow, dcFallback));
+		assert(dc->stop());
+
+		assert(dc->startWindow(dcWindow, dcFallback));
+		handover.reset(new Handover(*dc,
+			[&]() { ++acquireCalls; return Result::error; },
+			[&]() { ++releaseCalls; return true; }, []() { return true; }));
+		assert(handover->acquire() == Result::error);
+		assert(handover->acquire() == Result::error);
+		assert(!handover->releaseAndRestart());
+		assert(acquireCalls == 5 && releaseCalls == 2);
+		assert(!dc->startWindow(dcWindow, dcFallback));
+		assert(dc->finishFramebufferHandover()); // Simulated external recovery.
+		assert(dc->startWindow(dcWindow, dcFallback));
+		assert(dc->stop());
+
+		dcWindow.allowFallback = false;
+		assert(dc->startWindow(dcWindow, dcFallback));
+		handover.reset(new Handover(*dc,
+			[&]() { ++acquireCalls; return Result::acquired; },
+			[]() { return true; }, []() { return true; }));
+		assert(handover->acquire() == Result::error);
+		assert(acquireCalls == 5 && dc->islocked());
+		dcWindow.allowFallback = true;
+		handover.reset();
 	});
 	dc = nullptr;
 	pixmap = nullptr;

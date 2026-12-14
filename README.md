@@ -51,6 +51,14 @@ display release after teardown and blocks EGL restart until
 `finishFramebufferHandover()` is called on the render thread. Neither call
 locks the framebuffer; the external user must release its lock before finishing
 the handover. These calls are not connected to teletext.
+The experimental `gEGLFramebufferHandover` sequences these calls with injected
+framebuffer acquisition, release/restoration and restart callbacks. A busy
+framebuffer keeps EGL stopped; uncertain failures require external recovery.
+Its success only permits the GUI caller to request a full redraw. All calls
+and callbacks run on the render thread; the caller must separately serialize
+all framebuffer users and drawing producers. Tests use mock framebuffer
+callbacks: the real `fbClass` cannot yet confirm the required restoration,
+and this protocol is not connected to teletext or the main display.
 An experimental, explicitly called `gFBDC::presentEGLFallback` can copy a
 software ARGB8888 frame to one or two existing framebuffer pages and request a
 blit after EGL teardown. It requires exclusive framebuffer ownership, rejects
