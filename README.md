@@ -27,6 +27,18 @@ can be supplied for other SDK layouts. CI uses mock libraries only: the NXPL
 declarations, linking and lifecycle still require target SDK and hardware
 validation. The provider must outlive the presenter and its successful stop;
 keep it alive across restarts because Nexus registration is retained by default.
+An independent `--enable-vupl-egl-provider` builds an experimental alternative
+using Vu+'s `eglvuplus.h` and `libvupl.pc`; it also requires
+`--enable-gles-shaders` and does not select EGL output. On Vu+ Duo 4K SE,
+linking requires `libnxpl` and `libEGL` as well. `VUPL_CFLAGS` and `VUPL_LIBS`
+may be set for other layouts; an override must include all required libraries.
+CI uses a mock API, not the vendor SDK. The provider keeps platform and display
+registration alive after suspension and does not confirm framebuffer release;
+it must outlive the presenter and be kept alive across restarts. It refuses to
+retry an uncertain platform/registration failure or change the initialized
+dimensions. Its initialization, window visibility, cleanup and resize behavior
+have not been validated on the receiver; do not use it as a production display
+path.
 `E2EGL_VUPLUS_RELEASE_NXPL` and `E2EGL_VUPLUS_UNINIT_NEXUS` opt in to
 experimental shutdown cleanup and should not be enabled without device
 validation. This does not replace the main device context or provide an

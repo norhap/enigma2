@@ -525,6 +525,40 @@ AS_IF([test "x$enable_vuplus_egl_provider" = "xyes"], [
 ])
 AM_CONDITIONAL([ENABLE_VUPLUS_EGL_PROVIDER], [test "x$enable_vuplus_egl_provider" = "xyes"])
 
+AC_ARG_ENABLE([vupl-egl-provider],
+	AS_HELP_STRING([--enable-vupl-egl-provider], [build the experimental libvupl window provider]),
+	[enable_vupl_egl_provider="$enableval"], [enable_vupl_egl_provider=no])
+AS_CASE([$enable_vupl_egl_provider], [yes|no], [], [AC_MSG_ERROR([--enable-vupl-egl-provider accepts yes or no])])
+AS_IF([test "x$enable_vupl_egl_provider" = "xyes"], [
+	AS_IF([test "x$enable_gles_shaders" != "xyes"], [AC_MSG_ERROR([--enable-vupl-egl-provider requires --enable-gles-shaders])])
+	AS_IF([test -z "$VUPL_LIBS"], [
+		PKG_CHECK_MODULES([VUPL], [libvupl], [], [AC_MSG_FAILURE([libvupl development files are missing; set VUPL_CFLAGS and VUPL_LIBS if needed])])
+		VUPL_LIBS="$VUPL_LIBS -Wl,--no-as-needed -lnxpl $EGL_LIBS -Wl,--as-needed"
+	])
+	saved_CPPFLAGS="$CPPFLAGS"
+	saved_LIBS="$LIBS"
+	CPPFLAGS="$CPPFLAGS $VUPL_CFLAGS"
+	LIBS="$VUPL_LIBS $LIBS"
+	AC_LANG_PUSH([C++])
+	AC_MSG_CHECKING([whether the Vu+ libvupl window API links])
+	AC_LINK_IFELSE([AC_LANG_PROGRAM([[
+		#include <eglvuplus.h>
+	]], [[
+		float aspect = 1.0f;
+		VUGLES_InitPlatformAndDefaultDisplay("enigma2", &aspect, 1920, 1080);
+		VUGLES_PlatformHandle platform = 0;
+		VUGLES_RegisterDisplayPlatform(&platform);
+		VUGLES_NativeWindowInfo info;
+		VUGLES_GetDefaultNativeWindowInfo(&info);
+		void *window = VUGLES_CreateNativeWindow(&info);
+		VUGLES_DestroyNativeWindow(window);
+	]])], [AC_MSG_RESULT([yes])], [AC_MSG_FAILURE([Vu+ libvupl, NXPL or EGL headers or libraries are missing or incomplete])])
+	AC_LANG_POP([C++])
+	CPPFLAGS="$saved_CPPFLAGS"
+	LIBS="$saved_LIBS"
+])
+AM_CONDITIONAL([ENABLE_VUPL_EGL_PROVIDER], [test "x$enable_vupl_egl_provider" = "xyes"])
+
 AC_ARG_ENABLE([egl-native-tests],
 	AS_HELP_STRING([--enable-egl-native-tests], [build experimental X11 EGL window tests]),
 	[enable_egl_native_tests="$enableval"], [enable_egl_native_tests=no])

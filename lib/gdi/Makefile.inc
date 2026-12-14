@@ -1,6 +1,6 @@
 noinst_LIBRARIES += gdi/libenigma_gdi.a
 
-gdi_libenigma_gdi_a_CXXFLAGS = -O3 $(LIBSDL_CFLAGS) $(EGL_CFLAGS) $(GLES2_CFLAGS) $(NXPL_CFLAGS)
+gdi_libenigma_gdi_a_CXXFLAGS = -O3 $(LIBSDL_CFLAGS) $(EGL_CFLAGS) $(GLES2_CFLAGS) $(NXPL_CFLAGS) $(VUPL_CFLAGS)
 
 gdi_libenigma_gdi_a_SOURCES = \
 	gdi/accel.cpp \
@@ -83,6 +83,12 @@ gdi_libenigma_gdi_a_SOURCES += \
 	gdi/egl/platform/vuplus/vuplus_window_provider.cpp \
 	gdi/egl/platform/vuplus/vuplus_window_provider.h \
 	gdi/egl/platform/vuplus/vuplus_nxpl_abi.h
+endif
+
+if ENABLE_VUPL_EGL_PROVIDER
+gdi_libenigma_gdi_a_SOURCES += \
+	gdi/egl/platform/vuplus/vupl_window_provider.cpp \
+	gdi/egl/platform/vuplus/vupl_window_provider.h
 endif
 
 if HAVE_LIBSDL
