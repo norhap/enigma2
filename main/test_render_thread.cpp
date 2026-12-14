@@ -16,7 +16,7 @@ std::size_t legacyDCSize();
 gDC *createLegacyDC(bool *destroyed);
 unsigned int legacyDCCalls(gDC *dc);
 void legacyDispatch(gDC *dc);
-void legacyDelete(gDC *dc);
+void legacyRelease(gDC *dc);
 
 #ifdef ENABLE_GLES_SHADERS
 void testEglContext();
@@ -81,14 +81,15 @@ void testRenderThread()
 	legacy->incrementSpinner();
 	legacy->setSpinner(eRect(0, 0, 1, 1), nullptr, 0);
 	assert(legacyDCCalls(legacy) == 511);
-	delete legacy;
+	legacy->AddRef();
+	legacy->Release();
 	assert(destroyed);
 
 	destroyed = false;
 	CurrentAbiDC *current = new CurrentAbiDC(&destroyed);
 	legacyDispatch(current);
 	assert(current->calls == 511);
-	legacyDelete(current);
+	legacyRelease(current);
 	assert(destroyed);
 
 	eApplication app;

@@ -92,7 +92,7 @@ public:
 std::size_t legacyDCSize() { return sizeof(gDC); }
 gDC *createLegacyDC(bool *destroyed) { return new LegacyDC(destroyed); }
 unsigned int legacyDCCalls(gDC *dc) { return static_cast<LegacyDC *>(dc)->calls; }
-void legacyDelete(gDC *dc) { delete dc; }
+void legacyRelease(gDC *dc) { dc->AddRef(); dc->Release(); }
 
 void legacyDispatch(gDC *dc)
 {
