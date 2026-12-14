@@ -57,7 +57,9 @@ framebuffer keeps EGL stopped; uncertain failures require external recovery.
 Its success only permits the GUI caller to request a full redraw. All calls
 and callbacks run on the render thread; the caller must separately serialize
 all framebuffer users and drawing producers. Tests use mock framebuffer
-callbacks: the real `fbClass` cannot yet confirm the required restoration,
+callbacks, including a competing user on a separate thread. They do not prove
+serialization of the real users or drawing producers. The real `fbClass`
+cannot yet confirm the required restoration,
 and this protocol is not connected to teletext or the main display.
 An experimental, explicitly called `gFBDC::presentEGLFallback` can copy a
 software ARGB8888 frame to one or two existing framebuffer pages and request a

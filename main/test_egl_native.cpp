@@ -11,7 +11,10 @@
 #include <cassert>
 #include <cstdint>
 #include <functional>
+#include <future>
 #include <memory>
+#include <mutex>
+#include <thread>
 #include <vector>
 
 #ifdef NDEBUG
@@ -507,11 +510,25 @@ void testEglNative(gRC &rc)
 	using Result = Handover::AcquireResult;
 	std::unique_ptr<Handover> framebufferHandover;
 	int acquireCalls = 0, releaseCalls = 0, restartCalls = 0;
-	bool busy = true, owned = false, failRelease = false, failRestart = false;
+	bool busy = false, owned = false, failRelease = false, failRestart = false;
+	std::mutex framebufferMutex;
+	auto externalTryLock = [&]() {
+		std::lock_guard<std::mutex> guard(framebufferMutex);
+		if (busy)
+			return false;
+		busy = true;
+		return true;
+	};
+	auto externalUnlock = [&]() {
+		std::lock_guard<std::mutex> guard(framebufferMutex);
+		assert(busy && !owned);
+		busy = false;
+	};
 	rc.invoke([&]() {
 		assert(dc->startWindow(dcWindow, dcFallback));
 		framebufferHandover.reset(new Handover(*dc,
 			[&]() {
+				std::lock_guard<std::mutex> guard(framebufferMutex);
 				++acquireCalls;
 				if (busy)
 					return Result::busy;
@@ -519,6 +536,7 @@ void testEglNative(gRC &rc)
 				return Result::acquired;
 			},
 			[&]() {
+				std::lock_guard<std::mutex> guard(framebufferMutex);
 				++releaseCalls;
 				assert(owned);
 				if (failRelease)
@@ -527,6 +545,7 @@ void testEglNative(gRC &rc)
 				return true;
 			},
 			[&]() {
+				std::lock_guard<std::mutex> guard(framebufferMutex);
 				++restartCalls;
 				assert(!busy && !owned);
 				return !failRestart && dc->startWindow(dcWindow, dcFallback);
@@ -534,6 +553,16 @@ void testEglNative(gRC &rc)
 	});
 	assert(framebufferHandover->acquire() == Result::error);
 	assert(!framebufferHandover->releaseAndRestart());
+	std::promise<void> externalAcquired, externalRelease;
+	auto externalReady = externalAcquired.get_future();
+	auto externalMayRelease = externalRelease.get_future();
+	std::thread externalUser([&]() {
+		assert(externalTryLock());
+		externalAcquired.set_value();
+		externalMayRelease.wait();
+		externalUnlock();
+	});
+	externalReady.wait();
 	rc.invoke([&]() {
 		assert(framebufferHandover->acquire() == Result::busy);
 		assert(framebufferHandover->acquire() == Result::busy);
@@ -541,11 +570,26 @@ void testEglNative(gRC &rc)
 		assert(acquireCalls == 2 && releaseCalls == 0 && restartCalls == 0);
 		assert(!dc->startWindow(dcWindow, dcFallback));
 	});
-	busy = false;
+	externalRelease.set_value();
+	externalUser.join();
 	rc.invoke([&]() {
 		assert(framebufferHandover->acquire() == Result::acquired);
 		assert(framebufferHandover->acquire() == Result::error);
 		assert(!dc->startWindow(dcWindow, dcFallback));
+	});
+	bool contenderAcquired = false;
+	std::thread contender([&]() { contenderAcquired = externalTryLock(); });
+	contender.join();
+	assert(!contenderAcquired);
+	{
+		gPainter painter(dc);
+		painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+		painter.setForegroundColor(gRGB(0, 0, 255));
+		painter.fill(eRect(0, 0, 16, 16));
+		painter.flush();
+	}
+	rc.invoke([&]() {
+		assert(pixels[1 * 16 + 1] == 0xffff0000);
 		assert(framebufferHandover->releaseAndRestart());
 		assert(!framebufferHandover->releaseAndRestart());
 		assert(acquireCalls == 3 && releaseCalls == 1 && restartCalls == 1);
