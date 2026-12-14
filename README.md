@@ -45,8 +45,10 @@ reset and a redraw. Its `isPresentingEGL()` status becomes true only after a
 successful EGL presentation and is cleared on failure or stop; it does not
 prove that a frame is visible on the receiver. It is also cleared while a new
 presentation or handover is in progress. `stopForFramebuffer()` checks native
-display release after teardown; it does not lock the framebuffer or prevent
-EGL from restarting and is not connected to teletext.
+display release after teardown and blocks EGL restart until
+`finishFramebufferHandover()` is called on the render thread. Neither call
+locks the framebuffer; the external user must release its lock before finishing
+the handover. These calls are not connected to teletext.
 An experimental, explicitly called `gFBDC::presentEGLFallback` can copy a
 software ARGB8888 frame to one or two existing framebuffer pages and request a
 blit after EGL teardown. It requires exclusive framebuffer ownership, rejects

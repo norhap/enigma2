@@ -13,6 +13,8 @@ gEGLDC::~gEGLDC()
 {
 	if (m_active)
 		eWarning("[gEGLDC] destroyed without stopping on the render thread");
+	if (m_framebufferHandover)
+		eWarning("[gEGLDC] destroyed during a framebuffer handover");
 }
 
 bool gEGLDC::validSurface() const
@@ -43,8 +45,8 @@ bool gEGLDC::onOwnerThread(const char *operation) const
 bool gEGLDC::startWindow(INativeWindowProvider &provider,
 	std::function<bool(const gUnmanagedSurface &)> fallback)
 {
-	if (m_active || !validSurface() || !fallback) {
-		eWarning("[gEGLDC] already active or invalid surface or fallback");
+	if (m_active || m_framebufferHandover || !validSurface() || !fallback) {
+		eWarning("[gEGLDC] active, handed over, or invalid surface or fallback");
 		return false;
 	}
 	if (eglGetCurrentContext() != EGL_NO_CONTEXT) {
@@ -104,12 +106,26 @@ bool gEGLDC::stopForFramebuffer()
 	if (!m_active || !onOwnerThread("stopForFramebuffer"))
 		return false;
 	INativeWindowProvider *provider = m_provider;
+	const std::thread::id owner = m_owner;
 	if (!stop())
 		return false;
 	if (!provider || !provider->allowsFramebufferFallback()) {
 		eWarning("[gEGLDC] native provider has not released display ownership");
 		return false;
 	}
+	m_framebufferHandover = true;
+	m_handoverOwner = owner;
+	return true;
+}
+
+bool gEGLDC::finishFramebufferHandover()
+{
+	if (!m_framebufferHandover || m_handoverOwner != std::this_thread::get_id()) {
+		eWarning("[gEGLDC] no framebuffer handover on the owning render thread");
+		return false;
+	}
+	m_framebufferHandover = false;
+	m_handoverOwner = std::thread::id();
 	return true;
 }
 

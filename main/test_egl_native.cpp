@@ -417,6 +417,12 @@ void testEglNative(gRC &rc)
 		assert(pixels[1 * 16 + 1] == 0xffff0000);
 		handedOver = dc->stopForFramebuffer();
 		assert(handedOver);
+		assert(!dc->startWindow(dcWindow, dcFallback));
+	});
+	assert(!dc->finishFramebufferHandover());
+	rc.invoke([&]() {
+		assert(dc->finishFramebufferHandover());
+		assert(!dc->finishFramebufferHandover());
 		assert(dc->startWindow(dcWindow, dcFallback));
 	});
 	{
@@ -436,6 +442,8 @@ void testEglNative(gRC &rc)
 		dcWindow.allowFallback = true;
 		assert(dc->startWindow(dcWindow, dcFallback));
 		assert(dc->stopForFramebuffer());
+		assert(!dc->startWindow(dcWindow, dcFallback));
+		assert(dc->finishFramebufferHandover());
 	});
 	dc = nullptr;
 	pixmap = nullptr;

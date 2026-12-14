@@ -19,6 +19,8 @@ class gEGLDC : public gDC
 	std::atomic<PresentationState> m_presentationState{PresentationState::unavailable};
 	bool m_active = false;
 	std::thread::id m_owner;
+	bool m_framebufferHandover = false;
+	std::thread::id m_handoverOwner;
 	INativeWindowProvider *m_provider = nullptr;
 	gUnmanagedSurface *m_surface = nullptr;
 	void *m_data = nullptr;
@@ -42,9 +44,12 @@ public:
 		std::function<bool(const gUnmanagedSurface &)> fallback);
 	bool retryFallback();
 	bool stop();
-	// Render thread only. A true result confirms native display release, but
-	// does not lock the framebuffer or prevent a later EGL restart.
+	// Render thread only. A true result confirms native display release and
+	// blocks EGL restart, but does not acquire a framebuffer lock.
 	bool stopForFramebuffer();
+	// Call on the same thread, only after the external framebuffer user has
+	// released its lock; permits a subsequent startWindow() and redraw.
+	bool finishFramebufferHandover();
 	bool lastPresentSucceeded() const { return m_presentationState.load() != PresentationState::unavailable; }
 	bool usingFallback() const { return m_presentationState.load() == PresentationState::fallback; }
 	// True only after a successful EGL presentation, not startup or fallback.
