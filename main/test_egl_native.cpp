@@ -654,6 +654,61 @@ void testEglNative(gRC &rc)
 		dcWindow.allowFallback = true;
 		framebufferHandover.reset();
 	});
+
+	rc.invoke([&]() { assert(dc->startWindow(dcWindow, dcFallback)); });
+	{
+		gPainter painter(dc);
+		painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+		painter.setForegroundColor(gRGB(255, 0, 0));
+		painter.fill(eRect(0, 0, 16, 16));
+		painter.flush();
+	}
+	rc.invoke([&]() { assert(pixels[1 * 16 + 1] == 0xffff0000); });
+	std::promise<void> painterReady, resumePainter;
+	auto ready = painterReady.get_future();
+	auto resume = resumePainter.get_future();
+	std::thread delayedPainter([&]() {
+		gPainter stale(dc);
+		painterReady.set_value();
+		resume.wait();
+		stale.resetClip(gRegion(eRect(0, 0, 16, 16)));
+		stale.setForegroundColor(gRGB(0, 0, 255));
+		stale.fill(eRect(0, 0, 16, 16));
+		stale.flush();
+	});
+	ready.wait();
+	rc.invoke([&]() { assert(dc->stopForFramebuffer()); });
+	{
+		gPainter suspended(dc);
+		rc.invoke([&]() {
+			assert(dc->finishFramebufferHandover());
+			assert(dc->startWindow(dcWindow, dcFallback));
+		});
+		suspended.resetClip(gRegion(eRect(0, 0, 16, 16)));
+		suspended.setForegroundColor(gRGB(0, 0, 255));
+		suspended.fill(eRect(0, 0, 16, 16));
+		suspended.flush();
+	}
+	rc.invoke([&]() {
+		assert(pixels[1 * 16 + 1] == 0xffff0000 && !dc->isPresentingEGL());
+	});
+	resumePainter.set_value();
+	delayedPainter.join();
+	rc.invoke([&]() {
+		assert(pixels[1 * 16 + 1] == 0xffff0000 && !dc->isPresentingEGL());
+	});
+	{
+		gPainter painter(dc);
+		painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+		painter.setForegroundColor(gRGB(0, 0, 255));
+		painter.fill(eRect(0, 0, 16, 16));
+		painter.flush();
+	}
+	rc.invoke([&]() {
+		assert(dc->isPresentingEGL() && pixels[1 * 16 + 1] == 0xff0000ff);
+		dcWindow.checkColor(false);
+		assert(dc->stop());
+	});
 	dc = nullptr;
 	pixmap = nullptr;
 }

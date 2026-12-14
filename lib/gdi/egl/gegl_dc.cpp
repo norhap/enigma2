@@ -7,6 +7,7 @@
 
 gEGLDC::gEGLDC(gPixmap *pixmap) : gDC(pixmap)
 {
+	m_painterEpoch.store(1);
 }
 
 gEGLDC::~gEGLDC()
@@ -42,6 +43,18 @@ bool gEGLDC::onOwnerThread(const char *operation) const
 	return false;
 }
 
+void gEGLDC::suspendDrawing()
+{
+	if (!islocked())
+		m_painterEpoch.fetch_add(1);
+}
+
+void gEGLDC::resumeDrawing()
+{
+	if (islocked())
+		m_painterEpoch.fetch_add(1);
+}
+
 bool gEGLDC::startWindow(INativeWindowProvider &provider,
 	std::function<bool(const gUnmanagedSurface &)> fallback)
 {
@@ -65,20 +78,21 @@ bool gEGLDC::startWindow(INativeWindowProvider &provider,
 	const bool started = m_presenter.startWindow(provider, m_width, m_height, *m_surface, std::move(fallback));
 	if (started && m_presenter.usingFallback())
 		m_presentationState.store(PresentationState::fallback);
-	m_suspended.store(!started);
+	if (started)
+		resumeDrawing();
 	return started;
 }
 
 bool gEGLDC::retryFallback()
 {
-	if (!m_active || !onOwnerThread("retryFallback") || !m_suspended.load() || !matchesSurface()) {
+	if (!m_active || !onOwnerThread("retryFallback") || !islocked() || !matchesSurface()) {
 		eWarning("[gEGLDC] cannot retry fallback without a suspended DC and the original surface");
 		return false;
 	}
 	if (!m_presenter.retryFallback(*m_surface))
 		return false;
 	m_presentationState.store(PresentationState::fallback);
-	m_suspended.store(false);
+	resumeDrawing();
 	return true;
 }
 
@@ -89,7 +103,7 @@ bool gEGLDC::stop()
 	if (!onOwnerThread("stop"))
 		return false;
 	m_presentationState.store(PresentationState::unavailable);
-	m_suspended.store(true);
+	suspendDrawing();
 	if (!m_presenter.stop())
 		return false;
 	m_active = false;
@@ -131,14 +145,15 @@ bool gEGLDC::finishFramebufferHandover()
 
 void gEGLDC::exec(const gOpcode *opcode)
 {
-	if (m_suspended.load()) {
+	const std::uint64_t epoch = painterEpoch();
+	if ((epoch & 1) || opcode->painterEpoch != epoch) {
 		discardOpcode(opcode);
 		return;
 	}
 	if (!onOwnerThread("exec") || !matchesSurface()) {
 		eWarning("[gEGLDC] surface changed or drawing used the wrong thread; suspending");
 		m_presentationState.store(PresentationState::unavailable);
-		m_suspended.store(true);
+		suspendDrawing();
 		discardOpcode(opcode);
 		return;
 	}
@@ -164,7 +179,7 @@ void gEGLDC::exec(const gOpcode *opcode)
 			m_presenter.usingFallback() ? PresentationState::fallback : PresentationState::egl);
 		if (!success) {
 			eWarning("[gEGLDC] presentation failed; drawing suspended pending retry");
-			m_suspended.store(true);
+			suspendDrawing();
 		}
 	}
 }
