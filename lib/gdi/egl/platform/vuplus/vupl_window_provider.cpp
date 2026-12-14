@@ -21,6 +21,10 @@ bool VuplWindowProvider::init(int width, int height)
 		eWarning("[VuplWindowProvider] platform initialization previously failed; ownership is uncertain");
 		return false;
 	}
+	if (m_windowCreateFailed) {
+		eWarning("[VuplWindowProvider] window creation previously failed; ownership is uncertain");
+		return false;
+	}
 	if (m_platformReady && (width != m_width || height != m_height)) {
 		eWarning("[VuplWindowProvider] platform resizing is not validated");
 		return false;
@@ -59,7 +63,8 @@ bool VuplWindowProvider::init(int width, int height)
 	info.stretch = true;
 	m_window = VUGLES_CreateNativeWindow(&info);
 	if (!m_window) {
-		eWarning("[VuplWindowProvider] native window creation failed");
+		m_windowCreateFailed = true;
+		eWarning("[VuplWindowProvider] native window creation failed; ownership is uncertain");
 		return false;
 	}
 	return true;

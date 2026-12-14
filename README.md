@@ -35,10 +35,12 @@ may be set for other layouts; an override must include all required libraries.
 CI uses a mock API, not the vendor SDK. The provider keeps platform and display
 registration alive after suspension and does not confirm framebuffer release;
 it must outlive the presenter and be kept alive across restarts. It refuses to
-retry an uncertain platform/registration failure or change the initialized
-dimensions. Its initialization, window visibility, cleanup and resize behavior
-have not been validated on the receiver; do not use it as a production display
-path.
+retry an uncertain platform, registration or window creation failure, or change
+the initialized dimensions. On the examined Duo 4K SE library, window creation
+consults client composition internally before returning; the mock failure test
+cannot establish the real failure path's safety. Initialization, visibility,
+cleanup and resize have not been validated on the receiver; do not use it as a
+production display path.
 `E2EGL_VUPLUS_RELEASE_NXPL` and `E2EGL_VUPLUS_UNINIT_NEXUS` opt in to
 experimental shutdown cleanup and should not be enabled without device
 validation. This does not replace the main device context or provide an

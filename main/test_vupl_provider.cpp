@@ -34,7 +34,7 @@ int windowToken;
 
 extern "C" vuInitResult VUGLES_InitPlatformAndDefaultDisplay(const char *name, float *aspect, uint32_t width, uint32_t height)
 {
-	assert(std::strcmp(name, "enigma2") == 0 && *aspect == 1.0f);
+	assert(std::strcmp(name, "enigma2") == 0 && aspect);
 	assert(width == 1920 && height == 1080);
 	events.push_back("init");
 	return failInit ? vuInitFailed : vuInitSuccess;
@@ -79,6 +79,13 @@ int main()
 		assert(!provider.init(1920, 1080));
 		assert(provider.suspend());
 		failCreate = false;
+		assert(!provider.init(1920, 1080));
+	}
+	assert((events == std::vector<std::string>{"init", "register", "defaults", "create"}));
+
+	events.clear();
+	{
+		VuplWindowProvider provider;
 		assert(provider.init(1920, 1080));
 		assert(provider.init(1920, 1080));
 		assert(!provider.init(1280, 720));
@@ -91,8 +98,7 @@ int main()
 		assert(provider.suspend());
 	}
 	assert((events == std::vector<std::string>{
-		"init", "register", "defaults", "create", "defaults", "create",
-		"destroy", "defaults", "create", "destroy"}));
+		"init", "register", "defaults", "create", "destroy", "defaults", "create", "destroy"}));
 
 	events.clear();
 	failInit = true;

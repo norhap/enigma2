@@ -9,6 +9,7 @@ class VuplWindowProvider : public INativeWindowProvider
 	bool m_platformAttempted = false;
 	bool m_platformReady = false;
 	bool m_registrationAttempted = false;
+	bool m_windowCreateFailed = false;
 	int m_width = 0;
 	int m_height = 0;
 
