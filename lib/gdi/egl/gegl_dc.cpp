@@ -52,6 +52,7 @@ bool gEGLDC::startWindow(INativeWindowProvider &provider,
 		return false;
 	}
 	m_owner = std::this_thread::get_id();
+	m_provider = &provider;
 	m_surface = m_pixmap->surface;
 	m_data = m_surface->data;
 	m_width = m_surface->x;
@@ -91,9 +92,24 @@ bool gEGLDC::stop()
 		return false;
 	m_active = false;
 	m_owner = std::thread::id();
+	m_provider = nullptr;
 	m_surface = nullptr;
 	m_data = nullptr;
 	m_width = m_height = m_stride = 0;
+	return true;
+}
+
+bool gEGLDC::stopForFramebuffer()
+{
+	if (!m_active || !onOwnerThread("stopForFramebuffer"))
+		return false;
+	INativeWindowProvider *provider = m_provider;
+	if (!stop())
+		return false;
+	if (!provider || !provider->allowsFramebufferFallback()) {
+		eWarning("[gEGLDC] native provider has not released display ownership");
+		return false;
+	}
 	return true;
 }
 

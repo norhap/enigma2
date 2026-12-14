@@ -44,7 +44,9 @@ on the graphics thread; after suspension, discarded work requires painter state
 reset and a redraw. Its `isPresentingEGL()` status becomes true only after a
 successful EGL presentation and is cleared on failure or stop; it does not
 prove that a frame is visible on the receiver. It is also cleared while a new
-presentation or handover is in progress.
+presentation or handover is in progress. `stopForFramebuffer()` checks native
+display release after teardown; it does not lock the framebuffer or prevent
+EGL from restarting and is not connected to teletext.
 An experimental, explicitly called `gFBDC::presentEGLFallback` can copy a
 software ARGB8888 frame to one or two existing framebuffer pages and request a
 blit after EGL teardown. It requires exclusive framebuffer ownership, rejects

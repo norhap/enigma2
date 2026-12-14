@@ -399,11 +399,12 @@ void testEglNative(gRC &rc)
 		painter.flush();
 	}
 	bool handedOver = false;
+	assert(!dc->stopForFramebuffer());
 	rc.invoke([&]() {
 		assert(dc->isPresentingEGL());
 		dcWindow.checkColor(true);
 		dcWindow.failSuspend = true;
-		handedOver = dc->stop() && dcWindow.allowsFramebufferFallback();
+		handedOver = dc->stopForFramebuffer();
 		assert(!handedOver && dc->islocked() && !dc->isPresentingEGL());
 	});
 	{
@@ -414,7 +415,7 @@ void testEglNative(gRC &rc)
 	}
 	rc.invoke([&]() {
 		assert(pixels[1 * 16 + 1] == 0xffff0000);
-		handedOver = dc->stop() && dcWindow.allowsFramebufferFallback();
+		handedOver = dc->stopForFramebuffer();
 		assert(handedOver);
 		assert(dc->startWindow(dcWindow, dcFallback));
 	});
@@ -428,7 +429,13 @@ void testEglNative(gRC &rc)
 	rc.invoke([&]() {
 		assert(dc->isPresentingEGL());
 		dcWindow.checkColor(false);
-		assert(dc->stop());
+		dcWindow.allowFallback = false;
+		assert(!dc->stopForFramebuffer());
+		assert(dc->islocked() && !dc->isPresentingEGL());
+		assert(!dc->stopForFramebuffer());
+		dcWindow.allowFallback = true;
+		assert(dc->startWindow(dcWindow, dcFallback));
+		assert(dc->stopForFramebuffer());
 	});
 	dc = nullptr;
 	pixmap = nullptr;
