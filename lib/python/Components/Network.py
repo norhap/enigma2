@@ -663,18 +663,32 @@ class Network:
 		self.config_ready = False
 		self.msgPlugins()
 		commands = []
+		linkDownIfaces = []
 
 		def buildCommands(iface):
 			if self.isPreparedWlanOnly(iface):
 				print("[Network] Deactivating scan-only WLAN %s without ifdown" % iface)
 			else:
 				commands.append((self.ifdown_bin, self.ifdown_bin, "-f", iface))
+				pidfile = "/var/run/udhcpc.%s.pid" % iface
+				if exists(pidfile):
+					waitForDhcp = (
+						'i=0; while [ -e "$1" ]; do '
+						'if ! read -r pid < "$1"; then '
+						'[ -e "$1" ] || exit 0; echo "Cannot read DHCP pidfile $1" >&2; exit 1; fi; '
+						'case "$pid" in ""|*[!0-9]*) echo "Invalid DHCP pidfile $1" >&2; exit 1;; esac; '
+						'[ -d "/proc/$pid" ] || exit 0; '
+						'if [ "$i" -ge 50 ]; then echo "Timed out waiting for DHCP client $pid" >&2; exit 1; fi; '
+						'sleep 0.1 || exit 1; i=$((i + 1)); done'
+					)
+					commands.append(("/bin/sh", "/bin/sh", "-c", waitForDhcp, "wait-udhcpc", pidfile))
 			commands.append((self.ip_bin, self.ip_bin, "addr", "flush", "dev", iface, "scope", "global"))
 			# wpa_supplicant sometimes doesn't quit properly on SIGTERM
 			if exists('/var/run/wpa_supplicant/' + iface):
 				commands.append("wpa_cli -i" + iface + " terminate")
-			if self.isWirelessInterface(iface):
+			if iface.startswith("eth") or self.isWirelessInterface(iface):
 				commands.append((self.ip_bin, self.ip_bin, "link", "set", "dev", iface, "down"))
+				linkDownIfaces.append(iface)
 
 		if isinstance(ifaces, (list, tuple)):
 			for iface in ifaces:
@@ -690,12 +704,22 @@ class Network:
 			if callback is not None:
 				callback(True)
 			return
-		self.deactivateInterfaceConsole.eBatch(commands, self.deactivateInterfaceFinished, (ifaces, callback), debug=True, withResults=True)
+		self.deactivateInterfaceConsole.eBatch(commands, self.deactivateInterfaceFinished, (ifaces, callback, linkDownIfaces), debug=True, withResults=True)
 
 	def deactivateInterfaceFinished(self, extra_args, results):
-		(ifaces, callback) = extra_args
+		(ifaces, callback, linkDownIfaces) = extra_args
 		if not self.deactivateInterfaceConsole.appContainers:
 			success = all(retval == 0 for command, retval in results if not (isinstance(command, str) and command.startswith("wpa_cli ")))
+			if success:
+				for iface in linkDownIfaces:
+					try:
+						with open("/sys/class/net/%s/flags" % iface) as flags:
+							if int(flags.read().strip(), 16) & 1:
+								print("[Network] Interface %s is still up after deactivation" % iface)
+								success = False
+					except (OSError, ValueError) as err:
+						print("[Network] Unable to verify deactivation of %s: %s" % (iface, err))
+						success = False
 			if success:
 				for iface in ifaces if isinstance(ifaces, (list, tuple)) else (ifaces,):
 					self.forgetPreparedWlan(iface)
