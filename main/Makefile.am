@@ -86,7 +86,7 @@ enigma2$(EXEEXT): $(enigma2_OBJECTS) $(enigma2_DEPENDENCIES) $(enigma2_LDADD_WHO
 		-Wl,--whole-archive $(enigma2_LDADD_WHOLE) -Wl,--no-whole-archive $(enigma2_LDADD) $(LIBS)
 
 EXTRA_DIST = test_glyph_dispatch.cpp test_render_thread.cpp test_graphics_external_abi.cpp test_graphics_legacy_abi.cpp test_graphics_opcode_abi.cpp test_font_atlas.cpp test_gles_shader.cpp test_gles_texture.cpp test_gles_upload.cpp test_gles_cache.cpp test_egl_renderer.cpp test_egl_context.cpp test_egl_presenter.cpp test_egl_native.cpp test_vuplus_provider.cpp test_fb_fallback.cpp
-CLEANFILES = test_glyph_dispatch.o test_render_thread.o test_graphics_external_abi.o test_graphics_legacy_abi.o test_graphics_opcode_abi.o test_font_atlas.o test_gles_shader.o test_gles_texture.o test_gles_upload.o test_gles_cache.o test_egl_renderer.o test_egl_context.o test_egl_presenter.o test_egl_native.o test_fb_fallback.o enigma-test.o test_glyph_dispatch$(EXEEXT) test_vuplus_provider$(EXEEXT)
+CLEANFILES = test_glyph_dispatch.o test_render_thread.o test_graphics_external_abi.o test_graphics_legacy_abi.so test_graphics_opcode_abi.o test_font_atlas.o test_gles_shader.o test_gles_texture.o test_gles_upload.o test_gles_cache.o test_egl_renderer.o test_egl_context.o test_egl_presenter.o test_egl_native.o test_fb_fallback.o enigma-test.o test_glyph_dispatch$(EXEEXT) test_vuplus_provider$(EXEEXT)
 
 if ENABLE_GLES_SHADERS
 SHADER_TEST_OBJECTS = test_gles_shader.o test_gles_texture.o test_gles_upload.o test_gles_cache.o test_egl_renderer.o test_egl_context.o test_egl_presenter.o test_fb_fallback.o
@@ -102,9 +102,12 @@ endif
 enigma-test.o: enigma.o
 	$(AM_V_GEN)objcopy --redefine-sym main=enigma_app_main $< $@
 
-test_glyph_dispatch$(EXEEXT): test_glyph_dispatch.o test_render_thread.o test_graphics_external_abi.o test_graphics_legacy_abi.o test_font_atlas.o $(SHADER_TEST_OBJECTS) $(NATIVE_TEST_OBJECTS) enigma-test.o bsod.o version_info.o $(enigma2_LDADD_WHOLE)
+test_graphics_legacy_abi.so: $(top_srcdir)/main/test_graphics_legacy_abi.cpp
+	$(AM_V_CXXLD)$(CXXLD) $(AM_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) -fPIC -shared $(AM_LDFLAGS) $(LDFLAGS) -o $@ $<
+
+test_glyph_dispatch$(EXEEXT): test_glyph_dispatch.o test_render_thread.o test_graphics_external_abi.o test_graphics_legacy_abi.so test_font_atlas.o $(SHADER_TEST_OBJECTS) $(NATIVE_TEST_OBJECTS) enigma-test.o bsod.o version_info.o $(enigma2_LDADD_WHOLE)
 	$(AM_V_CXXLD)$(CXXLD) $(AM_CXXFLAGS) $(CXXFLAGS) $(AM_LDFLAGS) $(LDFLAGS) -o $@ $(enigma2_LDFLAGS) \
-		test_glyph_dispatch.o test_render_thread.o test_graphics_external_abi.o test_graphics_legacy_abi.o test_font_atlas.o $(SHADER_TEST_OBJECTS) $(NATIVE_TEST_OBJECTS) enigma-test.o bsod.o version_info.o \
+		test_glyph_dispatch.o test_render_thread.o test_graphics_external_abi.o test_font_atlas.o $(SHADER_TEST_OBJECTS) $(NATIVE_TEST_OBJECTS) enigma-test.o bsod.o version_info.o \
 		-Wl,--whole-archive $(enigma2_LDADD_WHOLE) -Wl,--no-whole-archive $(enigma2_LDADD) $(NATIVE_TEST_LIBS) $(LIBS)
 
 test_vuplus_provider$(EXEEXT): $(top_srcdir)/main/test_vuplus_provider.cpp $(top_srcdir)/lib/gdi/egl/platform/vuplus/vuplus_window_provider.cpp

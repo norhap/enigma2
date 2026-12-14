@@ -74,9 +74,10 @@ output. Copying visible pages can tear. Tests use memory-backed pages; actual
 framebuffer handover, visibility and Vu+ hardware remain unverified.
 The graphics tests compare public object sizes and the opcode payload offset
 with and without the experimental shader macro. A separate test compiles a
-snapshot of the `gDC` declaration from `0d4de00` and checks selected virtual
-calls and destruction in both directions against the current code. A compile
-check also preserves selected opcode values from that baseline when
+snapshot of the `gDC` declaration from `0d4de00` into a shared test plugin,
+loads it dynamically, and checks selected symbol resolution, virtual calls and
+destruction in both directions against the current code. A compile check also
+preserves selected opcode values from that baseline when
 `USE_LIBVUGLES2` is defined. Compared with pre-EGL `develop`, the `gDC`
 virtual table and these conditional opcode values differ. These tests do not
 establish complete plugin ABI compatibility, compatibility with older builds,

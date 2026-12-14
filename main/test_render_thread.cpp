@@ -4,7 +4,10 @@
 #include <atomic>
 #include <cassert>
 #include <cstddef>
+#include <cstdio>
 #include <cstdlib>
+#include <dlfcn.h>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -12,12 +15,6 @@ std::size_t externalOpcodeSize();
 std::size_t externalOpcodePayloadOffset();
 std::size_t externalPainterSize();
 std::size_t externalDCSize();
-std::size_t legacyDCSize();
-gDC *createLegacyDC(bool *destroyed);
-unsigned int legacyDCCalls(gDC *dc);
-void legacyDispatch(gDC *dc);
-void legacyRelease(gDC *dc);
-
 #ifdef ENABLE_GLES_SHADERS
 void testEglContext();
 void testEglPresenter(gRC &rc);
@@ -29,6 +26,20 @@ void testEglNative(gRC &rc);
 
 namespace
 {
+template<typename Function>
+Function loadPluginFunction(void *handle, const char *name)
+{
+	dlerror();
+	void *symbol = dlsym(handle, name);
+	const char *error = dlerror();
+	if (error)
+	{
+		std::fprintf(stderr, "Cannot load legacy ABI symbol %s: %s\n", name, error);
+		std::abort();
+	}
+	return reinterpret_cast<Function>(symbol);
+}
+
 class CurrentAbiDC : public gDC
 {
 	bool *destroyed;
@@ -61,12 +72,27 @@ public:
 };
 }
 
-void testRenderThread()
+void testRenderThread(const char *executable)
 {
 	assert(externalOpcodeSize() == sizeof(gOpcode));
 	assert(externalOpcodePayloadOffset() == offsetof(gOpcode, parm));
 	assert(externalPainterSize() == sizeof(gPainter));
 	assert(externalDCSize() == sizeof(gDC));
+
+	const std::string executablePath(executable);
+	const std::string::size_type separator = executablePath.find_last_of('/');
+	const std::string pluginPath = (separator == std::string::npos ? std::string("./") : executablePath.substr(0, separator + 1)) + "test_graphics_legacy_abi.so";
+	void *handle = dlopen(pluginPath.c_str(), RTLD_NOW | RTLD_LOCAL);
+	if (!handle)
+	{
+		std::fprintf(stderr, "Cannot load legacy ABI plugin %s: %s\n", pluginPath.c_str(), dlerror());
+		std::abort();
+	}
+	const auto legacyDCSize = loadPluginFunction<std::size_t (*)()>(handle, "legacyDCSize");
+	const auto createLegacyDC = loadPluginFunction<gDC *(*)(bool *)>(handle, "createLegacyDC");
+	const auto legacyDCCalls = loadPluginFunction<unsigned int (*)(gDC *)>(handle, "legacyDCCalls");
+	const auto legacyDispatch = loadPluginFunction<void (*)(gDC *)>(handle, "legacyDispatch");
+	const auto legacyRelease = loadPluginFunction<void (*)(gDC *)>(handle, "legacyRelease");
 	assert(legacyDCSize() == sizeof(gDC));
 
 	bool destroyed = false;
@@ -91,6 +117,11 @@ void testRenderThread()
 	assert(current->calls == 511);
 	legacyRelease(current);
 	assert(destroyed);
+	if (dlclose(handle))
+	{
+		std::fprintf(stderr, "Cannot close legacy ABI plugin: %s\n", dlerror());
+		std::abort();
+	}
 
 	eApplication app;
 	ePtr<gRC> rc = new gRC;

@@ -89,12 +89,12 @@ public:
 };
 }
 
-std::size_t legacyDCSize() { return sizeof(gDC); }
-gDC *createLegacyDC(bool *destroyed) { return new LegacyDC(destroyed); }
-unsigned int legacyDCCalls(gDC *dc) { return static_cast<LegacyDC *>(dc)->calls; }
-void legacyRelease(gDC *dc) { dc->AddRef(); dc->Release(); }
+extern "C" std::size_t legacyDCSize() { return sizeof(gDC); }
+extern "C" gDC *createLegacyDC(bool *destroyed) { return new LegacyDC(destroyed); }
+extern "C" unsigned int legacyDCCalls(gDC *dc) { return static_cast<LegacyDC *>(dc)->calls; }
+extern "C" void legacyRelease(gDC *dc) { dc->AddRef(); dc->Release(); }
 
-void legacyDispatch(gDC *dc)
+extern "C" void legacyDispatch(gDC *dc)
 {
 	dc->exec(nullptr);
 	assert(dc->size() == eSize(123, 45));

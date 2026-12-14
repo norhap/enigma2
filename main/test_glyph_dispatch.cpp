@@ -6,7 +6,7 @@
 #include <cstdlib>
 #include <vector>
 
-void testRenderThread();
+void testRenderThread(const char *executable);
 void testFontAtlas();
 #ifdef ENABLE_GLES_SHADERS
 void testGlesShader();
@@ -108,7 +108,7 @@ void checkColors(const char *text, int marked, const std::vector<gRGB> &expected
 int main(int argc, char **argv)
 {
 	assert(argc == 2);
-	testRenderThread();
+	testRenderThread(argv[0]);
 	testFontAtlas();
 	fontRenderClass renderer;
 	const std::string added = renderer.AddFont(argv[1], "glyph-test", 100);
