@@ -11,6 +11,7 @@ class gEGLFallbackPresenter
 	enum class State { idle, egl, transition, fallback };
 
 	gEGLPresenter m_presenter;
+	INativeWindowProvider *m_provider = nullptr;
 	std::function<bool(const gUnmanagedSurface &)> m_fallback;
 	std::thread::id m_owner;
 	State m_state = State::idle;

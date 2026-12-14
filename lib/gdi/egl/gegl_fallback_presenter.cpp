@@ -29,6 +29,7 @@ bool gEGLFallbackPresenter::startWindow(INativeWindowProvider &provider, int wid
 		return false;
 	}
 	m_owner = std::this_thread::get_id();
+	m_provider = &provider;
 	m_fallback = std::move(fallback);
 	m_state = State::transition;
 	if (m_presenter.startWindow(provider, width, height)) {
@@ -43,6 +44,10 @@ bool gEGLFallbackPresenter::presentFallback(const gUnmanagedSurface &surface)
 {
 	if (eglGetCurrentContext() != EGL_NO_CONTEXT) {
 		eWarning("[gEGLFallbackPresenter] cannot present fallback while a context is current");
+		return false;
+	}
+	if (!m_provider || !m_provider->allowsFramebufferFallback()) {
+		eWarning("[gEGLFallbackPresenter] native provider has not released display ownership");
 		return false;
 	}
 	if (!m_fallback(surface)) {
@@ -103,6 +108,7 @@ bool gEGLFallbackPresenter::stop()
 	if (!m_presenter.stop())
 		return false;
 	m_fallback = {};
+	m_provider = nullptr;
 	m_owner = std::thread::id();
 	m_state = State::idle;
 	return true;

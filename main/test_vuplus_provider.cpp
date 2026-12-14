@@ -90,6 +90,7 @@ int main()
 		failJoin = true;
 		assert(!provider.init(1920, 1080));
 		assert(provider.suspend());
+		assert(!provider.allowsFramebufferFallback());
 		failJoin = false;
 		failWindow = true;
 		assert(!provider.init(1920, 1080));
@@ -101,6 +102,7 @@ int main()
 		assert(provider.init(1920, 1080));
 		assert(!provider.init(1280, 720));
 		assert(provider.suspend() && provider.suspend());
+		assert(!provider.allowsFramebufferFallback());
 		assert(provider.getNativeWindow() == (EGLNativeWindowType)0);
 		assert(provider.init(1920, 1080));
 		assert(provider.suspend());

@@ -12,4 +12,6 @@ public:
 	// Release the native window only after EGL is closed. Must be safe to
 	// retry, including after a partially failed init.
 	virtual bool suspend() = 0;
+	// Window destruction alone does not necessarily release display ownership.
+	virtual bool allowsFramebufferFallback() const { return false; }
 };

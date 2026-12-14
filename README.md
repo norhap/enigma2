@@ -29,9 +29,11 @@ validation. The provider must outlive the presenter and its successful stop;
 keep it alive across restarts because Nexus registration is retained by default.
 `E2EGL_VUPLUS_RELEASE_NXPL` and `E2EGL_VUPLUS_UNINIT_NEXUS` opt in to
 experimental shutdown cleanup and should not be enabled without device
-validation. This does not replace the main device context or provide a
+validation. This does not replace the main device context or provide an
 automatic framebuffer fallback. An isolated handover presenter can close EGL and send
-the current surface to a caller-supplied fallback; failed cleanup or fallback
+the current surface to a caller-supplied fallback only if the provider confirms
+display ownership has been released. The Vu+ provider does not yet confirm this,
+so its framebuffer fallback remains blocked. Failed cleanup or fallback
 presentation requires an explicit retry on the owning thread. X11 tests use a
 simulated destination, not a framebuffer or a Vu+ graphics handover.
 An experimental `gEGLDC` uses a stable, software-owned 32-bit pixmap for CPU

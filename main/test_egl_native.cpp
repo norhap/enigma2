@@ -26,6 +26,7 @@ class X11TestWindow : public INativeWindowProvider
 public:
 	bool failInit = false;
 	bool failSuspend = false;
+	bool allowFallback = true;
 	int suspendFailures = 0;
 	int initCalls = 0;
 	int suspendCalls = 0;
@@ -76,6 +77,11 @@ public:
 			XCloseDisplay(m_display);
 		m_display = nullptr;
 		return true;
+	}
+
+	bool allowsFramebufferFallback() const override
+	{
+		return allowFallback && !m_display && !m_window;
 	}
 
 	void checkColor(bool red)
@@ -227,6 +233,22 @@ void testEglNative(gRC &rc)
 		assert(handover.startWindow(fallbackWindow, 16, 16, surface, fallback));
 		assert(handover.usingFallback() && fallbackCalls == 7);
 		assert(handover.stop());
+	});
+
+	X11TestWindow ownershipWindow;
+	gEGLFallbackPresenter ownershipHandover;
+	rc.invoke([&]() {
+		ownershipWindow.failInit = true;
+		ownershipWindow.allowFallback = false;
+		const int before = fallbackCalls;
+		assert(!ownershipHandover.startWindow(ownershipWindow, 16, 16, surface, fallback));
+		assert(ownershipWindow.suspendCalls == 1 && fallbackCalls == before);
+		assert(!ownershipHandover.usingFallback());
+		assert(!ownershipHandover.retryFallback(surface) && fallbackCalls == before);
+		ownershipWindow.allowFallback = true;
+		assert(ownershipHandover.retryFallback(surface));
+		assert(ownershipHandover.usingFallback() && fallbackCalls == before + 1);
+		assert(ownershipHandover.stop());
 	});
 
 	std::vector<uint32_t> pixels(16 * 16, 0);
