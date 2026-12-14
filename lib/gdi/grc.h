@@ -292,6 +292,7 @@ class gPainter
 	gOpcode *beginptr;
 	void begin(const eRect &rect);
 	void end();
+	void submit(gOpcode &opcode);
 
 public:
 	gPainter(gDC *dc, eRect rect = eRect());

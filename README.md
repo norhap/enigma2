@@ -43,8 +43,11 @@ An experimental `gEGLDC` uses a stable, software-owned 32-bit pixmap for CPU
 drawing and presents on flush through that handover. It is not selected as the
 main DC and does not implement GPU-accelerated drawing. Its lifecycle must run
 on the graphics thread; after suspension, discarded work requires painter state
-reset and a redraw. Drawing prepared before suspension but submitted after
-restart is not yet guarded; producers must be coordinated before integration.
+reset and a redraw with a new painter. EGL painter commands carry an internal
+generation without changing the public graphics object layouts; commands from
+before or during suspension are discarded after restart. Direct untracked
+queued drawing commands for `gEGLDC` are rejected. This does not serialize
+real framebuffer users or prove complete plugin ABI compatibility.
 Its `isPresentingEGL()` status becomes true only after a
 successful EGL presentation and is cleared on failure or stop; it does not
 prove that a frame is visible on the receiver. It is also cleared while a new

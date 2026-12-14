@@ -3,6 +3,7 @@
 #include <lib/gdi/egl/gegl_fallback_presenter.h>
 #include <lib/gdi/grc.h>
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <thread>
 
@@ -15,7 +16,7 @@ class gEGLDC : public gDC
 	enum class PresentationState { unavailable, egl, fallback };
 
 	gEGLFallbackPresenter m_presenter;
-	std::atomic<bool> m_suspended{true};
+	std::atomic<std::uint64_t> m_drawingGeneration{1};
 	std::atomic<PresentationState> m_presentationState{PresentationState::unavailable};
 	bool m_active = false;
 	std::thread::id m_owner;
@@ -31,6 +32,8 @@ class gEGLDC : public gDC
 	bool validSurface() const;
 	bool matchesSurface() const;
 	bool onOwnerThread(const char *operation) const;
+	void suspendDrawing();
+	void resumeDrawing();
 
 public:
 	explicit gEGLDC(gPixmap *pixmap);
@@ -54,6 +57,12 @@ public:
 	bool usingFallback() const { return m_presentationState.load() == PresentationState::fallback; }
 	// True only after a successful EGL presentation, not startup or fallback.
 	bool isPresentingEGL() const { return m_presentationState.load() == PresentationState::egl; }
-	int islocked() const override { return m_suspended.load(); }
+	int islocked() const override { return m_drawingGeneration.load() & 1; }
+	std::uint64_t drawingGeneration() const { return m_drawingGeneration.load(); }
+	void execPainter(const gOpcode *opcode, std::uint64_t generation);
+	void discardUntracked(const gOpcode *opcode);
 	void exec(const gOpcode *opcode) override;
 };
+
+void registerEGLDC(gEGLDC *dc);
+void unregisterEGLDC(gEGLDC *dc);
