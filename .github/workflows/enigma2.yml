@@ -116,15 +116,21 @@ jobs:
           "$CXX" -std=c++17 -fPIC -shared -DNXPL_LINK_STUB -I. main/test_vuplus_provider.cpp -o "$PWD/.ci-nxpl/libnxplmock.so"
           "$CXX" -std=c++17 -fPIC -shared -DVUPL_LINK_STUB -I. -Imain/test_vupl_include main/test_vupl_provider.cpp -o "$PWD/.ci-nxpl/libvuplmock.so"
           export VUPL_CFLAGS="-I$PWD/main/test_vupl_include"
-          export VUPL_LIBS="$PWD/.ci-nxpl/libvuplmock.so"
+          ln -s libvuplmock.so .ci-nxpl/libvupl.so
           for lib in nxpl dvb_client dvb_base; do
             ln -s libnxplmock.so ".ci-nxpl/lib${lib}.so"
           done
-          NXPL_LIBS="$PWD/.ci-nxpl/libnxplmock.so" ./configure --with-libsdl=no --with-boxtype=nobox --enable-dependency-tracking ac_cv_prog_c_openmp=-fopenmp --with-gstversion=1.0 --with-textlcd "$shader_option" "$native_option" "$vuplus_option" "$vupl_option"
+          mkdir -p .ci-nxpl/pkgconfig
+          printf '%s\n' 'Name: libvupl' 'Description: Incomplete mock package' 'Version: 0.1' 'Requires: e2egl-test-missing-libgles' 'Libs: -lvupl' > .ci-nxpl/pkgconfig/libvupl.pc
+          export PKG_CONFIG_PATH="$PWD/.ci-nxpl/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
           export LDFLAGS="-L$PWD/.ci-nxpl"
           export LD_LIBRARY_PATH="$PWD/.ci-nxpl${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          NXPL_LIBS="$PWD/.ci-nxpl/libnxplmock.so" ./configure --with-libsdl=no --with-boxtype=nobox --enable-dependency-tracking ac_cv_prog_c_openmp=-fopenmp --with-gstversion=1.0 --with-textlcd "$shader_option" "$native_option" "$vuplus_option" "$vupl_option"
         fi
         ./configure --with-libsdl=no --with-boxtype=nobox --enable-dependency-tracking ac_cv_prog_c_openmp=-fopenmp --with-gstversion=1.0 --with-textlcd "$shader_option" "$native_option" "$vuplus_option" "$vupl_option"
+        if [ "$BUILD_VARIANT" = gles-shaders ]; then
+          grep -F 'libvupl.pc unavailable or incomplete; testing -lvupl directly' config.log
+        fi
         make
         make -C main check
         make -C tools DESTDIR="$RUNNER_TEMP/enigma2-tools" bindir=/usr/bin install

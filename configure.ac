@@ -532,7 +532,12 @@ AS_CASE([$enable_vupl_egl_provider], [yes|no], [], [AC_MSG_ERROR([--enable-vupl-
 AS_IF([test "x$enable_vupl_egl_provider" = "xyes"], [
 	AS_IF([test "x$enable_gles_shaders" != "xyes"], [AC_MSG_ERROR([--enable-vupl-egl-provider requires --enable-gles-shaders])])
 	AS_IF([test -z "$VUPL_LIBS"], [
-		PKG_CHECK_MODULES([VUPL], [libvupl], [], [AC_MSG_FAILURE([libvupl development files are missing; set VUPL_CFLAGS and VUPL_LIBS if needed])])
+		saved_VUPL_CFLAGS="$VUPL_CFLAGS"
+		PKG_CHECK_MODULES([VUPL], [libvupl], [], [
+			AC_MSG_NOTICE([libvupl.pc unavailable or incomplete; testing -lvupl directly])
+			VUPL_CFLAGS="$saved_VUPL_CFLAGS"
+			VUPL_LIBS="-lvupl"
+		])
 		VUPL_LIBS="$VUPL_LIBS -Wl,--no-as-needed -lnxpl $EGL_LIBS -Wl,--as-needed"
 	])
 	saved_CPPFLAGS="$CPPFLAGS"

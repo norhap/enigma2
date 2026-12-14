@@ -30,7 +30,9 @@ keep it alive across restarts because Nexus registration is retained by default.
 An independent `--enable-vupl-egl-provider` builds an experimental alternative
 using Vu+'s `eglvuplus.h` and `libvupl.pc`; it also requires
 `--enable-gles-shaders` and does not select EGL output. On Vu+ Duo 4K SE,
-linking requires `libnxpl` and `libEGL` as well. `VUPL_CFLAGS` and `VUPL_LIBS`
+linking requires `libnxpl` and `libEGL` as well. If the pkg-config metadata is
+missing or incomplete, configure checks the header and libraries directly.
+`VUPL_CFLAGS` and `VUPL_LIBS`
 may be set for other layouts; an override must include all required libraries.
 CI uses a mock API, not the vendor SDK. The provider keeps platform and display
 registration alive after suspension and does not confirm framebuffer release;
