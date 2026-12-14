@@ -41,6 +41,15 @@ consults client composition internally before returning; the mock failure test
 cannot establish the real failure path's safety. Initialization, visibility,
 cleanup and resize have not been validated on the receiver; do not use it as a
 production display path.
+The Vu+ cube example (`libvupl-example-cube-0.2.1.r1.tar.gz`, SHA-256
+`eeda739794d85a79e0beaafd836136367ff50d85a7adf8bba5b40874c3377c9f`) is
+available from
+https://source.mynonpublic.com/vuplus/release/support/libvupl-example-cube-0.2.1.r1.tar.gz.
+It initializes the platform, registers it and creates a window without calling
+`VUGLES_SetVisible`; it also sets the window position. Its shutdown closes EGL,
+destroys the window, unregisters the platform and terminates it. This example
+does not establish that the screen is released for framebuffer use, or that its
+shutdown sequence is safe for Enigma2 and other display users.
 `E2EGL_VUPLUS_RELEASE_NXPL` and `E2EGL_VUPLUS_UNINIT_NEXUS` opt in to
 experimental shutdown cleanup and should not be enabled without device
 validation. This does not replace the main device context or provide an
