@@ -386,6 +386,50 @@ void testEglNative(gRC &rc)
 		assert(dc->stop());
 		assert(dc->islocked() && !dc->lastPresentSucceeded() && !dc->usingFallback() && !dc->isPresentingEGL());
 	});
+
+	rc.invoke([&]() {
+		dcWindow.failInit = false;
+		assert(dc->startWindow(dcWindow, dcFallback));
+	});
+	{
+		gPainter painter(dc);
+		painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+		painter.setForegroundColor(gRGB(255, 0, 0));
+		painter.fill(eRect(0, 0, 16, 16));
+		painter.flush();
+	}
+	bool handedOver = false;
+	rc.invoke([&]() {
+		assert(dc->isPresentingEGL());
+		dcWindow.checkColor(true);
+		dcWindow.failSuspend = true;
+		handedOver = dc->stop() && dcWindow.allowsFramebufferFallback();
+		assert(!handedOver && dc->islocked() && !dc->isPresentingEGL());
+	});
+	{
+		gPainter painter(dc);
+		painter.setForegroundColor(gRGB(0, 0, 255));
+		painter.fill(eRect(0, 0, 16, 16));
+		painter.flush();
+	}
+	rc.invoke([&]() {
+		assert(pixels[1 * 16 + 1] == 0xffff0000);
+		handedOver = dc->stop() && dcWindow.allowsFramebufferFallback();
+		assert(handedOver);
+		assert(dc->startWindow(dcWindow, dcFallback));
+	});
+	{
+		gPainter painter(dc);
+		painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+		painter.setForegroundColor(gRGB(0, 0, 255));
+		painter.fill(eRect(0, 0, 16, 16));
+		painter.flush();
+	}
+	rc.invoke([&]() {
+		assert(dc->isPresentingEGL());
+		dcWindow.checkColor(false);
+		assert(dc->stop());
+	});
 	dc = nullptr;
 	pixmap = nullptr;
 }
