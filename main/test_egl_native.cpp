@@ -505,12 +505,12 @@ void testEglNative(gRC &rc)
 
 	using Handover = gEGLFramebufferHandover;
 	using Result = Handover::AcquireResult;
-	std::unique_ptr<Handover> handover;
+	std::unique_ptr<Handover> framebufferHandover;
 	int acquireCalls = 0, releaseCalls = 0, restartCalls = 0;
 	bool busy = true, owned = false, failRelease = false, failRestart = false;
 	rc.invoke([&]() {
 		assert(dc->startWindow(dcWindow, dcFallback));
-		handover.reset(new Handover(*dc,
+		framebufferHandover.reset(new Handover(*dc,
 			[&]() {
 				++acquireCalls;
 				if (busy)
@@ -532,22 +532,22 @@ void testEglNative(gRC &rc)
 				return !failRestart && dc->startWindow(dcWindow, dcFallback);
 			}));
 	});
-	assert(handover->acquire() == Result::error);
-	assert(!handover->releaseAndRestart());
+	assert(framebufferHandover->acquire() == Result::error);
+	assert(!framebufferHandover->releaseAndRestart());
 	rc.invoke([&]() {
-		assert(handover->acquire() == Result::busy);
-		assert(handover->acquire() == Result::busy);
-		assert(!handover->releaseAndRestart());
+		assert(framebufferHandover->acquire() == Result::busy);
+		assert(framebufferHandover->acquire() == Result::busy);
+		assert(!framebufferHandover->releaseAndRestart());
 		assert(acquireCalls == 2 && releaseCalls == 0 && restartCalls == 0);
 		assert(!dc->startWindow(dcWindow, dcFallback));
 	});
 	busy = false;
 	rc.invoke([&]() {
-		assert(handover->acquire() == Result::acquired);
-		assert(handover->acquire() == Result::error);
+		assert(framebufferHandover->acquire() == Result::acquired);
+		assert(framebufferHandover->acquire() == Result::error);
 		assert(!dc->startWindow(dcWindow, dcFallback));
-		assert(handover->releaseAndRestart());
-		assert(!handover->releaseAndRestart());
+		assert(framebufferHandover->releaseAndRestart());
+		assert(!framebufferHandover->releaseAndRestart());
 		assert(acquireCalls == 3 && releaseCalls == 1 && restartCalls == 1);
 	});
 	{
@@ -561,10 +561,10 @@ void testEglNative(gRC &rc)
 		assert(dc->isPresentingEGL());
 		dcWindow.checkColor(false);
 		failRelease = true;
-		assert(handover->acquire() == Result::acquired);
-		assert(!handover->releaseAndRestart());
-		assert(!handover->releaseAndRestart());
-		assert(handover->acquire() == Result::error);
+		assert(framebufferHandover->acquire() == Result::acquired);
+		assert(!framebufferHandover->releaseAndRestart());
+		assert(!framebufferHandover->releaseAndRestart());
+		assert(framebufferHandover->acquire() == Result::error);
 		assert(owned && releaseCalls == 2 && restartCalls == 1);
 		assert(!dc->startWindow(dcWindow, dcFallback));
 		owned = busy = false; // Test-only recovery of the simulated framebuffer.
@@ -575,25 +575,25 @@ void testEglNative(gRC &rc)
 		failRelease = false;
 		failRestart = true;
 		assert(dc->startWindow(dcWindow, dcFallback));
-		handover.reset(new Handover(*dc,
+		framebufferHandover.reset(new Handover(*dc,
 			[&]() { busy = owned = true; return Result::acquired; },
 			[&]() { busy = owned = false; return true; },
 			[&]() { ++restartCalls; return false; }));
-		assert(handover->acquire() == Result::acquired);
-		assert(!handover->releaseAndRestart());
-		assert(!handover->releaseAndRestart());
-		assert(handover->acquire() == Result::error);
+		assert(framebufferHandover->acquire() == Result::acquired);
+		assert(!framebufferHandover->releaseAndRestart());
+		assert(!framebufferHandover->releaseAndRestart());
+		assert(framebufferHandover->acquire() == Result::error);
 		assert(!owned && !busy && dc->islocked() && restartCalls == 2);
 		assert(dc->startWindow(dcWindow, dcFallback));
 		assert(dc->stop());
 
 		assert(dc->startWindow(dcWindow, dcFallback));
-		handover.reset(new Handover(*dc,
+		framebufferHandover.reset(new Handover(*dc,
 			[&]() { ++acquireCalls; return Result::error; },
 			[&]() { ++releaseCalls; return true; }, []() { return true; }));
-		assert(handover->acquire() == Result::error);
-		assert(handover->acquire() == Result::error);
-		assert(!handover->releaseAndRestart());
+		assert(framebufferHandover->acquire() == Result::error);
+		assert(framebufferHandover->acquire() == Result::error);
+		assert(!framebufferHandover->releaseAndRestart());
 		assert(acquireCalls == 5 && releaseCalls == 2);
 		assert(!dc->startWindow(dcWindow, dcFallback));
 		assert(dc->finishFramebufferHandover()); // Simulated external recovery.
@@ -602,13 +602,13 @@ void testEglNative(gRC &rc)
 
 		dcWindow.allowFallback = false;
 		assert(dc->startWindow(dcWindow, dcFallback));
-		handover.reset(new Handover(*dc,
+		framebufferHandover.reset(new Handover(*dc,
 			[&]() { ++acquireCalls; return Result::acquired; },
 			[]() { return true; }, []() { return true; }));
-		assert(handover->acquire() == Result::error);
+		assert(framebufferHandover->acquire() == Result::error);
 		assert(acquireCalls == 5 && dc->islocked());
 		dcWindow.allowFallback = true;
-		handover.reset();
+		framebufferHandover.reset();
 	});
 	dc = nullptr;
 	pixmap = nullptr;
