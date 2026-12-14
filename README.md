@@ -73,8 +73,11 @@ unsupported modes and acceleration paths, and is not connected to the main
 output. Copying visible pages can tear. Tests use memory-backed pages; actual
 framebuffer handover, visibility and Vu+ hardware remain unverified.
 The graphics tests compare public object sizes and the opcode payload offset
-with and without the experimental shader macro. This does not establish binary
-compatibility with existing plugins or different builds.
+with and without the experimental shader macro. A separate test compiles a
+snapshot of the `gDC` declaration from `0d4de00` and checks selected virtual
+calls and destruction in both directions against the current code. This does
+not establish complete plugin ABI compatibility, compatibility with older
+builds, or compatibility with the target ARM toolchain.
 
 An isolated experimental trial supervisor is tested independently and installed
 only with `--enable-gles-shaders`. The launcher can consume a one-shot trial

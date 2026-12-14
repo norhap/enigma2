@@ -12,6 +12,11 @@ std::size_t externalOpcodeSize();
 std::size_t externalOpcodePayloadOffset();
 std::size_t externalPainterSize();
 std::size_t externalDCSize();
+std::size_t legacyDCSize();
+gDC *createLegacyDC(bool *destroyed);
+unsigned int legacyDCCalls(gDC *dc);
+void legacyDispatch(gDC *dc);
+void legacyDelete(gDC *dc);
 
 #ifdef ENABLE_GLES_SHADERS
 void testEglContext();
@@ -24,6 +29,25 @@ void testEglNative(gRC &rc);
 
 namespace
 {
+class CurrentAbiDC : public gDC
+{
+	bool *destroyed;
+
+public:
+	mutable unsigned int calls = 0;
+	explicit CurrentAbiDC(bool *destroyed) : destroyed(destroyed) {}
+	~CurrentAbiDC() override { *destroyed = true; }
+	void exec(const gOpcode *) override { calls |= 1; }
+	eSize size() override { calls |= 2; return eSize(123, 45); }
+	int islocked() const override { calls |= 4; return 7; }
+	bool isHardwareAccelerated() const override { calls |= 8; return true; }
+	void renderGlyph(const ePoint &, gPixmap *, const gRGB &, const gRegion *) override { calls |= 16; }
+	void enableSpinner() override { calls |= 32; }
+	void disableSpinner() override { calls |= 64; }
+	void incrementSpinner() override { calls |= 128; }
+	void setSpinner(eRect, ePtr<gPixmap> *, int) override { calls |= 256; }
+};
+
 class TestDC : public gDC
 {
 public:
@@ -43,6 +67,30 @@ void testRenderThread()
 	assert(externalOpcodePayloadOffset() == offsetof(gOpcode, parm));
 	assert(externalPainterSize() == sizeof(gPainter));
 	assert(externalDCSize() == sizeof(gDC));
+	assert(legacyDCSize() == sizeof(gDC));
+
+	bool destroyed = false;
+	gDC *legacy = createLegacyDC(&destroyed);
+	legacy->exec(nullptr);
+	assert(legacy->size() == eSize(123, 45));
+	assert(legacy->islocked() == 7);
+	assert(legacy->isHardwareAccelerated());
+	legacy->renderGlyph(ePoint(0, 0), nullptr, gRGB(0, 0, 0), nullptr);
+	legacy->enableSpinner();
+	legacy->disableSpinner();
+	legacy->incrementSpinner();
+	legacy->setSpinner(eRect(0, 0, 1, 1), nullptr, 0);
+	assert(legacyDCCalls(legacy) == 511);
+	delete legacy;
+	assert(destroyed);
+
+	destroyed = false;
+	CurrentAbiDC *current = new CurrentAbiDC(&destroyed);
+	legacyDispatch(current);
+	assert(current->calls == 511);
+	legacyDelete(current);
+	assert(destroyed);
+
 	eApplication app;
 	ePtr<gRC> rc = new gRC;
 	ePtr<TestDC> dc = new TestDC;
