@@ -37,6 +37,8 @@ so its framebuffer fallback remains blocked. Failed cleanup or fallback
 presentation requires an explicit retry on the owning thread. X11 tests use a
 simulated destination and exercise failed suspension, retry and redraw after
 restart; they do not prove framebuffer or teletext handover on Vu+ hardware.
+The tests also simulate a busy framebuffer and an external user releasing it
+before EGL restarts; they do not call `fbClass::lock()` or prove thread safety.
 An experimental `gEGLDC` uses a stable, software-owned 32-bit pixmap for CPU
 drawing and presents on flush through that handover. It is not selected as the
 main DC and does not implement GPU-accelerated drawing. Its lifecycle must run
