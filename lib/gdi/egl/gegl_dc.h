@@ -15,6 +15,7 @@ class gEGLDC : public gDC
 	enum class PresentationState { unavailable, egl, fallback };
 
 	gEGLFallbackPresenter m_presenter;
+	std::atomic<bool> m_suspended{true};
 	std::atomic<PresentationState> m_presentationState{PresentationState::unavailable};
 	bool m_active = false;
 	std::thread::id m_owner;
@@ -30,8 +31,6 @@ class gEGLDC : public gDC
 	bool validSurface() const;
 	bool matchesSurface() const;
 	bool onOwnerThread(const char *operation) const;
-	void suspendDrawing();
-	void resumeDrawing();
 
 public:
 	explicit gEGLDC(gPixmap *pixmap);
@@ -55,6 +54,6 @@ public:
 	bool usingFallback() const { return m_presentationState.load() == PresentationState::fallback; }
 	// True only after a successful EGL presentation, not startup or fallback.
 	bool isPresentingEGL() const { return m_presentationState.load() == PresentationState::egl; }
-	int islocked() const override { return painterEpoch() & 1; }
+	int islocked() const override { return m_suspended.load(); }
 	void exec(const gOpcode *opcode) override;
 };

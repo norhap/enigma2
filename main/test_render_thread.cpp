@@ -3,9 +3,15 @@
 
 #include <atomic>
 #include <cassert>
+#include <cstddef>
 #include <cstdlib>
 #include <thread>
 #include <vector>
+
+std::size_t externalOpcodeSize();
+std::size_t externalOpcodePayloadOffset();
+std::size_t externalPainterSize();
+std::size_t externalDCSize();
 
 #ifdef ENABLE_GLES_SHADERS
 void testEglContext();
@@ -33,6 +39,10 @@ public:
 
 void testRenderThread()
 {
+	assert(externalOpcodeSize() == sizeof(gOpcode));
+	assert(externalOpcodePayloadOffset() == offsetof(gOpcode, parm));
+	assert(externalPainterSize() == sizeof(gPainter));
+	assert(externalDCSize() == sizeof(gDC));
 	eApplication app;
 	ePtr<gRC> rc = new gRC;
 	ePtr<TestDC> dc = new TestDC;

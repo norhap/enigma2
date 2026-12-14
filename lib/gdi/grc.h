@@ -12,8 +12,6 @@
 #undef SYNC_PAINT
 
 #include <pthread.h>
-#include <atomic>
-#include <cstdint>
 #include <functional>
 #include <stack>
 #include <list>
@@ -92,9 +90,6 @@ struct gOpcode
 	} opcode;
 
 	gDC *dc;
-#ifdef ENABLE_GLES_SHADERS
-	std::uint64_t painterEpoch = 0;
-#endif
 	union para
 	{
 		struct pfillRect
@@ -292,15 +287,11 @@ class gPainter
 {
 	ePtr<gDC> m_dc;
 	ePtr<gRC> m_rc;
-#ifdef ENABLE_GLES_SHADERS
-	std::uint64_t m_painterEpoch;
-#endif
 	friend class gRC;
 
 	gOpcode *beginptr;
 	void begin(const eRect &rect);
 	void end();
-	void submit(gOpcode &opcode);
 
 public:
 	gPainter(gDC *dc, eRect rect = eRect());
@@ -407,9 +398,6 @@ class gDC : public iObject
 
 protected:
 	ePtr<gPixmap> m_pixmap;
-#ifdef ENABLE_GLES_SHADERS
-	std::atomic<std::uint64_t> m_painterEpoch{0};
-#endif
 
 	gColor m_foreground_color, m_background_color;
 	gRGB m_foreground_color_rgb, m_background_color_rgb;
@@ -452,9 +440,6 @@ public:
 	gRGB getRGB(gColor col);
 	virtual eSize size() { return m_pixmap->size(); }
 	virtual int islocked() const { return 0; }
-#ifdef ENABLE_GLES_SHADERS
-	std::uint64_t painterEpoch() const { return m_painterEpoch.load(); }
-#endif
 	virtual bool isHardwareAccelerated() const { return false; }
 	virtual void renderGlyph(const ePoint &pos, gPixmap *glyph_mask, const gRGB &color, const gRegion *textClip = nullptr);
 

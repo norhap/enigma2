@@ -43,10 +43,9 @@ An experimental `gEGLDC` uses a stable, software-owned 32-bit pixmap for CPU
 drawing and presents on flush through that handover. It is not selected as the
 main DC and does not implement GPU-accelerated drawing. Its lifecycle must run
 on the graphics thread; after suspension, discarded work requires painter state
-reset and a redraw. Drawing commands from painters created before or during a
-suspension are discarded even if submitted after restart; callers must create
-a fresh painter for the redraw. This does not serialize framebuffer users or
-other drawing producers. Its `isPresentingEGL()` status becomes true only after a
+reset and a redraw. Drawing prepared before suspension but submitted after
+restart is not yet guarded; producers must be coordinated before integration.
+Its `isPresentingEGL()` status becomes true only after a
 successful EGL presentation and is cleared on failure or stop; it does not
 prove that a frame is visible on the receiver. It is also cleared while a new
 presentation or handover is in progress. `stopForFramebuffer()` checks native
@@ -70,6 +69,9 @@ blit after EGL teardown. It requires exclusive framebuffer ownership, rejects
 unsupported modes and acceleration paths, and is not connected to the main
 output. Copying visible pages can tear. Tests use memory-backed pages; actual
 framebuffer handover, visibility and Vu+ hardware remain unverified.
+The graphics tests compare public object sizes and the opcode payload offset
+with and without the experimental shader macro. This does not establish binary
+compatibility with existing plugins or different builds.
 
 An isolated experimental trial supervisor is tested independently and installed
 only with `--enable-gles-shaders`. The launcher can consume a one-shot trial
