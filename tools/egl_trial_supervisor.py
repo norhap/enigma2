@@ -63,6 +63,7 @@ def supervise(command, timeout, manual_confirm=False):
 
 	deadline = time.monotonic() + timeout
 	confirmed = False
+	channel_open = True
 	ready = False
 	approval_fd = None
 	approval_path = None
@@ -70,16 +71,29 @@ def supervise(command, timeout, manual_confirm=False):
 	try:
 		while True:
 			status = child.poll()
-			if status is not None:
-				if not confirmed:
-					print("[EGL trial] Child exited before confirmation", file=sys.stderr)
-				return exit_status(status, confirmed)
-			for signum in pending_signals:
-				child.send_signal(signum)
+			if status is None:
+				for signum in pending_signals:
+					child.send_signal(signum)
 			pending_signals.clear()
 			if confirmed:
-				time.sleep(0.1)
+				if channel_open:
+					readable, _, _ = select.select([confirm_read], [], [], 0 if status is not None else 0.1)
+					if readable:
+						events = os.read(confirm_read, 4096)
+						if not events:
+							channel_open = False
+						elif any(event not in (0x00, 0x01) for event in events):
+							failure = "Child reported fatal or invalid trial event"
+							break
+						continue
+				if status is not None:
+					return exit_status(status, True)
+				if not channel_open:
+					time.sleep(0.1)
 				continue
+			if status is not None:
+				print("[EGL trial] Child exited before confirmation", file=sys.stderr)
+				return exit_status(status, False)
 			remaining = deadline - time.monotonic()
 			if remaining <= 0:
 				failure = "Confirmation timed out"

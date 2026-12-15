@@ -42,6 +42,26 @@ class EglTrialSupervisorTest(unittest.TestCase):
 		)
 		self.assertEqual(result.returncode, 0, result.stderr)
 
+	def test_fatal_event_after_confirmation_stops_child_even_if_it_exits(self):
+		for event in (b"\x02", b"\x7f"):
+			for ending in ("time.sleep(20)", "os._exit(0)"):
+				with self.subTest(event=event, ending=ending):
+					result = self.run_trial(
+						"import os,time; fd=int(os.environ['E2EGL_CONFIRM_FD']); "
+						"os.write(fd, b'\\x01'); assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'; "
+						"os.write(fd, b'\\x00' + %r); " % event + ending,
+					)
+					self.assertEqual(result.returncode, 124, result.stderr)
+					self.assertIn("Child reported fatal or invalid trial event", result.stderr)
+
+	def test_normal_post_confirmation_events_and_channel_close_preserve_exit(self):
+		result = self.run_trial(
+			"import os,time; fd=int(os.environ['E2EGL_CONFIRM_FD']); "
+			"os.write(fd, b'\\x01'); assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'; "
+			"os.write(fd, b'\\x00\\x01\\x00'); os.close(fd); time.sleep(0.3); raise SystemExit(7)",
+		)
+		self.assertEqual(result.returncode, 7, result.stderr)
+
 	def test_unconfirmed_child_is_stopped(self):
 		result = self.run_trial("import time; time.sleep(20)", timeout=0.2)
 		self.assertEqual(result.returncode, 124, result.stderr)

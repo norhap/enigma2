@@ -390,6 +390,8 @@ void testEglNative(gRC &rc)
 			assert(dc->islocked() && !dc->isPresentingEGL());
 			assert(readiness.size() == 2 && !readiness[1]);
 			expectReadinessByte(0x00);
+			if (std::getenv("E2EGL_TEST_TRIAL_FATAL"))
+				assert(trialChannel.notifyFatal());
 		});
 		std::this_thread::sleep_for(std::chrono::seconds(5));
 		assert(false && "supervisor did not stop the rejected trial");
@@ -497,6 +499,8 @@ void testEglNative(gRC &rc)
 		assert(channel.notify(true));
 		unsigned char event = 0;
 		assert(recv(trialSockets[0], &event, 1, 0) == 1 && event == 0x01);
+		assert(channel.notifyFatal());
+		assert(recv(trialSockets[0], &event, 1, 0) == 1 && event == 0x02);
 		assert(close(trialSockets[0]) == 0);
 		assert(!channel.notify(false));
 		assert(fcntl(trialSockets[1], F_GETFD) == -1 && errno == EBADF);

@@ -144,11 +144,14 @@ cannot recover from a kernel or system-wide hang. The launcher requests the
 supervisor's `--manual-confirm` mode: after the child signals readiness, a private
 session FIFO accepts a separate operator approval. Until that approval arrives,
 the trial remains unconfirmed and subject to its original deadline; closing the
-child readiness channel or sending another byte cancels it. The main
+child readiness channel or sending another byte cancels it. After approval, an
+explicit fatal event also stops the trial; ordinary readiness changes and normal
+channel closure do not. The caller must stop the trial even if sending a fatal
+event fails. The main
 renderer does not send readiness, and no operator approval tool is connected.
 Neither readiness nor approval proves that the screen can be recovered. An
 eventual SSH approval must only be sent after the operator has checked the
-actual display. Launcher tests simulate an unapproved or revoked trial followed
+actual display. Launcher tests simulate unapproved, revoked and post-approval fatal trials followed
 by a normal framebuffer start; they do not prove physical display recovery.
 
 ## First-boot front-panel progress

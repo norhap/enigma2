@@ -22,6 +22,12 @@ public:
 	bool adopt(int socketFd, int ackFd);
 	bool adoptFromEnvironment();
 	bool notify(bool ready);
+	// Report a fatal trial error even after approval. The caller must stop the
+	// trial regardless of whether the event could be sent.
+	bool notifyFatal();
 	int acknowledgmentFd() const { return m_ack; }
 	void close();
+
+private:
+	bool notifyEvent(unsigned char event);
 };

@@ -25,11 +25,9 @@ bool parseTrialDescriptor(const char *text, int &fd)
 	fd = value;
 	return true;
 }
-}
 
-bool sendEGLTrialReadiness(int socketFd, bool ready)
+bool sendTrialEvent(int socketFd, unsigned char event)
 {
-	const unsigned char event = ready ? 0x01 : 0x00;
 	const ssize_t sent = send(socketFd, &event, sizeof(event), MSG_DONTWAIT | MSG_NOSIGNAL);
 	if (sent == 1)
 		return true;
@@ -38,6 +36,12 @@ bool sendEGLTrialReadiness(int socketFd, bool ready)
 	else
 		eWarning("[EGL trial] readiness channel sent no event");
 	return false;
+}
+}
+
+bool sendEGLTrialReadiness(int socketFd, bool ready)
+{
+	return sendTrialEvent(socketFd, ready ? 0x01 : 0x00);
 }
 
 gEGLTrialChannel::~gEGLTrialChannel()
@@ -90,11 +94,21 @@ bool gEGLTrialChannel::adoptFromEnvironment()
 
 bool gEGLTrialChannel::notify(bool ready)
 {
+	return notifyEvent(ready ? 0x01 : 0x00);
+}
+
+bool gEGLTrialChannel::notifyFatal()
+{
+	return notifyEvent(0x02);
+}
+
+bool gEGLTrialChannel::notifyEvent(unsigned char event)
+{
 	if (m_socket < 0) {
 		eWarning("[EGL trial] readiness channel is not active");
 		return false;
 	}
-	if (sendEGLTrialReadiness(m_socket, ready))
+	if (sendTrialEvent(m_socket, event))
 		return true;
 	close();
 	return false;
