@@ -941,9 +941,60 @@ void testEglNative(gRC &rc)
 	rc.invoke([&]() {
 		assert(dc->isPresentingEGL() && pixels[1 * 16 + 1] == 0xff0000ff);
 		dcWindow.checkColor(false);
-		assert(dc->stop());
 	});
-	dc = nullptr;
+	{
+		std::vector<uint32_t> spinnerPixels(4 * 4, 0xffff0000);
+		gUnmanagedSurface spinnerSurface(4, 4, 32);
+		spinnerSurface.data = spinnerPixels.data();
+		ePtr<gPixmap> spinnerFrame = new gPixmap(&spinnerSurface);
+		dc->setSpinner(eRect(0, 0, 4, 4), &spinnerFrame, 1);
+		auto spinnerEvent = [&](gOpcode::Opcode operation) {
+			gOpcode opcode = {};
+			opcode.opcode = operation;
+			dc->exec(&opcode);
+			opcode.opcode = gOpcode::flush;
+			dc->exec(&opcode);
+			assert(dc->isPresentingEGL());
+		};
+		rc.invoke([&]() {
+			spinnerEvent(gOpcode::enableSpinner);
+			assert(pixels[1 * 16 + 1] != 0xff0000ff);
+			assert(dc->stop());
+			assert(dc->startWindow(dcWindow, dcFallback));
+		});
+		{
+			gPainter painter(dc);
+			painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+			painter.setForegroundColor(gRGB(0, 255, 0));
+			painter.fill(eRect(0, 0, 16, 16));
+			painter.flush();
+		}
+		rc.invoke([&]() {
+			assert(pixels[1 * 16 + 1] == 0xff00ff00);
+			spinnerEvent(gOpcode::disableSpinner);
+			assert(pixels[1 * 16 + 1] == 0xff00ff00);
+			spinnerEvent(gOpcode::enableSpinner);
+			assert(pixels[1 * 16 + 1] != 0xff00ff00);
+			assert(dc->stop());
+			assert(dc->startWindow(dcWindow, dcFallback));
+		});
+		{
+			gPainter painter(dc);
+			painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+			painter.setForegroundColor(gRGB(0, 0, 255));
+			painter.fill(eRect(0, 0, 16, 16));
+			painter.flush();
+		}
+		rc.invoke([&]() {
+			assert(pixels[1 * 16 + 1] == 0xff0000ff);
+			spinnerEvent(gOpcode::incrementSpinner);
+			assert(pixels[1 * 16 + 1] != 0xff0000ff);
+			spinnerEvent(gOpcode::disableSpinner);
+			assert(pixels[1 * 16 + 1] == 0xff0000ff);
+			assert(dc->stop());
+		});
+		dc = nullptr;
+	}
 
 	const int rejectedModes[][3] = {{32, 16, 32}, {16, 32, 32}, {16, 16, 16}, {0, 16, 32}};
 	for (const auto &mode : rejectedModes) {

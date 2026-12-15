@@ -73,6 +73,10 @@ generation without changing the public graphics object layouts; commands from
 before or during suspension are discarded after restart. Direct untracked
 queued drawing commands for `gEGLDC` are rejected. This does not serialize
 real framebuffer users or prove complete plugin ABI compatibility.
+Its spinner background is invalidated on suspension; a later increment saves
+the current background again, and an obsolete disable cannot restore the old
+frame. The X11 test exercises these direct render-thread spinner commands, not
+the main DC or the actual receiver.
 Its `isPresentingEGL()` status becomes true only after a
 successful EGL presentation and is cleared on failure or stop; it does not
 prove that a frame is visible on the receiver. It is also cleared while a new

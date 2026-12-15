@@ -17,6 +17,7 @@ class gEGLDC : public gDC
 
 	gEGLFallbackPresenter m_presenter;
 	std::atomic<std::uint64_t> m_drawingGeneration{1};
+	std::atomic<bool> m_spinnerActive{false};
 	std::atomic<PresentationState> m_presentationState{PresentationState::unavailable};
 	std::function<void(bool)> m_readinessObserver;
 	bool m_readinessReported = false;

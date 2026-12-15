@@ -46,6 +46,7 @@ bool gEGLDC::onOwnerThread(const char *operation) const
 
 void gEGLDC::suspendDrawing()
 {
+	m_spinnerActive.store(false);
 	if (!islocked())
 		m_drawingGeneration.fetch_add(1);
 }
@@ -210,6 +211,23 @@ void gEGLDC::exec(const gOpcode *opcode)
 		return;
 	}
 	switch (opcode->opcode) {
+	case gOpcode::enableSpinner:
+		gDC::exec(opcode);
+		m_spinnerActive.store(true);
+		return;
+	case gOpcode::incrementSpinner:
+		if (!m_spinnerActive.load()) {
+			gOpcode enable = {};
+			enable.opcode = gOpcode::enableSpinner;
+			gDC::exec(&enable);
+			m_spinnerActive.store(true);
+		} else
+			gDC::exec(opcode);
+		return;
+	case gOpcode::disableSpinner:
+		if (m_spinnerActive.exchange(false))
+			gDC::exec(opcode);
+		return;
 	case gOpcode::sendShow:
 	case gOpcode::sendHide:
 #ifdef USE_LIBVUGLES2
