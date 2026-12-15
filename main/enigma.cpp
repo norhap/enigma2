@@ -22,6 +22,9 @@
 #include <lib/base/init.h>
 #include <lib/base/init_num.h>
 #include <lib/gdi/gmaindc.h>
+#ifdef ENABLE_GLES_SHADERS
+#include <lib/gdi/egl/gegl_trial_channel.h>
+#endif
 #include <lib/gdi/glcddc.h>
 #include <lib/gdi/grc.h>
 #include <lib/gdi/epng.h>
@@ -264,6 +267,16 @@ void catchTermSignal()
 
 int main(int argc, char **argv)
 {
+#ifdef ENABLE_GLES_SHADERS
+	gEGLTrialChannel trialChannel;
+	const char *trialActive = getenv("E2EGL_TRIAL_ACTIVE");
+	if (trialActive && std::string(trialActive) == "1") {
+		if (!trialChannel.adoptFromEnvironment())
+			return 125;
+		eWarning("[EGL trial] main renderer is not connected; refusing trial");
+		return 125;
+	}
+#endif
 #ifdef MEMLEAK_CHECK
 	atexit(DumpUnfreed);
 #endif

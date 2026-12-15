@@ -12,7 +12,6 @@
 #include <cassert>
 #include <cerrno>
 #include <chrono>
-#include <climits>
 #include <cstdint>
 #include <cstdlib>
 #include <fcntl.h>
@@ -273,17 +272,8 @@ void testEglNative(gRC &rc)
 	std::vector<bool> readiness;
 	const char *trialContinuePath = std::getenv("E2EGL_TEST_TRIAL_CONTINUE");
 	gEGLTrialChannel trialChannel;
-	if (trialContinuePath) {
-		auto getTrialFd = [](const char *name) {
-			const char *value = std::getenv(name);
-			assert(value && *value);
-			char *end = nullptr;
-			const long fd = std::strtol(value, &end, 10);
-			assert(*end == '\0' && fd >= 3 && fd <= INT_MAX);
-			return static_cast<int>(fd);
-		};
-		assert(trialChannel.adopt(getTrialFd("E2EGL_CONFIRM_FD"), getTrialFd("E2EGL_ACK_FD")));
-	}
+	if (trialContinuePath)
+		assert(trialChannel.adoptFromEnvironment());
 	int readinessSockets[2];
 	assert(socketpair(AF_UNIX, SOCK_STREAM, 0, readinessSockets) == 0);
 	auto expectReadinessByte = [&](unsigned char expected) {

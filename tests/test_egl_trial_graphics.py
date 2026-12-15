@@ -1,6 +1,7 @@
 import errno
 import os
 from pathlib import Path
+import socket
 import stat
 import subprocess
 import sys
@@ -21,6 +22,55 @@ class EglTrialGraphicsTest(unittest.TestCase):
 			self.assertIsNone(process.poll(), "graphics test exited before %s" % path.name)
 			self.assertLess(time.monotonic(), deadline, "timed out waiting for %s" % path.name)
 			time.sleep(0.01)
+
+	def test_main_rejects_trial_before_graphics_startup(self):
+		if EXECUTABLE is None:
+			self.skipTest("requires Enigma2 executable")
+		executable = EXECUTABLE.with_name("enigma2")
+		env = os.environ.copy()
+		env["E2EGL_TRIAL_ACTIVE"] = "1"
+		env.pop("E2EGL_CONFIRM_FD", None)
+		env.pop("E2EGL_ACK_FD", None)
+		for value in (None, "-1", "3extra", "999999999999999999999", "999999"):
+			with self.subTest(descriptor=value):
+				if value is None:
+					env.pop("E2EGL_CONFIRM_FD", None)
+				else:
+					env["E2EGL_CONFIRM_FD"] = value
+				env["E2EGL_ACK_FD"] = "3"
+				result = subprocess.run([str(executable)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+					text=True, errors="replace", timeout=10)
+				self.assertEqual(result.returncode, 125, result.stdout)
+				self.assertIn("[EGL trial]", result.stdout)
+
+		reader, writer = socket.socketpair()
+		ack_read, ack_write = os.pipe()
+		try:
+			env["E2EGL_CONFIRM_FD"] = str(writer.fileno())
+			env["E2EGL_ACK_FD"] = str(ack_read)
+			result = subprocess.run([str(executable)], env=env, pass_fds=(writer.fileno(), ack_read),
+				stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", timeout=10)
+			self.assertEqual(result.returncode, 125, result.stdout)
+			self.assertIn("main renderer is not connected; refusing trial", result.stdout)
+			writer.close()
+			reader.settimeout(2)
+			self.assertEqual(reader.recv(1), b"")
+		finally:
+			reader.close()
+			writer.close()
+			os.close(ack_read)
+			os.close(ack_write)
+
+		with tempfile.TemporaryDirectory() as state:
+			env["E2EGL_SUPERVISOR_STATE_DIR"] = state
+			result = subprocess.run(
+				[sys.executable, str(SUPERVISOR), "--manual-confirm", "5", str(executable)],
+				env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", timeout=10,
+			)
+			self.assertIn(result.returncode, (124, 125), result.stdout)
+			self.assertIn("main renderer is not connected; refusing trial", result.stdout)
+			self.assertFalse((Path(state) / "confirmed").exists())
+			self.assertFalse((Path(state) / "approve").exists())
 
 	def test_supervised_graphics_readiness_and_revocation(self):
 		if EXECUTABLE is None or FONT is None:

@@ -20,6 +20,7 @@ public:
 	// On success takes ownership of a connected local stream socket and the
 	// read end of an acknowledgement pipe. On failure ownership stays with caller.
 	bool adopt(int socketFd, int ackFd);
+	bool adoptFromEnvironment();
 	bool notify(bool ready);
 	int acknowledgmentFd() const { return m_ack; }
 	void close();

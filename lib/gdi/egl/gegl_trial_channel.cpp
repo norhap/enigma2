@@ -2,11 +2,30 @@
 #include <lib/gdi/egl/gegl_trial_channel.h>
 
 #include <cerrno>
+#include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <limits>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+namespace
+{
+bool parseTrialDescriptor(const char *text, int &fd)
+{
+	if (!text || !*text)
+		return false;
+	int value = 0;
+	for (const char *p = text; *p; ++p) {
+		if (*p < '0' || *p > '9' || value > (std::numeric_limits<int>::max() - (*p - '0')) / 10)
+			return false;
+		value = value * 10 + (*p - '0');
+	}
+	fd = value;
+	return true;
+}
+}
 
 bool sendEGLTrialReadiness(int socketFd, bool ready)
 {
@@ -55,6 +74,18 @@ bool gEGLTrialChannel::adopt(int socketFd, int ackFd)
 	m_socket = socketFd;
 	m_ack = ackFd;
 	return true;
+}
+
+bool gEGLTrialChannel::adoptFromEnvironment()
+{
+	int socketFd = -1;
+	int ackFd = -1;
+	if (!parseTrialDescriptor(std::getenv("E2EGL_CONFIRM_FD"), socketFd) ||
+		!parseTrialDescriptor(std::getenv("E2EGL_ACK_FD"), ackFd)) {
+		eWarning("[EGL trial] missing or invalid descriptor environment");
+		return false;
+	}
+	return adopt(socketFd, ackFd);
 }
 
 bool gEGLTrialChannel::notify(bool ready)

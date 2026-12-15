@@ -90,7 +90,9 @@ socket and acknowledgement pipe, protects them across exec and closes them on
 notification failure; its caller must still stop the trial. A separate X11 test
 connects that channel and observer to the real supervisor and exercises manual
 approval and revocation using a simulated operator. It does not test the actual
-receiver.
+receiver. With shaders enabled, the main process validates and adopts the
+supervisor descriptors before initializing graphics, then refuses the trial
+until the main renderer is connected. Normal framebuffer startup is unchanged.
 `stopForFramebuffer()` checks native
 display release after teardown and blocks EGL restart until
 `finishFramebufferHandover()` is called on the render thread. Neither call
@@ -128,7 +130,9 @@ or compatibility with the target ARM toolchain.
 An isolated experimental trial supervisor is tested independently and installed
 only with `--enable-gles-shaders`. The launcher can consume a one-shot trial
 request and supervise that GUI process; no menu currently creates requests and
-the main renderer remains framebuffer. A trial applies to one session only. It
+the main renderer remains framebuffer. An experimental request is refused
+before graphics initialization and the launcher returns to framebuffer.
+A trial applies to one session only. It
 cannot recover from a kernel or system-wide hang. The launcher requests the
 supervisor's `--manual-confirm` mode: after the child signals readiness, a private
 session FIFO accepts a separate operator approval. Until that approval arrives,
