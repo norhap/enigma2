@@ -3,6 +3,27 @@
 // The caller owns the socket, prevents inheritance across exec, and stops the trial on failure.
 bool sendEGLTrialReadiness(int socketFd, bool ready);
 
+// Create before attaching the render observer. Keep the signal and its
+// notifier alive until all producer callbacks have drained; destroy the
+// notifier before this object. Requests coalesce and do not stop the trial.
+class gEGLTrialStopSignal
+{
+	int m_fd = -1;
+
+public:
+	gEGLTrialStopSignal() = default;
+	~gEGLTrialStopSignal();
+	gEGLTrialStopSignal(const gEGLTrialStopSignal &) = delete;
+	gEGLTrialStopSignal &operator=(const gEGLTrialStopSignal &) = delete;
+
+	bool init();
+	// Nonblocking. A failure requires an independent fail-safe from the caller.
+	bool request();
+	// Call on the main loop thread when the descriptor becomes readable.
+	bool consume();
+	int fd() const { return m_fd; }
+};
+
 // Configure before enabling the observer; calls and destruction must be
 // serialized. A failed notification closes both descriptors but the caller
 // must still stop the trial.

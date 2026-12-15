@@ -19,8 +19,10 @@
 #include <fcntl.h>
 #include <functional>
 #include <future>
+#include <limits>
 #include <memory>
 #include <mutex>
+#include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <thread>
 #include <unistd.h>
@@ -1024,12 +1026,38 @@ void testEglNative(gRC &rc)
 		X11TestWindow stoppedWindow;
 		std::vector<bool> stoppedReadiness;
 		int failures = 0;
+		eMainloop stopLoop;
+		gEGLTrialStopSignal stopSignal;
+		assert(!stopSignal.request() && !stopSignal.consume());
+		assert(stopSignal.init() && !stopSignal.init());
+		assert((fcntl(stopSignal.fd(), F_GETFD) & FD_CLOEXEC) != 0);
+		assert((fcntl(stopSignal.fd(), F_GETFL) & O_NONBLOCK) != 0);
+		assert(eventfd_write(stopSignal.fd(), std::numeric_limits<eventfd_t>::max() - 1) == 0);
+		assert(stopSignal.request() && stopSignal.consume());
+		bool stopRequested = false;
+		int stopNotifications = 0;
+		const std::thread::id mainThread = std::this_thread::get_id();
+		ePtr<eSocketNotifier> stopNotifier = eSocketNotifier::create(&stopLoop, stopSignal.fd(), eSocketNotifier::Read);
+		stopNotifier->activated.connect([&](int events) {
+			assert((events & eSocketNotifier::Read) && std::this_thread::get_id() == mainThread);
+			assert(stopSignal.consume());
+			stopRequested = true;
+			++stopNotifications;
+		});
+		int failedSockets[2], failedAck[2];
+		assert(socketpair(AF_UNIX, SOCK_STREAM, 0, failedSockets) == 0 && pipe(failedAck) == 0);
+		gEGLTrialChannel failedChannel;
+		assert(failedChannel.adopt(failedSockets[1], failedAck[0]));
+		assert(close(failedSockets[0]) == 0);
 		assert(stopped->setSuspendOnPresentationFailure(true));
 		assert(stopped->setReadinessObserver([&](bool ready) { stoppedReadiness.push_back(ready); }));
 		assert(stopped->setPresentationFailureObserver([&]() {
 			++failures;
 			assert(stoppedReadiness.size() == 2 && !stoppedReadiness[1]);
 			assert(stoppedWindow.suspendCalls == 0);
+			assert(!failedChannel.notifyFatal());
+			assert(stopSignal.request());
+			assert(stopSignal.request());
 		}));
 		const int initialFallbackCalls = dcFallbackCalls;
 		rc.invoke([&]() {
@@ -1055,6 +1083,10 @@ void testEglNative(gRC &rc)
 			assert(!stopped->retryFallback());
 			assert(stoppedWindow.suspendCalls == 0 && dcFallbackCalls == initialFallbackCalls);
 		});
+		assert(!stopRequested);
+		stopLoop.iterate(50);
+		assert(stopRequested && stopNotifications == 1 && !stopSignal.consume());
+		assert(close(failedAck[1]) == 0);
 		const uint32_t previousPixel = pixels[1 * 16 + 1];
 		stale.setForegroundColor(gRGB(255, 0, 0));
 		stale.fill(eRect(0, 0, 16, 16));

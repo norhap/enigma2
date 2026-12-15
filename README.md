@@ -94,6 +94,11 @@ thread, and the failed DC cannot be restarted or retry fallback. This policy
 applies to presentation failures, not EGL startup failure, and does not guarantee
 that the trial is stopped or that display ownership is released. The default
 behavior remains unchanged. Neither observer nor policy is connected to the main display.
+An isolated nonblocking stop signal can wake a main-loop socket notifier from
+the render observer even if the supervisor notification fails. Requests
+coalesce; the owner must stop the trial and provide an independent fail-safe
+if signaling fails. The notifier and signal must outlive queued callbacks and
+are not connected to the main display or proven against a stalled main loop.
 An isolated helper sends readiness or revocation bytes over the supervisor's
 local socket without blocking or raising SIGPIPE; its caller must stop the
 trial on a send failure and prevent descriptor inheritance across exec. X11

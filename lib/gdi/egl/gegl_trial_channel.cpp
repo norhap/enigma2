@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <limits>
 #include <poll.h>
+#include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -43,6 +44,51 @@ bool sendTrialEvent(int socketFd, unsigned char event)
 bool sendEGLTrialReadiness(int socketFd, bool ready)
 {
 	return sendTrialEvent(socketFd, ready ? 0x01 : 0x00);
+}
+
+gEGLTrialStopSignal::~gEGLTrialStopSignal()
+{
+	if (m_fd >= 0 && ::close(m_fd) < 0)
+		eWarning("[EGL trial] cannot close stop signal: %s", std::strerror(errno));
+}
+
+bool gEGLTrialStopSignal::init()
+{
+	if (m_fd >= 0) {
+		eWarning("[EGL trial] stop signal already initialized");
+		return false;
+	}
+	m_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+	if (m_fd < 0) {
+		eWarning("[EGL trial] cannot create stop signal: %s", std::strerror(errno));
+		return false;
+	}
+	return true;
+}
+
+bool gEGLTrialStopSignal::request()
+{
+	if (m_fd < 0) {
+		eWarning("[EGL trial] stop signal is not initialized");
+		return false;
+	}
+	if (eventfd_write(m_fd, 1) == 0 || errno == EAGAIN)
+		return true;
+	eWarning("[EGL trial] cannot request stop: %s", std::strerror(errno));
+	return false;
+}
+
+bool gEGLTrialStopSignal::consume()
+{
+	if (m_fd < 0) {
+		eWarning("[EGL trial] stop signal is not initialized");
+		return false;
+	}
+	eventfd_t count = 0;
+	if (eventfd_read(m_fd, &count) == 0)
+		return true;
+	eWarning("[EGL trial] cannot consume stop signal: %s", std::strerror(errno));
+	return false;
 }
 
 gEGLTrialChannel::~gEGLTrialChannel()
