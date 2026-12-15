@@ -126,7 +126,8 @@ child readiness channel or sending another byte cancels it. The main
 renderer does not send readiness, and no operator approval tool is connected.
 Neither readiness nor approval proves that the screen can be recovered. An
 eventual SSH approval must only be sent after the operator has checked the
-actual display.
+actual display. Launcher tests simulate an unapproved or revoked trial followed
+by a normal framebuffer start; they do not prove physical display recovery.
 
 ## First-boot front-panel progress
 

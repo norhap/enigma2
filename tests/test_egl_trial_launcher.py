@@ -170,6 +170,39 @@ class EglTrialLauncherTest(unittest.TestCase):
 		self.assertFalse(self.request.exists())
 		self.assertFalse(list(self.root.glob("enigma2-egl-trial.*")))
 
+	def test_real_supervisor_restarts_after_ready_without_approval(self):
+		self.make_executable(
+			"egl_trial_supervisor.py",
+			'#!/bin/sh\n[ "$1" = "--manual-confirm" ] || exit 1\n'
+			'shift 2\nexec "$TRIAL_TEST_PYTHON" "$TRIAL_TEST_SUPERVISOR" --manual-confirm 0.5 "$@"\n',
+		)
+		for revoke in (False, True):
+			with self.subTest(revoke=revoke):
+				self.make_executable(
+					"enigma2",
+					"#!/usr/bin/env python3\nimport os,time\n"
+					"if os.environ.get('E2EGL_TRIAL_ACTIVE') == '1':\n"
+					" fd = int(os.environ['E2EGL_CONFIRM_FD'])\n"
+					" os.write(fd, b'\\x01')\n"
+					" assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'\n"
+					" if %r: os.write(fd, b'\\x00')\n" % revoke +
+					" time.sleep(20)\n"
+					"else:\n"
+					" print('backend=framebuffer')\n",
+				)
+				self.request.touch()
+				result = self.run_launcher(
+					"prepare_egl_trial; (run_enigma); RET=$?; finish_egl_trial; echo result=$RET; "
+					"prepare_egl_trial; (run_enigma)",
+				)
+				self.assertEqual(result.returncode, 0, result.stderr)
+				self.assertIn("Waiting for manual confirmation", result.stderr)
+				self.assertIn("Child readiness channel closed or revoked" if revoke else "Confirmation timed out", result.stderr)
+				self.assertIn("result=3", result.stdout)
+				self.assertIn("backend=framebuffer", result.stdout)
+				self.assertFalse(self.request.exists())
+				self.assertFalse(list(self.root.glob("enigma2-egl-trial.*")))
+
 
 if __name__ == "__main__":
 	unittest.main()
