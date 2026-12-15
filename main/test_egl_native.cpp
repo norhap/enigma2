@@ -127,6 +127,9 @@ public:
 
 void testEglNative(gRC &rc)
 {
+	// Keep the X server from resetting between independently owned test windows.
+	Display *anchor = XOpenDisplay(nullptr);
+	assert(anchor);
 	uint8_t pixel = 0;
 	gRGB palette[] = {gRGB(255, 0, 0, 0), gRGB(0, 0, 255, 0)};
 	gUnmanagedSurface surface(1, 1, 8);
@@ -915,4 +918,5 @@ void testEglNative(gRC &rc)
 		});
 	}
 	pixmap = nullptr;
+	XCloseDisplay(anchor);
 }
