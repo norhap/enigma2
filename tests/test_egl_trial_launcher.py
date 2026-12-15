@@ -108,6 +108,7 @@ class EglTrialLauncherTest(unittest.TestCase):
 		result = self.run_launcher("prepare_egl_trial; (run_enigma); RET=$?; finish_egl_trial; echo result=$RET")
 		self.assertEqual(result.returncode, 0, result.stderr)
 		self.assertIn("result=3", result.stdout)
+		self.assertIn("failed with status 125; returning to framebuffer", result.stderr)
 		self.assertFalse(list(self.root.glob("enigma2-egl-trial.*")))
 
 	def test_missing_supervisor_falls_back_and_consumes_request(self):

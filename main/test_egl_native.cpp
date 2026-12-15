@@ -277,9 +277,13 @@ void testEglNative(gRC &rc)
 	ePtr<gEGLDC> dc = new gEGLDC(pixmap);
 	std::vector<bool> readiness;
 	const char *trialContinuePath = std::getenv("E2EGL_TEST_TRIAL_CONTINUE");
+	const bool trialStopFailure = trialContinuePath && std::getenv("E2EGL_TEST_TRIAL_STOP_FAILURE");
 	gEGLTrialChannel trialChannel;
+	gEGLTrialStopSignal trialStopSignal;
 	if (trialContinuePath)
 		assert(trialChannel.adoptFromEnvironment());
+	if (trialStopFailure)
+		assert(trialStopSignal.init());
 	int readinessSockets[2];
 	assert(socketpair(AF_UNIX, SOCK_STREAM, 0, readinessSockets) == 0);
 	auto expectReadinessByte = [&](unsigned char expected) {
@@ -302,10 +306,15 @@ void testEglNative(gRC &rc)
 	assert(dc->setPresentationFailureObserver([&]() {
 		++presentationFailures;
 		assert(!dc->isPresentingEGL());
+		if (trialStopFailure) {
+			assert(close(trialStopSignal.fd()) == 0);
+			trialStopSignal.requestOrExit();
+			assert(false && "failed stop signal did not terminate the trial");
+		}
 		if (trialContinuePath && std::getenv("E2EGL_TEST_TRIAL_PRESENT_FAILURE"))
 			assert(trialChannel.notifyFatal());
 	}));
-	if (trialContinuePath && std::getenv("E2EGL_TEST_TRIAL_PRESENT_FAILURE"))
+	if (trialContinuePath && (std::getenv("E2EGL_TEST_TRIAL_PRESENT_FAILURE") || trialStopFailure))
 		assert(dc->setSuspendOnPresentationFailure(true));
 	X11TestWindow dcWindow;
 	std::vector<uint32_t> fallbackPixels(16 * 16 * 2, 0);
@@ -420,7 +429,7 @@ void testEglNative(gRC &rc)
 		std::this_thread::sleep_for(std::chrono::seconds(5));
 		assert(false && "supervisor did not stop the disconnected trial");
 	}
-	if (trialContinuePath && std::getenv("E2EGL_TEST_TRIAL_PRESENT_FAILURE")) {
+	if (trialContinuePath && (std::getenv("E2EGL_TEST_TRIAL_PRESENT_FAILURE") || trialStopFailure)) {
 		rc.invoke([&]() { glEnable(0); });
 		{
 			gPainter painter(dc);
@@ -1034,6 +1043,9 @@ void testEglNative(gRC &rc)
 		assert((fcntl(stopSignal.fd(), F_GETFL) & O_NONBLOCK) != 0);
 		assert(eventfd_write(stopSignal.fd(), std::numeric_limits<eventfd_t>::max() - 1) == 0);
 		assert(stopSignal.request() && stopSignal.consume());
+		assert(eventfd_write(stopSignal.fd(), std::numeric_limits<eventfd_t>::max() - 1) == 0);
+		stopSignal.requestOrExit();
+		assert(stopSignal.consume());
 		bool stopRequested = false;
 		int stopNotifications = 0;
 		const std::thread::id mainThread = std::this_thread::get_id();

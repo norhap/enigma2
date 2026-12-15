@@ -9,6 +9,7 @@ bool sendEGLTrialReadiness(int socketFd, bool ready);
 class gEGLTrialStopSignal
 {
 	int m_fd = -1;
+	bool tryRequest();
 
 public:
 	gEGLTrialStopSignal() = default;
@@ -19,6 +20,9 @@ public:
 	bool init();
 	// Nonblocking. A failure requires an independent fail-safe from the caller.
 	bool request();
+	// Experimental trial only: on failure, immediately exit the process with
+	// status 125 without running cleanup. The caller must not rely on logging.
+	void requestOrExit();
 	// Call on the main loop thread when the descriptor becomes readable.
 	bool consume();
 	int fd() const { return m_fd; }

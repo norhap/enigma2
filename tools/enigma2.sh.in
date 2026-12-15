@@ -108,6 +108,9 @@ finish_egl_trial() {
 		if [ "${RET}" -eq 124 ] && [ -f "${EGL_TRIAL_DIR}/confirmed" ]; then
 			echo "[enigma2.sh] EGL trial failed after confirmation; returning to framebuffer" >&2
 			RET=3
+		elif [ "${RET}" -eq 125 ]; then
+			echo "[enigma2.sh] EGL trial or supervisor failed with status 125; returning to framebuffer" >&2
+			RET=3
 		elif [ "${RET}" -eq 143 ]; then
 			echo "[enigma2.sh] EGL trial stopped before confirmation" >&2
 		else

@@ -23,6 +23,17 @@ class EglTrialGraphicsTest(unittest.TestCase):
 			self.assertLess(time.monotonic(), deadline, "timed out waiting for %s" % path.name)
 			time.sleep(0.01)
 
+	def test_stop_signal_exit_policy(self):
+		if EXECUTABLE is None:
+			self.skipTest("requires graphics test executable")
+		for mode, expected in (("working", 0), ("uninitialized", 125), ("closed", 125)):
+			with self.subTest(mode=mode):
+				env = os.environ.copy()
+				env["E2EGL_TEST_STOP_SIGNAL_EXIT"] = mode
+				result = subprocess.run([str(EXECUTABLE)], env=env, stdout=subprocess.PIPE,
+					stderr=subprocess.STDOUT, text=True, errors="replace", timeout=10)
+				self.assertEqual(result.returncode, expected, result.stdout)
+
 	def test_main_rejects_trial_before_graphics_startup(self):
 		if EXECUTABLE is None:
 			self.skipTest("requires Enigma2 executable")
@@ -75,7 +86,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 	def test_supervised_graphics_readiness_and_revocation(self):
 		if EXECUTABLE is None or FONT is None:
 			self.skipTest("requires graphics test executable and font")
-		for scenario in ("approve", "revoke", "resolution", "approved-resolution", "approved-closed", "approved-present-failure",
+		for scenario in ("approve", "revoke", "resolution", "approved-resolution", "approved-closed", "approved-present-failure", "approved-stop-failure",
 			"cancel-ready", "approved-cancel"):
 			with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as state, tempfile.TemporaryFile(mode="w+t") as log:
 				root = Path(state)
@@ -88,6 +99,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 				env.pop("E2EGL_TEST_TRIAL_FATAL", None)
 				env.pop("E2EGL_TEST_TRIAL_CLOSE", None)
 				env.pop("E2EGL_TEST_TRIAL_PRESENT_FAILURE", None)
+				env.pop("E2EGL_TEST_TRIAL_STOP_FAILURE", None)
 				if scenario == "revoke":
 					env["E2EGL_TEST_TRIAL_REVOKE"] = "1"
 				elif scenario in ("resolution", "approved-resolution"):
@@ -98,6 +110,8 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					env["E2EGL_TEST_TRIAL_CLOSE"] = "1"
 				elif scenario == "approved-present-failure":
 					env["E2EGL_TEST_TRIAL_PRESENT_FAILURE"] = "1"
+				elif scenario == "approved-stop-failure":
+					env["E2EGL_TEST_TRIAL_STOP_FAILURE"] = "1"
 				process = subprocess.Popen(
 					[sys.executable, str(SUPERVISOR), "--manual-confirm", "30", str(EXECUTABLE), str(FONT)],
 					env=env, stdout=log, stderr=subprocess.STDOUT,
@@ -107,7 +121,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					self.wait_for(approval, process)
 					self.assertTrue(stat.S_ISFIFO(approval.stat().st_mode))
 					self.assertFalse((root / "confirmed").exists())
-					if scenario in ("approve", "approved-resolution", "approved-closed", "approved-cancel", "approved-present-failure"):
+					if scenario in ("approve", "approved-resolution", "approved-closed", "approved-cancel", "approved-present-failure", "approved-stop-failure"):
 						deadline = time.monotonic() + 5
 						while True:
 							try:
@@ -136,7 +150,8 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					status = process.wait(timeout=45)
 					log.seek(0)
 					output = log.read()
-					self.assertEqual(status, 0 if scenario == "approve" else 124, output)
+					expected_status = 0 if scenario == "approve" else 125 if scenario == "approved-stop-failure" else 124
+					self.assertEqual(status, expected_status, output)
 					expected = {
 						"approve": "Manual confirmation received",
 						"revoke": "Child readiness channel closed or revoked",
@@ -144,11 +159,12 @@ class EglTrialGraphicsTest(unittest.TestCase):
 						"approved-resolution": "Child reported fatal or invalid trial event",
 						"approved-closed": "Child readiness channel closed unexpectedly",
 						"approved-present-failure": "Child reported fatal or invalid trial event",
+						"approved-stop-failure": "Manual confirmation received",
 						"cancel-ready": "Manual cancellation requested",
 						"approved-cancel": "Manual cancellation requested",
 					}
 					self.assertIn(expected[scenario], output)
-					self.assertEqual((root / "confirmed").exists(), scenario in ("approve", "approved-resolution", "approved-closed", "approved-cancel", "approved-present-failure"))
+					self.assertEqual((root / "confirmed").exists(), scenario in ("approve", "approved-resolution", "approved-closed", "approved-cancel", "approved-present-failure", "approved-stop-failure"))
 					self.assertFalse((root / "cancel").exists())
 				finally:
 					if process.poll() is None:

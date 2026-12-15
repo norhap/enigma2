@@ -4,7 +4,13 @@
 #include <cassert>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <vector>
+
+#ifdef ENABLE_GLES_SHADERS
+#include <lib/gdi/egl/gegl_trial_channel.h>
+#include <unistd.h>
+#endif
 
 void testRenderThread(const char *executable);
 void testFontAtlas();
@@ -107,6 +113,21 @@ void checkColors(const char *text, int marked, const std::vector<gRGB> &expected
 
 int main(int argc, char **argv)
 {
+#ifdef ENABLE_GLES_SHADERS
+	if (const char *mode = std::getenv("E2EGL_TEST_STOP_SIGNAL_EXIT")) {
+		gEGLTrialStopSignal signal;
+		if (!std::strcmp(mode, "uninitialized"))
+			signal.requestOrExit();
+		assert(signal.init());
+		if (!std::strcmp(mode, "closed"))
+			assert(close(signal.fd()) == 0);
+		else
+			assert(!std::strcmp(mode, "working"));
+		signal.requestOrExit();
+		assert(signal.consume());
+		return 0;
+	}
+#endif
 	assert(argc == 2);
 	testRenderThread(argv[0]);
 	testFontAtlas();

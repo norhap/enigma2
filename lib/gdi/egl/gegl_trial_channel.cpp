@@ -66,16 +66,29 @@ bool gEGLTrialStopSignal::init()
 	return true;
 }
 
-bool gEGLTrialStopSignal::request()
+bool gEGLTrialStopSignal::tryRequest()
 {
 	if (m_fd < 0) {
-		eWarning("[EGL trial] stop signal is not initialized");
+		errno = EBADF;
 		return false;
 	}
 	if (eventfd_write(m_fd, 1) == 0 || errno == EAGAIN)
 		return true;
+	return false;
+}
+
+bool gEGLTrialStopSignal::request()
+{
+	if (tryRequest())
+		return true;
 	eWarning("[EGL trial] cannot request stop: %s", std::strerror(errno));
 	return false;
+}
+
+void gEGLTrialStopSignal::requestOrExit()
+{
+	if (!tryRequest())
+		_exit(125);
 }
 
 bool gEGLTrialStopSignal::consume()

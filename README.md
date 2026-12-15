@@ -99,6 +99,11 @@ the render observer even if the supervisor notification fails. Requests
 coalesce; the owner must stop the trial and provide an independent fail-safe
 if signaling fails. The notifier and signal must outlive queued callbacks and
 are not connected to the main display or proven against a stalled main loop.
+The explicitly invoked trial-only emergency policy exits the process with
+status 125 if the stop signal cannot be sent, without normal cleanup or
+logging from that path. The launcher treats that status as a failed trial.
+This is not connected to the main renderer and does not prove display release
+or physical framebuffer recovery.
 An isolated helper sends readiness or revocation bytes over the supervisor's
 local socket without blocking or raising SIGPIPE; its caller must stop the
 trial on a send failure and prevent descriptor inheritance across exec. X11
