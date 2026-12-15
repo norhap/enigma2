@@ -20,6 +20,7 @@ class gEGLDC : public gDC
 	std::atomic<bool> m_spinnerActive{false};
 	std::atomic<PresentationState> m_presentationState{PresentationState::unavailable};
 	std::function<void(bool)> m_readinessObserver;
+	std::function<void()> m_presentationFailureObserver;
 	bool m_readinessReported = false;
 	bool m_active = false;
 	bool m_resolutionRejected = false;
@@ -48,6 +49,9 @@ public:
 
 	// Configure before startup; callbacks run synchronously and must not re-enter the DC.
 	bool setReadinessObserver(std::function<void(bool)> observer);
+	// Called on the render thread after readiness is revoked and before EGL
+	// fallback cleanup. It must not re-enter the DC, block or throw.
+	bool setPresentationFailureObserver(std::function<void()> observer);
 	// Provider, fallback captures and surface storage must remain valid until
 	// stop succeeds and queued operations have drained, even if start fails.
 	bool startWindow(INativeWindowProvider &provider,

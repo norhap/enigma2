@@ -67,6 +67,16 @@ bool gEGLDC::setReadinessObserver(std::function<void(bool)> observer)
 	return true;
 }
 
+bool gEGLDC::setPresentationFailureObserver(std::function<void()> observer)
+{
+	if (m_active || m_framebufferHandover) {
+		eWarning("[gEGLDC] cannot change presentation failure observer while active");
+		return false;
+	}
+	m_presentationFailureObserver = std::move(observer);
+	return true;
+}
+
 void gEGLDC::reportReadiness(bool ready)
 {
 	if (m_readinessReported == ready)
@@ -244,7 +254,11 @@ void gEGLDC::exec(const gOpcode *opcode)
 	gDC::exec(opcode);
 	if (flush) {
 		m_presentationState.store(PresentationState::unavailable);
-		const bool success = m_presenter.present(*m_surface, [this]() { reportReadiness(false); });
+		const bool success = m_presenter.present(*m_surface, [this]() {
+			reportReadiness(false);
+			if (m_presentationFailureObserver)
+				m_presentationFailureObserver();
+		});
 		m_presentationState.store(!success ? PresentationState::unavailable :
 			m_presenter.usingFallback() ? PresentationState::fallback : PresentationState::egl);
 		reportReadiness(success && !m_presenter.usingFallback());

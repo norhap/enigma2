@@ -296,6 +296,13 @@ void testEglNative(gRC &rc)
 		if (trialContinuePath)
 			assert(trialChannel.notify(ready));
 	}));
+	int presentationFailures = 0;
+	assert(dc->setPresentationFailureObserver([&]() {
+		++presentationFailures;
+		assert(!dc->isPresentingEGL());
+		if (trialContinuePath && std::getenv("E2EGL_TEST_TRIAL_PRESENT_FAILURE"))
+			assert(trialChannel.notifyFatal());
+	}));
 	X11TestWindow dcWindow;
 	std::vector<uint32_t> fallbackPixels(16 * 16 * 2, 0);
 	gUnmanagedSurface firstPage(16, 16, 32);
@@ -330,6 +337,7 @@ void testEglNative(gRC &rc)
 		assert(readiness.empty());
 		expectNoReadinessByte();
 		assert(!dc->setReadinessObserver({}));
+		assert(!dc->setPresentationFailureObserver({}));
 	});
 	assert(!dc->stop());
 	{
@@ -408,9 +416,20 @@ void testEglNative(gRC &rc)
 		std::this_thread::sleep_for(std::chrono::seconds(5));
 		assert(false && "supervisor did not stop the disconnected trial");
 	}
+	if (trialContinuePath && std::getenv("E2EGL_TEST_TRIAL_PRESENT_FAILURE")) {
+		rc.invoke([&]() { glEnable(0); });
+		{
+			gPainter painter(dc);
+			painter.flush();
+		}
+		rc.invoke([&]() { assert(presentationFailures == 1); });
+		std::this_thread::sleep_for(std::chrono::seconds(5));
+		assert(false && "supervisor did not stop the failed EGL trial");
+	}
 	rc.invoke([&]() {
 		assert(dc->stop() && !dc->isPresentingEGL());
 		assert(readiness.size() == 2 && !readiness[1]);
+		assert(presentationFailures == 0);
 		expectReadinessByte(0x00);
 	});
 	if (trialContinuePath && std::getenv("E2EGL_TEST_TRIAL_REVOKE"))
@@ -430,6 +449,7 @@ void testEglNative(gRC &rc)
 		dcWindow.onSuspend = [&]() {
 			assert(!dc->isPresentingEGL());
 			assert(readiness.size() == 4 && !readiness[3]);
+			assert(presentationFailures == 1);
 			expectReadinessByte(0x00);
 		};
 		dcWindow.failSuspend = true;
@@ -487,6 +507,7 @@ void testEglNative(gRC &rc)
 		assert(fallbackPixels[16 * 16 + 1 * 16 + 1] == 0xffff0000);
 		assert(dc->stop());
 		assert(readiness.size() == 4 && dc->setReadinessObserver({}));
+		assert(dc->setPresentationFailureObserver({}));
 		assert(close(readinessSockets[0]) == 0);
 		assert(!sendEGLTrialReadiness(readinessSockets[1], true));
 		assert(close(readinessSockets[1]) == 0);
