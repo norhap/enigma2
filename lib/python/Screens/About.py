@@ -3,8 +3,9 @@ from os import listdir, remove
 from os.path import getmtime, isfile, join
 from glob import glob
 from locale import format_string
-from requests import get
+from requests import exceptions, get
 from PIL import Image
+from twisted.internet.threads import deferToThread
 import skin
 from skin import parameters
 from Screens.HelpMenu import HelpableScreen
@@ -56,6 +57,17 @@ def getTypeTuner():
 	}
 	if getProcInfoTypeTuner():
 		return "%s - %s" % (getProcInfoTypeTuner(), typetuner.get(getProcInfoTypeTuner()))
+
+
+def getPublicNetworkInformation():
+	data = geolocation.getGeolocationData(fields="isp,org,mobile,proxy,query", useCache=True)
+	address = data.get("query")
+	if not address:
+		try:
+			address = get("http://api.ipify.org?format=json/", timeout=(3, 2)).content.decode()
+		except (exceptions.RequestException, UnicodeDecodeError) as err:
+			print("[About] Unable to retrieve public IPv4 address: %s" % err)
+	return data, address
 
 
 class InformationBase(Screen, HelpableScreen):
@@ -473,51 +485,7 @@ class Geolocation(Screen):
 		self["lab4"] = StaticText(_("Sources are available at:"))
 		self["lab5"] = StaticText(_("https://github.com/norhap"))
 		self["key_red"] = Button(_("Close"))
-		GeolocationText = _("Information about your Geolocation data") + "\n"
-		GeolocationText += "\n"
-		try:
-			geolocationData = geolocation.getGeolocationData(fields="continent,country,regionName,city,timezone,currency,lat,lon", useCache=True)
-			continent = geolocationData.get("continent", None)
-			if isinstance(continent, str):
-				continent = str(continent)
-			if continent:
-				GeolocationText += _("Continent: ") + "\t" + continent + "\n"
-			country = geolocationData.get("country", None)
-			if isinstance(country, str):
-				country = str(country)
-			if country:
-				GeolocationText += _("Country: ") + "\t" + country + "\n"
-			state = geolocationData.get("regionName", None)
-			if isinstance(state, str):
-				state = str(state)
-			if state:
-				GeolocationText += _("State: ") + "\t" + state + "\n"
-			city = geolocationData.get("city", None)
-			if isinstance(city, str):
-				city = str(city)
-			if city:
-				GeolocationText += _("City: ") + "\t" + city + "\n"
-			GeolocationText += "\n"
-			timezone = geolocationData.get("timezone", None)
-			if isinstance(timezone, str):
-				timezone = str(timezone)
-			if timezone:
-				GeolocationText += _("Timezone: ") + "\t" + timezone + "\n"
-			currency = geolocationData.get("currency", None)
-			if isinstance(currency, str):
-				currency = str(currency)
-			if currency:
-				GeolocationText += _("Currency: ") + "\t" + currency + "\n"
-			GeolocationText += "\n"
-			latitude = geolocationData.get("lat", None)
-			if float(latitude):
-				GeolocationText += _("Latitude: ") + "\t" + str(float(latitude)) + "\n"
-			longitude = geolocationData.get("lon", None)
-			if float(longitude):
-				GeolocationText += _("Longitude: ") + "\t" + str(float(longitude)) + "\n"
-			self["AboutScrollLabel"] = ScrollLabel(GeolocationText)
-		except Exception:
-			self["AboutScrollLabel"] = ScrollLabel(_("Requires internet connection"))
+		self["AboutScrollLabel"] = ScrollLabel(_("Loading information, please wait..."))
 		self["actions"] = ActionMap(["ColorActionsAbout", "SetupActions", "DirectionActions"], {
 			"red": self.close,
 			"ok": self.close,
@@ -531,6 +499,27 @@ class Geolocation(Screen):
 			"rightUp": self.doNothing,
 			"leftUp": self.doNothing
 		})
+		deferred = deferToThread(geolocation.getGeolocationData, fields="continent,country,regionName,city,timezone,currency,lat,lon", useCache=True)
+		deferred.addCallbacks(self.geolocationReady, self.geolocationFailed)
+
+	def geolocationReady(self, data):
+		if "AboutScrollLabel" not in self:
+			return
+		if not data:
+			self["AboutScrollLabel"].setText(_("Requires internet connection"))
+			return
+		text = _("Information about your Geolocation data") + "\n\n"
+		for key, label in (("continent", _("Continent: ")), ("country", _("Country: ")), ("regionName", _("State: ")),
+			("city", _("City: ")), ("timezone", _("Timezone: ")), ("currency", _("Currency: ")),
+			("lat", _("Latitude: ")), ("lon", _("Longitude: "))):
+			value = data.get(key)
+			if value is not None and value != "":
+				text += label + "\t" + str(value) + "\n"
+		self["AboutScrollLabel"].setText(text)
+
+	def geolocationFailed(self, failure):
+		print("[About] Unable to retrieve geolocation data: %s" % failure)
+		self.geolocationReady({})
 
 	def doNothing(self):
 		pass
@@ -762,7 +751,7 @@ class SystemNetworkInfo(Screen):
 			except:
 				pass
 			self.resetList()
-			self.onClose.append(self.cleanup)
+		self.onClose.append(self.cleanup)
 		self.onLayoutFinish.append(self.updateStatusbar)
 
 	def createScreen(self):
@@ -808,7 +797,10 @@ class SystemNetworkInfo(Screen):
 				if 'hwaddr' in wlan3:
 					self.AboutText += _("MAC:") + "\t" + "\t" + wlan3['hwaddr'] + "\n"
 				self.iface = 'wlan3'
-			rx_bytes, tx_bytes = about.getIfTransferredData(self.iface)
+			transferred = about.getIfTransferredData(self.iface)
+			if transferred is None:
+				print("[About] No transfer counters available for %s" % self.iface)
+			rx_bytes, tx_bytes = transferred or ("", "")
 			if rx_bytes[2:3] and not rx_bytes[3:4]:
 				self.AboutText += _("Bytes received:") + "\t" + rx_bytes + " Bytes" + "\n"
 			elif rx_bytes[3:4] and not rx_bytes[4:5]:
@@ -853,36 +845,30 @@ class SystemNetworkInfo(Screen):
 			else:
 				if tx_bytes[0:1] > str(0):
 					self.AboutText += "\n" + _("Bytes sent:") + "\t" + tx_bytes + "\t" + tx_bytes[0:3] + " (GB)" + "\n"
-			geolocationData = geolocation.getGeolocationData(fields="isp,org,mobile,proxy,query", useCache=True)
-			ipv4address = geolocationData.get("query", None)
-			self.AboutText += "\n"
-			if geolocationData.get("isp", None):
-				self.AboutText += _("ISP: ") + "\t" + "\t" + geolocationData.get("isp", None) + " " + geolocationData.get("org", None) + "\n" if geolocationData.get("org", None) else _("ISP: ") + "\t" + "\t" + geolocationData.get("isp", None) + "\n"
-			else:
-				self.AboutText += _("ISP: ") + "\t" + "\t" + _("None") + "\n"
-			self.AboutText += _("Mobile: ") + "\t" + "\t" + _("Yes") + "\n" if geolocationData.get("mobile", False) else _("Mobile: ") + "\t" + "\t" + _("No") + "\n"
-			self.AboutText += _("Proxy: ") + "\t" + "\t" + _("Yes") + "\n" if geolocationData.get("proxy", False) else _("Proxy: ") + "\t" + "\t" + _("No") + "\n"
-			if ipv4address:  # get IPv4
-				self.AboutText += _("IPv4 public address:") + "\t" + ipv4address + "\n"
-			else:
-				try:
-					ip = get("http://api.ipify.org?format=json/", timeout=(3, 2))  # FREE ALTERNATIVE https://reallyfreegeoip.org/json/
-					ipv4address = ip.content.decode()  # get IPv4
-				except Exception:
-					ipv4address = _("None")
-				self.AboutText += _("IPv4 public address:") + "\t" + str(ipv4address) + "\n"
-				# try:
-				# 	ip = get("https://freeipapi.com/api/json/")  # FREE ALTERNATIVE https://freeipapi.com/api/json/
-				# 	from json import loads
-				# 	dictionary = loads(ip.content)
-				# 	ipv4address = dictionary.get("ipAddress", "")  # get IPv4
-				# 	self.AboutText += _("IPv4 public address:") + "\t" + str(ipv4address) + "\n"
-				# except Exception:
-				# 	pass
-			self.console.ePopen(['/sbin/ifconfig ' + self.iface] if not fileHas("/etc/inetd.conf", "tcp6") else ['/sbin/ifconfig ' + self.iface], self.getIPv6Address)
+			self["AboutScrollLabel"].setText(self.AboutText)
+			deferred = deferToThread(getPublicNetworkInformation)
+			deferred.addCallbacks(self.publicNetworkInformationReady, self.publicNetworkInformationFailed)
+			self.console.ePopen(['/sbin/ifconfig ' + self.iface], self.getIPv6Address)
 			self.console.ePopen(['ethtool ' + self.iface], self.SpeedFinished)
 		else:
 			self.exit()
+
+	def publicNetworkInformationReady(self, result):
+		if not hasattr(self, "AboutText"):
+			return
+		data, address = result
+		isp = data.get("isp") or _("None")
+		if data.get("org"):
+			isp += " " + data["org"]
+		self.AboutText += "\n" + _("ISP: ") + "\t\t" + isp + "\n"
+		self.AboutText += _("Mobile: ") + "\t\t" + (_("Yes") if data.get("mobile") else _("No")) + "\n"
+		self.AboutText += _("Proxy: ") + "\t\t" + (_("Yes") if data.get("proxy") else _("No")) + "\n"
+		self.AboutText += _("IPv4 public address:") + "\t" + (str(address) if address else _("None")) + "\n"
+		self["AboutScrollLabel"].setText(self.AboutText)
+
+	def publicNetworkInformationFailed(self, failure):
+		print("[About] Unable to retrieve public network information: %s" % failure)
+		self.publicNetworkInformationReady(({}, None))
 
 	def getIPv6Address(self, result, retval, extra_args):
 		if hasattr(self, "AboutText"):
@@ -896,7 +882,7 @@ class SystemNetworkInfo(Screen):
 					else:
 						ipv6address = line.split('/')[0].replace("inet6 addr: ", "").replace(" ", "")
 						self.AboutText += _("IPv6 address prefix:") + "\t" + ipv6address + "\n"
-		self["AboutScrollLabel"].setText(self.AboutText)
+			self["AboutScrollLabel"].setText(self.AboutText)
 
 	def SpeedFinished(self, result, retval, extra_args):
 		if hasattr(self, "AboutText"):

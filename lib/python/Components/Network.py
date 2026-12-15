@@ -3,8 +3,10 @@ from enigma import eConsoleAppContainer
 
 from os import listdir, unlink, symlink, remove
 from os.path import basename, exists, isdir, isfile, realpath, islink
+from ipaddress import IPv6Address
 import re
 import netifaces as ni
+from subprocess import call
 from Components.Console import Console
 from Components.PluginComponent import plugins
 from Plugins.Plugin import PluginDescriptor
@@ -65,8 +67,17 @@ class Network:
 
 	def getInterfaces(self, callback=None):
 		self.configuredInterfaces = []
-		for device in self.getInstalledAdapters():
-			self.getAddrInet(device, callback)
+		devices = self.getInstalledAdapters()
+		for device in list(self.ifaces):
+			if device not in devices:
+				del self.ifaces[device]
+		for device in devices:
+			self.getAddrInet(device, None)
+		if not devices:
+			self.config_ready = True
+			self.msgPlugins()
+		if callback is not None:
+			callback(bool(devices))
 
 	# helper function
 	def regExpMatch(self, pattern, string):
@@ -82,17 +93,34 @@ class Network:
 		return [int(n) for n in ip.split('.')]
 
 	def getAddrInet(self, iface, callback):
-		data = {'up': False, 'dhcp': False, 'preup': False, 'predown': False}
+		data = {'up': False, 'dhcp': True, 'preup': False, 'predown': False,
+			'ip': [0, 0, 0, 0], 'netmask': [0, 0, 0, 0], 'gateway': [0, 0, 0, 0]}
 		try:
 			print("[Network] Read /sys/class/net/%s/flags" % iface)
-			data['up'] = int(open('/sys/class/net/%s/flags' % iface).read().strip(), 16) & 1 == 1
+			with open('/sys/class/net/%s/flags' % iface) as flags:
+				data['up'] = int(flags.read().strip(), 16) & 1 == 1
 			self.configuredInterfaces.append(iface)
+		except (OSError, ValueError) as err:
+			print("[Network] Unable to read interface flags for %s: %s" % (iface, err))
+		try:
 			nit = ni.ifaddresses(iface)
-			data['ip'] = self.convertIP(nit[ni.AF_INET][0]['addr'])  # ipv4
-			data['netmask'] = self.convertIP(nit[ni.AF_INET][0]['netmask'])
-			data['bcast'] = self.convertIP(nit[ni.AF_INET][0]['broadcast'])
-			data['mac'] = nit[ni.AF_LINK][0]['addr']  # mac
-			data['gateway'] = self.convertIP(ni.gateways()['default'][ni.AF_INET][0])  # default gw
+			ipv4 = (nit.get(ni.AF_INET) or [{}])[0]
+			for key, source in (('ip', 'addr'), ('netmask', 'netmask'), ('bcast', 'broadcast')):
+				if source in ipv4:
+					data[key] = self.convertIP(ipv4[source])
+			if 'addr' in ipv4:
+				data['dhcp'] = False
+			if ni.AF_LINK in nit and nit[ni.AF_LINK]:
+				data['mac'] = nit[ni.AF_LINK][0].get('addr')
+		except (OSError, ValueError, IndexError, KeyError) as err:
+			print("[Network] Unable to read addresses for %s: %s" % (iface, err))
+		try:
+			gateway = ni.gateways().get('default', {}).get(ni.AF_INET)
+			if gateway and len(gateway) > 1 and gateway[1] == iface:
+				data['gateway'] = self.convertIP(gateway[0])
+		except (OSError, ValueError, IndexError) as err:
+			print("[Network] Unable to read the default gateway: %s" % err)
+		try:
 			disable_ipv6 = "/proc/sys/net/ipv6/conf/all/disable_ipv6"
 			enable_ipv6 = "/etc/enigma2/ipv6"
 			if not isfile(enable_ipv6) and isfile(disable_ipv6):
@@ -110,11 +138,8 @@ class Network:
 				else:
 					if fileContains("/etc/crontab", f"ifup -v {eth}"):
 						eConsoleAppContainer().execute(f"sed -i '/@reboot root ifup -v {eth}/d' /etc/crontab")
-		except:
-			data['dhcp'] = True
-			data['ip'] = [0, 0, 0, 0]
-			data['netmask'] = [0, 0, 0, 0]
-			data['gateway'] = [0, 0, 0, 0]
+		except OSError as err:
+			print("[Network] Unable to apply IPv6 or Wake-on-LAN settings: %s" % err)
 		self.ifaces[iface] = data
 		self.loadNetworkConfig(iface, callback)
 
@@ -143,13 +168,8 @@ class Network:
 					lines.append(f"auto {ifacename}")
 			if iface['dhcp']:
 				if BoxInfo.getItem("WakeOnLAN"):
-					if config.network.wol.value:
-						if "eth" in ifacename:
-							lines.append(f"iface {ifacename} inet dhcp")
-							lines.append("udhcpc_opts -S -T6 -t10")
-					else:
-						lines.append(f"iface {ifacename} inet dhcp")
-						lines.append("udhcpc_opts -S -T6 -t10")
+					lines.append(f"iface {ifacename} inet dhcp")
+					lines.append("udhcpc_opts -S -T6 -t10")
 				else:
 					if iface["up"]:
 						lines.append(f"iface {ifacename} inet dhcp")
@@ -183,24 +203,27 @@ class Network:
 				for nameserver in iface["dns-nameservers"]:
 					lines.append(f"{tuple(nameserver)}.{tuple(nameserver)}.{tuple(nameserver)}.{tuple(nameserver)}")
 		lines.append("")
-		fileWriteLines(self.networkConfigFile, lines, source=MODULE_NAME)
+		if not fileWriteLines(self.networkConfigFile, lines, source=MODULE_NAME):
+			return False
 		self.configuredNetworkAdapters = self.configuredInterfaces
 		self.writeNameserverConfig()
+		return True
 
 	def writeNameserverConfig(self):
-		var_run_resolvconf = False
+		openresolv = fileContains("/etc/resolvconf.conf", "resolv_conf=/var/run/resolv.conf")
+		var_run_resolvconf = exists(self.varResolvFile) or (
+			islink(self.resolvFile) and realpath(self.resolvFile) == realpath(self.varResolvFile)) or openresolv
 		use_dhcp_for_dns = False
-		if exists(self.varResolvFile):
-			with open(self.varResolvFile) as f:
-				if f.read().find("nameserver") > 0:
-					var_run_resolvconf = True
 		for iface in sorted(self.ifaces.keys()):
 			if self.ifaces[iface]["up"] and self.ifaces[iface]["dhcp"]:
 				use_dhcp_for_dns = True
 				break
 		if use_dhcp_for_dns and var_run_resolvconf and config.usage.dns.value == "dhcp-router":
-			if not islink(self.resolvFile):
-				if exists(self.resolvFile):
+			linked = islink(self.resolvFile)
+			if not linked or (openresolv and realpath(self.resolvFile) != realpath(self.varResolvFile)):
+				if linked:
+					unlink(self.resolvFile)
+				elif exists(self.resolvFile):
 					remove(self.resolvFile)
 				symlink(self.varResolvFile, self.resolvFile)
 		else:
@@ -524,15 +547,20 @@ class Network:
 		self.commands.append("rm -f /var/run/udhcpc*")
 		self.commands.append(self.networking_initd + " start")
 		self.commands.append(self.avahi_daemon + " start")
-		self.restartConsole.eBatch(self.commands, self.restartNetworkFinished, callback, debug=True)
+		self.restartConsole.eBatch(self.commands, self.restartNetworkFinished, callback, debug=True, withResults=True)
 
-	def restartNetworkFinished(self, extra_args):
+	def restartNetworkFinished(self, extra_args, results):
 		(callback) = extra_args
 		if callback is not None:
-			try:
-				callback(True)
-			except:
-				pass
+			optional = (self.avahi_daemon + " stop", self.avahi_daemon + " start", "killall -9 udhcpc", "rm -f /var/run/udhcpc*")
+
+			def required(command):
+				if command in optional:
+					return False
+				if isinstance(command, tuple) and command[0] == self.ifdown_bin:
+					return bool(self.getAdapterAttribute(command[-1], "up"))
+				return True
+			callback(all(retval == 0 for command, retval in results if required(command)))
 
 	def getLinkState(self, iface, callback):
 		self.linkConsole.ePopen((self.ethtool_bin, self.ethtool_bin, iface), self.getLinkStateFinished, callback)
@@ -568,13 +596,15 @@ class Network:
 	def checkforInterface(self, iface):
 		if self.getAdapterAttribute(iface, 'up') is True:
 			return True
-		else:
-			ret = Console().ePopen(self.ifconfig_bin + " " + iface + " up")
-			Console().ePopen(self.ifconfig_bin + " " + iface + " down")
-			if ret == 0:
-				return True
-			else:
-				return False
+		try:
+			up = call([self.ifconfig_bin, iface, "up"])
+			down = call([self.ifconfig_bin, iface, "down"])
+			if up or down:
+				print("[Network] Interface check for %s failed: up=%s, down=%s" % (iface, up, down))
+			return up == 0 and down == 0
+		except OSError as err:
+			print("[Network] Unable to check interface %s: %s" % (iface, err))
+			return False
 
 	def checkDNSLookup(self, statecallback):
 		self.DnsState = 0
@@ -593,17 +623,72 @@ class Network:
 				if not self.dnsConsole.appContainers:
 					statecallback(self.DnsState)
 
+	def isPreparedWlanOnly(self, iface):
+		marker = "/run/enigma2-wlan-prepared/" + iface
+		if not isfile(marker) or not self.isWirelessInterface(iface):
+			return False
+		if any(exists(path) for path in (
+			"/var/run/udhcpc.%s.pid" % iface,
+			"/var/run/dhclient.%s.pid" % iface,
+			"/var/run/dhcpcd-%s.pid" % iface,
+			"/var/run/wpa_supplicant/" + iface,
+		)):
+			return False
+		try:
+			try:
+				with open("/var/run/ifstate") as state:
+					if any(line.split("=", 1)[0].strip() == iface for line in state):
+						return False
+			except FileNotFoundError:
+				pass
+			addresses = ni.ifaddresses(iface)
+			if addresses.get(ni.AF_INET):
+				return False
+			if any(not IPv6Address(entry["addr"].split("%", 1)[0]).is_link_local for entry in addresses.get(ni.AF_INET6, [])):
+				return False
+		except (OSError, ValueError, KeyError) as err:
+			print("[Network] Cannot verify prepared WLAN %s: %s" % (iface, err))
+			return False
+		return True
+
+	def forgetPreparedWlan(self, iface):
+		try:
+			unlink("/run/enigma2-wlan-prepared/" + iface)
+		except FileNotFoundError:
+			pass
+		except OSError as err:
+			print("[Network] Cannot remove prepared WLAN state for %s: %s" % (iface, err))
+
 	def deactivateInterface(self, ifaces, callback=None):
 		self.config_ready = False
 		self.msgPlugins()
 		commands = []
+		linkDownIfaces = []
 
 		def buildCommands(iface):
-			commands.append((self.ifdown_bin, self.ifdown_bin, "-f", iface))
+			if self.isPreparedWlanOnly(iface):
+				print("[Network] Deactivating scan-only WLAN %s without ifdown" % iface)
+			else:
+				commands.append((self.ifdown_bin, self.ifdown_bin, "-f", iface))
+				pidfile = "/var/run/udhcpc.%s.pid" % iface
+				if exists(pidfile):
+					waitForDhcp = (
+						'i=0; while [ -e "$1" ]; do '
+						'if ! read -r pid < "$1"; then '
+						'[ -e "$1" ] || exit 0; echo "Cannot read DHCP pidfile $1" >&2; exit 1; fi; '
+						'case "$pid" in ""|*[!0-9]*) echo "Invalid DHCP pidfile $1" >&2; exit 1;; esac; '
+						'[ -d "/proc/$pid" ] || exit 0; '
+						'if [ "$i" -ge 50 ]; then echo "Timed out waiting for DHCP client $pid" >&2; exit 1; fi; '
+						'sleep 0.1 || exit 1; i=$((i + 1)); done'
+					)
+					commands.append(("/bin/sh", "/bin/sh", "-c", waitForDhcp, "wait-udhcpc", pidfile))
 			commands.append((self.ip_bin, self.ip_bin, "addr", "flush", "dev", iface, "scope", "global"))
 			# wpa_supplicant sometimes doesn't quit properly on SIGTERM
 			if exists('/var/run/wpa_supplicant/' + iface):
 				commands.append("wpa_cli -i" + iface + " terminate")
+			if iface.startswith("eth") or self.isWirelessInterface(iface):
+				commands.append((self.ip_bin, self.ip_bin, "link", "set", "dev", iface, "down"))
+				linkDownIfaces.append(iface)
 
 		if isinstance(ifaces, (list, tuple)):
 			for iface in ifaces:
@@ -615,13 +700,33 @@ class Network:
 					callback(True)
 				return
 			buildCommands(ifaces)
-		self.deactivateInterfaceConsole.eBatch(commands, self.deactivateInterfaceFinished, (ifaces, callback), debug=True)
-
-	def deactivateInterfaceFinished(self, extra_args):
-		(ifaces, callback) = extra_args
-		if not self.deactivateInterfaceConsole.appContainers:
+		if not commands:
 			if callback is not None:
 				callback(True)
+			return
+		self.deactivateInterfaceConsole.eBatch(commands, self.deactivateInterfaceFinished, (ifaces, callback, linkDownIfaces), debug=True, withResults=True)
+
+	def deactivateInterfaceFinished(self, extra_args, results):
+		(ifaces, callback, linkDownIfaces) = extra_args
+		if not self.deactivateInterfaceConsole.appContainers:
+			success = all(retval == 0 for command, retval in results if not (isinstance(command, str) and command.startswith("wpa_cli ")))
+			if success:
+				for iface in linkDownIfaces:
+					try:
+						with open("/sys/class/net/%s/flags" % iface) as flags:
+							if int(flags.read().strip(), 16) & 1:
+								print("[Network] Interface %s is still up after deactivation" % iface)
+								success = False
+					except (OSError, ValueError) as err:
+						print("[Network] Unable to verify deactivation of %s: %s" % (iface, err))
+						success = False
+			if success:
+				for iface in ifaces if isinstance(ifaces, (list, tuple)) else (ifaces,):
+					self.forgetPreparedWlan(iface)
+			if not success or callback is None:
+				self.getInterfaces()
+			if callback is not None:
+				callback(success)
 
 	def activateInterface(self, iface, callback=None):
 		if self.config_ready:
@@ -633,16 +738,18 @@ class Network:
 			return
 		commands = []
 		commands.append((self.ifup_bin, self.ifup_bin, iface))
-		self.activateInterfaceConsole.eBatch(commands, self.activateInterfaceFinished, callback, debug=True)
+		self.activateInterfaceConsole.eBatch(commands, self.activateInterfaceFinished, (iface, callback), debug=True, withResults=True)
 
-	def activateInterfaceFinished(self, extra_args):
-		callback = extra_args
+	def activateInterfaceFinished(self, extra_args, results):
+		iface, callback = extra_args
 		if not self.activateInterfaceConsole.appContainers:
+			success = all(retval == 0 for command, retval in results)
+			if success:
+				self.forgetPreparedWlan(iface)
+			if not success or callback is None:
+				self.getInterfaces()
 			if callback is not None:
-				try:
-					callback(True)
-				except:
-					pass
+				callback(success)
 
 	def sysfsPath(self, iface):
 		try:
