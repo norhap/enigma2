@@ -36,7 +36,7 @@ class EglTrialLauncherTest(unittest.TestCase):
 		path.chmod(0o755)
 		return path
 
-	def run_launcher(self, body):
+	def run_launcher(self, body, timeout=5):
 		functions = "\n".join(launcher_function(name) for name in ("prepare_egl_trial", "finish_egl_trial", "run_enigma"))
 		env = os.environ.copy()
 		env.update({
@@ -54,7 +54,7 @@ class EglTrialLauncherTest(unittest.TestCase):
 			"TRIAL_TEST_PYTHON": sys.executable,
 			"TRIAL_TEST_SUPERVISOR": str(SUPERVISOR),
 		})
-		return subprocess.run(["sh", "-c", functions + "\n" + body], env=env, capture_output=True, text=True, timeout=5)
+		return subprocess.run(["sh", "-c", functions + "\n" + body], env=env, capture_output=True, text=True, timeout=timeout)
 
 	def test_default_start_cannot_inherit_trial_mode(self):
 		result = self.run_launcher("prepare_egl_trial; (run_enigma); RET=$?; finish_egl_trial; echo result=$RET")
@@ -123,16 +123,33 @@ class EglTrialLauncherTest(unittest.TestCase):
 		self.make_executable("egl_trial_supervisor.py", '#!/bin/sh\nexec "$TRIAL_TEST_PYTHON" "$TRIAL_TEST_SUPERVISOR" "$@"\n')
 		self.make_executable(
 			"enigma2",
-			"#!/usr/bin/env python3\nimport os\n"
+			"#!/usr/bin/env python3\nimport os,time\n"
 			"assert os.environ['E2EGL_TRIAL_ACTIVE'] == '1'\n"
 			"os.write(int(os.environ['E2EGL_CONFIRM_FD']), b'\\x01')\n"
-			"assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'\n",
+			"assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'\n"
+			"deadline = time.monotonic() + 4\n"
+			"done = os.path.join(os.environ['sysconfdir'], 'operator-done')\n"
+			"while not os.path.exists(done) and time.monotonic() < deadline: time.sleep(0.01)\n"
+			"assert os.path.exists(done)\n",
 		)
 		self.request.touch()
-		result = self.run_launcher("prepare_egl_trial; (run_enigma); RET=$?; finish_egl_trial; echo result=$RET")
+		result = self.run_launcher(
+			"prepare_egl_trial; "
+			"(i=0; while [ ! -p \"$EGL_TRIAL_DIR/approve\" ]; do "
+			"[ \"$i\" -lt 300 ] || exit 1; i=$((i + 1)); sleep 0.01; done; "
+			"[ ! -e \"$EGL_TRIAL_DIR/confirmed\" ] || exit 1; "
+			"printf '\\001' > \"$EGL_TRIAL_DIR/approve\"; "
+			"i=0; while [ ! -f \"$EGL_TRIAL_DIR/confirmed\" ]; do "
+			"[ \"$i\" -lt 300 ] || exit 1; i=$((i + 1)); sleep 0.01; done; "
+			": > \"$sysconfdir/operator-done\") & operator=$!; "
+			"(run_enigma); RET=$?; wait \"$operator\" || echo operator-failed; "
+			"finish_egl_trial; echo result=$RET",
+			timeout=8,
+		)
 		self.assertEqual(result.returncode, 0, result.stderr)
 		self.assertIn("result=0", result.stdout)
-		self.assertIn("Confirmation received", result.stderr)
+		self.assertNotIn("operator-failed", result.stdout)
+		self.assertIn("Manual confirmation received", result.stderr)
 		self.assertFalse(self.request.exists())
 		self.assertFalse(list(self.root.glob("enigma2-egl-trial.*")))
 
