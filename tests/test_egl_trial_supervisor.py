@@ -31,6 +31,17 @@ class EglTrialSupervisorTest(unittest.TestCase):
 		self.assertEqual(result.returncode, 0, result.stderr)
 		self.assertEqual(result.stdout.strip(), "confirmed")
 
+	def test_readiness_channel_accepts_nonblocking_socket_send(self):
+		result = self.run_trial(
+			"import os,socket,time; "
+			"s=socket.socket(fileno=int(os.environ['E2EGL_CONFIRM_FD'])); "
+			"assert s.send(b'\\x01', socket.MSG_DONTWAIT | socket.MSG_NOSIGNAL) == 1; "
+			"assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'; "
+			"time.sleep(0.7)",
+			timeout=0.5,
+		)
+		self.assertEqual(result.returncode, 0, result.stderr)
+
 	def test_unconfirmed_child_is_stopped(self):
 		result = self.run_trial("import time; time.sleep(20)", timeout=0.2)
 		self.assertEqual(result.returncode, 124, result.stderr)

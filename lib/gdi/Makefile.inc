@@ -57,6 +57,8 @@ gdi_libenigma_gdi_a_SOURCES += \
 	gdi/egl/gegl_fallback_presenter.h \
 	gdi/egl/gegl_dc.cpp \
 	gdi/egl/gegl_dc.h \
+	gdi/egl/gegl_trial_channel.cpp \
+	gdi/egl/gegl_trial_channel.h \
 	gdi/egl/gegl_framebuffer_handover.cpp \
 	gdi/egl/gegl_framebuffer_handover.h \
 	gdi/egl/gframebuffer_copy.cpp \

@@ -4,6 +4,7 @@ import argparse
 import os
 import select
 import signal
+import socket
 import stat
 import subprocess
 import sys
@@ -31,7 +32,8 @@ def supervise(command, timeout, manual_confirm=False):
 		except (OSError, ValueError) as error:
 			print("[EGL trial] Manual confirmation unavailable: %s" % error, file=sys.stderr)
 			return 125
-	confirm_read, confirm_write = os.pipe()
+	reader, writer = socket.socketpair()
+	confirm_read, confirm_write = reader.detach(), writer.detach()
 	ack_read, ack_write = os.pipe()
 	if "E2EGL_CHILD_LD_PRELOAD" in env:
 		env["LD_PRELOAD"] = env.pop("E2EGL_CHILD_LD_PRELOAD")

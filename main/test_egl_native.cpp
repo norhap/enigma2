@@ -1,6 +1,7 @@
 #include <lib/gdi/egl/gegl_presenter.h>
 #include <lib/gdi/egl/gegl_fallback_presenter.h>
 #include <lib/gdi/egl/gegl_dc.h>
+#include <lib/gdi/egl/gegl_trial_channel.h>
 #include <lib/gdi/egl/gegl_framebuffer_handover.h>
 #include <lib/gdi/egl/gframebuffer_copy.h>
 #include <lib/gdi/egl/gles_version.h>
@@ -9,12 +10,15 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <cassert>
+#include <cerrno>
 #include <cstdint>
 #include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
+#include <sys/socket.h>
 #include <thread>
+#include <unistd.h>
 #include <vector>
 
 #ifdef NDEBUG
@@ -262,7 +266,22 @@ void testEglNative(gRC &rc)
 	ePtr<gPixmap> pixmap = new gPixmap(&cpuSurface);
 	ePtr<gEGLDC> dc = new gEGLDC(pixmap);
 	std::vector<bool> readiness;
-	assert(dc->setReadinessObserver([&](bool ready) { readiness.push_back(ready); }));
+	int readinessSockets[2];
+	assert(socketpair(AF_UNIX, SOCK_STREAM, 0, readinessSockets) == 0);
+	auto expectReadinessByte = [&](unsigned char expected) {
+		unsigned char received = 0xff;
+		assert(recv(readinessSockets[0], &received, 1, MSG_DONTWAIT) == 1);
+		assert(received == expected);
+	};
+	auto expectNoReadinessByte = [&]() {
+		unsigned char received = 0xff;
+		assert(recv(readinessSockets[0], &received, 1, MSG_DONTWAIT) == -1);
+		assert(errno == EAGAIN || errno == EWOULDBLOCK);
+	};
+	assert(dc->setReadinessObserver([&](bool ready) {
+		readiness.push_back(ready);
+		assert(sendEGLTrialReadiness(readinessSockets[1], ready));
+	}));
 	X11TestWindow dcWindow;
 	std::vector<uint32_t> fallbackPixels(16 * 16 * 2, 0);
 	gUnmanagedSurface firstPage(16, 16, 32);
@@ -294,6 +313,7 @@ void testEglNative(gRC &rc)
 		assert(dc->startWindow(dcWindow, dcFallback));
 		assert(!dc->usingFallback() && !dc->lastPresentSucceeded() && !dc->isPresentingEGL());
 		assert(readiness.empty());
+		expectNoReadinessByte();
 		assert(!dc->setReadinessObserver({}));
 	});
 	assert(!dc->stop());
@@ -309,10 +329,13 @@ void testEglNative(gRC &rc)
 	rc.invoke([&]() {
 		assert(dc->lastPresentSucceeded() && !dc->usingFallback() && dc->isPresentingEGL());
 		assert(readiness.size() == 1 && readiness[0]);
+		expectReadinessByte(0x01);
+		expectNoReadinessByte();
 		assert(pixels[1 * 16 + 1] == 0xffff0000 && pixels[5 * 16 + 5] == 0);
 		dcWindow.checkColor(true);
 		assert(dc->stop() && !dc->isPresentingEGL());
 		assert(readiness.size() == 2 && !readiness[1]);
+		expectReadinessByte(0x00);
 		assert(dc->startWindow(dcWindow, dcFallback));
 		assert(!dc->isPresentingEGL());
 	});
@@ -323,9 +346,11 @@ void testEglNative(gRC &rc)
 	rc.invoke([&]() {
 		assert(dc->isPresentingEGL());
 		assert(readiness.size() == 3 && readiness[2]);
+		expectReadinessByte(0x01);
 		dcWindow.onSuspend = [&]() {
 			assert(!dc->isPresentingEGL());
 			assert(readiness.size() == 4 && !readiness[3]);
+			expectReadinessByte(0x00);
 		};
 		dcWindow.failSuspend = true;
 		dcWindow.allowFallback = false;
@@ -365,6 +390,7 @@ void testEglNative(gRC &rc)
 		assert(dc->retryFallback() && !dc->islocked());
 		assert(dc->usingFallback() && dc->lastPresentSucceeded() && !dc->isPresentingEGL());
 		assert(readiness.size() == 4);
+		expectNoReadinessByte();
 		assert(dcFallbackCalls == 2 && fallbackPixels[1 * 16 + 1] == 0xff0000ff);
 		assert(fallbackPixels[16 * 16 + 1 * 16 + 1] == 0xff0000ff);
 	});
@@ -381,6 +407,18 @@ void testEglNative(gRC &rc)
 		assert(fallbackPixels[16 * 16 + 1 * 16 + 1] == 0xffff0000);
 		assert(dc->stop());
 		assert(readiness.size() == 4 && dc->setReadinessObserver({}));
+		assert(close(readinessSockets[0]) == 0);
+		assert(!sendEGLTrialReadiness(readinessSockets[1], true));
+		assert(close(readinessSockets[1]) == 0);
+		int fullSockets[2];
+		assert(socketpair(AF_UNIX, SOCK_STREAM, 0, fullSockets) == 0);
+		const int sendBufferSize = 4096;
+		assert(setsockopt(fullSockets[1], SOL_SOCKET, SO_SNDBUF, &sendBufferSize, sizeof(sendBufferSize)) == 0);
+		char buffer[4096] = {};
+		while (send(fullSockets[1], buffer, sizeof(buffer), MSG_DONTWAIT | MSG_NOSIGNAL) > 0) {}
+		assert(errno == EAGAIN || errno == EWOULDBLOCK);
+		assert(!sendEGLTrialReadiness(fullSockets[1], true));
+		assert(close(fullSockets[0]) == 0 && close(fullSockets[1]) == 0);
 		assert(dc->islocked() && !dc->lastPresentSucceeded() && !dc->usingFallback() && !dc->isPresentingEGL());
 		assert(dc->startWindow(dcWindow, dcFallback));
 		cpuSurface.stride = 4;
