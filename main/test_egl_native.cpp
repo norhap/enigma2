@@ -11,11 +11,16 @@
 #include <X11/Xutil.h>
 #include <cassert>
 #include <cerrno>
+#include <chrono>
+#include <climits>
 #include <cstdint>
+#include <cstdlib>
+#include <fcntl.h>
 #include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
+#include <poll.h>
 #include <sys/socket.h>
 #include <thread>
 #include <unistd.h>
@@ -266,6 +271,23 @@ void testEglNative(gRC &rc)
 	ePtr<gPixmap> pixmap = new gPixmap(&cpuSurface);
 	ePtr<gEGLDC> dc = new gEGLDC(pixmap);
 	std::vector<bool> readiness;
+	const char *trialContinuePath = std::getenv("E2EGL_TEST_TRIAL_CONTINUE");
+	int trialFd = -1;
+	int trialAckFd = -1;
+	if (trialContinuePath) {
+		auto getTrialFd = [](const char *name) {
+			const char *value = std::getenv(name);
+			assert(value && *value);
+			char *end = nullptr;
+			const long fd = std::strtol(value, &end, 10);
+			assert(*end == '\0' && fd >= 0 && fd <= INT_MAX);
+			const int flags = fcntl(static_cast<int>(fd), F_GETFD);
+			assert(flags >= 0 && fcntl(static_cast<int>(fd), F_SETFD, flags | FD_CLOEXEC) == 0);
+			return static_cast<int>(fd);
+		};
+		trialFd = getTrialFd("E2EGL_CONFIRM_FD");
+		trialAckFd = getTrialFd("E2EGL_ACK_FD");
+	}
 	int readinessSockets[2];
 	assert(socketpair(AF_UNIX, SOCK_STREAM, 0, readinessSockets) == 0);
 	auto expectReadinessByte = [&](unsigned char expected) {
@@ -281,6 +303,8 @@ void testEglNative(gRC &rc)
 	assert(dc->setReadinessObserver([&](bool ready) {
 		readiness.push_back(ready);
 		assert(sendEGLTrialReadiness(readinessSockets[1], ready));
+		if (trialFd >= 0)
+			assert(sendEGLTrialReadiness(trialFd, ready));
 	}));
 	X11TestWindow dcWindow;
 	std::vector<uint32_t> fallbackPixels(16 * 16 * 2, 0);
@@ -333,9 +357,26 @@ void testEglNative(gRC &rc)
 		expectNoReadinessByte();
 		assert(pixels[1 * 16 + 1] == 0xffff0000 && pixels[5 * 16 + 5] == 0);
 		dcWindow.checkColor(true);
+	});
+	if (trialContinuePath) {
+		pollfd ack = {trialAckFd, POLLIN, 0};
+		assert(poll(&ack, 1, 15000) == 1 && (ack.revents & POLLIN));
+		unsigned char received = 0;
+		assert(read(trialAckFd, &received, 1) == 1 && received == 0x06);
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+		while (access(trialContinuePath, F_OK) != 0) {
+			assert(errno == ENOENT && std::chrono::steady_clock::now() < deadline);
+			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		}
+	}
+	rc.invoke([&]() {
 		assert(dc->stop() && !dc->isPresentingEGL());
 		assert(readiness.size() == 2 && !readiness[1]);
 		expectReadinessByte(0x00);
+	});
+	if (trialContinuePath && std::getenv("E2EGL_TEST_TRIAL_REVOKE"))
+		std::this_thread::sleep_for(std::chrono::seconds(5));
+	rc.invoke([&]() {
 		assert(dc->startWindow(dcWindow, dcFallback));
 		assert(!dc->isPresentingEGL());
 	});

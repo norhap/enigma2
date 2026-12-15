@@ -1,0 +1,85 @@
+import errno
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+
+SUPERVISOR = Path(__file__).resolve().parents[1] / "tools" / "egl_trial_supervisor.py"
+EXECUTABLE = None
+FONT = None
+
+
+class EglTrialGraphicsTest(unittest.TestCase):
+	def wait_for(self, path, process, timeout=25):
+		deadline = time.monotonic() + timeout
+		while not path.exists():
+			self.assertIsNone(process.poll(), "graphics test exited before %s" % path.name)
+			self.assertLess(time.monotonic(), deadline, "timed out waiting for %s" % path.name)
+			time.sleep(0.01)
+
+	def test_supervised_graphics_readiness_and_revocation(self):
+		if EXECUTABLE is None or FONT is None:
+			self.skipTest("requires graphics test executable and font")
+		for revoke in (False, True):
+			with self.subTest(revoke=revoke), tempfile.TemporaryDirectory() as state, tempfile.TemporaryFile(mode="w+t") as log:
+				root = Path(state)
+				env = os.environ.copy()
+				env["E2EGL_SUPERVISOR_STATE_DIR"] = state
+				env["E2EGL_TEST_NATIVE_WINDOW"] = "1"
+				env["E2EGL_TEST_TRIAL_CONTINUE"] = str(root / "continue")
+				env.pop("E2EGL_TEST_TRIAL_REVOKE", None)
+				if revoke:
+					env["E2EGL_TEST_TRIAL_REVOKE"] = "1"
+				process = subprocess.Popen(
+					[sys.executable, str(SUPERVISOR), "--manual-confirm", "30", str(EXECUTABLE), str(FONT)],
+					env=env, stdout=log, stderr=subprocess.STDOUT,
+				)
+				try:
+					approval = root / "approve"
+					self.wait_for(approval, process)
+					self.assertTrue(stat.S_ISFIFO(approval.stat().st_mode))
+					self.assertFalse((root / "confirmed").exists())
+					if not revoke:
+						deadline = time.monotonic() + 5
+						while True:
+							try:
+								fd = os.open(approval, os.O_WRONLY | os.O_NONBLOCK)
+								break
+							except OSError as error:
+								if error.errno != errno.ENXIO or time.monotonic() >= deadline:
+									raise
+								self.assertIsNone(process.poll(), "supervisor exited before approval")
+								time.sleep(0.01)
+						try:
+							os.write(fd, b"\x01")
+						finally:
+							os.close(fd)
+						self.wait_for(root / "confirmed", process)
+					(root / "continue").touch()
+					status = process.wait(timeout=45)
+					log.seek(0)
+					output = log.read()
+					self.assertEqual(status, 124 if revoke else 0, output)
+					self.assertIn("Child readiness channel closed or revoked" if revoke else "Manual confirmation received", output)
+					self.assertEqual((root / "confirmed").exists(), not revoke)
+				finally:
+					if process.poll() is None:
+						process.terminate()
+						try:
+							process.wait(timeout=5)
+						except subprocess.TimeoutExpired:
+							process.kill()
+							process.wait()
+
+
+if __name__ == "__main__":
+	if len(sys.argv) != 3:
+		raise SystemExit("usage: test_egl_trial_graphics.py EXECUTABLE FONT")
+	EXECUTABLE = Path(sys.argv[1]).resolve()
+	FONT = Path(sys.argv[2]).resolve()
+	unittest.main(argv=[sys.argv[0]])

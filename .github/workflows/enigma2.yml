@@ -142,6 +142,7 @@ jobs:
         fi
         if [ "$BUILD_VARIANT" = gles-shaders ]; then
           xvfb-run -a env EGL_PLATFORM=x11 LIBGL_ALWAYS_SOFTWARE=1 E2EGL_TEST_NATIVE_WINDOW=1 timeout 30s ./main/test_glyph_dispatch ./data/fonts/DejaVuSans.ttf
+          xvfb-run -a env EGL_PLATFORM=x11 LIBGL_ALWAYS_SOFTWARE=1 python tests/test_egl_trial_graphics.py ./main/test_glyph_dispatch ./data/fonts/DejaVuSans.ttf
         fi
         python -m compileall .
         echo "checking enigma2 compiles completed"

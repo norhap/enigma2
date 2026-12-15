@@ -85,7 +85,9 @@ An isolated helper sends readiness or revocation bytes over the supervisor's
 local socket without blocking or raising SIGPIPE; its caller must stop the
 trial on a send failure and prevent descriptor inheritance across exec. X11
 tests exercise the helper with the observer, but
-it is not wired into the main renderer or the supervisor's live trial process.
+it is not wired into the main renderer. A separate X11 test connects that
+experimental observer to the real supervisor and exercises manual approval and
+revocation using a simulated operator. It does not test the actual receiver.
 `stopForFramebuffer()` checks native
 display release after teardown and blocks EGL restart until
 `finishFramebufferHandover()` is called on the render thread. Neither call
