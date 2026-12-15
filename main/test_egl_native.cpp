@@ -272,21 +272,17 @@ void testEglNative(gRC &rc)
 	ePtr<gEGLDC> dc = new gEGLDC(pixmap);
 	std::vector<bool> readiness;
 	const char *trialContinuePath = std::getenv("E2EGL_TEST_TRIAL_CONTINUE");
-	int trialFd = -1;
-	int trialAckFd = -1;
+	gEGLTrialChannel trialChannel;
 	if (trialContinuePath) {
 		auto getTrialFd = [](const char *name) {
 			const char *value = std::getenv(name);
 			assert(value && *value);
 			char *end = nullptr;
 			const long fd = std::strtol(value, &end, 10);
-			assert(*end == '\0' && fd >= 0 && fd <= INT_MAX);
-			const int flags = fcntl(static_cast<int>(fd), F_GETFD);
-			assert(flags >= 0 && fcntl(static_cast<int>(fd), F_SETFD, flags | FD_CLOEXEC) == 0);
+			assert(*end == '\0' && fd >= 3 && fd <= INT_MAX);
 			return static_cast<int>(fd);
 		};
-		trialFd = getTrialFd("E2EGL_CONFIRM_FD");
-		trialAckFd = getTrialFd("E2EGL_ACK_FD");
+		assert(trialChannel.adopt(getTrialFd("E2EGL_CONFIRM_FD"), getTrialFd("E2EGL_ACK_FD")));
 	}
 	int readinessSockets[2];
 	assert(socketpair(AF_UNIX, SOCK_STREAM, 0, readinessSockets) == 0);
@@ -303,8 +299,8 @@ void testEglNative(gRC &rc)
 	assert(dc->setReadinessObserver([&](bool ready) {
 		readiness.push_back(ready);
 		assert(sendEGLTrialReadiness(readinessSockets[1], ready));
-		if (trialFd >= 0)
-			assert(sendEGLTrialReadiness(trialFd, ready));
+		if (trialContinuePath)
+			assert(trialChannel.notify(ready));
 	}));
 	X11TestWindow dcWindow;
 	std::vector<uint32_t> fallbackPixels(16 * 16 * 2, 0);
@@ -359,10 +355,10 @@ void testEglNative(gRC &rc)
 		dcWindow.checkColor(true);
 	});
 	if (trialContinuePath) {
-		pollfd ack = {trialAckFd, POLLIN, 0};
+		pollfd ack = {trialChannel.acknowledgmentFd(), POLLIN, 0};
 		assert(poll(&ack, 1, 15000) == 1 && (ack.revents & POLLIN));
 		unsigned char received = 0;
-		assert(read(trialAckFd, &received, 1) == 1 && received == 0x06);
+		assert(read(ack.fd, &received, 1) == 1 && received == 0x06);
 		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
 		while (access(trialContinuePath, F_OK) != 0) {
 			assert(errno == ENOENT && std::chrono::steady_clock::now() < deadline);
@@ -460,6 +456,33 @@ void testEglNative(gRC &rc)
 		assert(errno == EAGAIN || errno == EWOULDBLOCK);
 		assert(!sendEGLTrialReadiness(fullSockets[1], true));
 		assert(close(fullSockets[0]) == 0 && close(fullSockets[1]) == 0);
+		int trialSockets[2], trialAck[2];
+		assert(socketpair(AF_UNIX, SOCK_STREAM, 0, trialSockets) == 0 && pipe(trialAck) == 0);
+		gEGLTrialChannel channel;
+		assert(!channel.adopt(trialSockets[1], trialAck[1]));
+		assert(!channel.adopt(trialSockets[1], trialSockets[0]));
+		assert(channel.adopt(trialSockets[1], trialAck[0]));
+		assert(!channel.adopt(trialSockets[1], trialAck[0]));
+		assert((fcntl(trialSockets[1], F_GETFD) & FD_CLOEXEC) != 0);
+		assert((fcntl(trialAck[0], F_GETFD) & FD_CLOEXEC) != 0);
+		assert(channel.notify(true));
+		unsigned char event = 0;
+		assert(recv(trialSockets[0], &event, 1, 0) == 1 && event == 0x01);
+		assert(close(trialSockets[0]) == 0);
+		assert(!channel.notify(false));
+		assert(fcntl(trialSockets[1], F_GETFD) == -1 && errno == EBADF);
+		assert(fcntl(trialAck[0], F_GETFD) == -1 && errno == EBADF);
+		assert(channel.acknowledgmentFd() == -1 && !channel.notify(true));
+		assert(close(trialAck[1]) == 0);
+		int closeSockets[2], closeAck[2];
+		assert(socketpair(AF_UNIX, SOCK_STREAM, 0, closeSockets) == 0 && pipe(closeAck) == 0);
+		{
+			gEGLTrialChannel owned;
+			assert(owned.adopt(closeSockets[1], closeAck[0]));
+		}
+		assert(recv(closeSockets[0], &event, 1, 0) == 0);
+		assert(fcntl(closeAck[0], F_GETFD) == -1 && errno == EBADF);
+		assert(close(closeSockets[0]) == 0 && close(closeAck[1]) == 0);
 		assert(dc->islocked() && !dc->lastPresentSucceeded() && !dc->usingFallback() && !dc->isPresentingEGL());
 		assert(dc->startWindow(dcWindow, dcFallback));
 		cpuSurface.stride = 4;

@@ -80,14 +80,17 @@ presentation or handover is in progress. An optional readiness observer reports
 transitions after successful EGL presentation and on failure or stop; it does
 not report framebuffer fallback as EGL readiness or detect a blocked call. A
 reported EGL presentation failure revokes readiness before fallback cleanup.
-The observer is not connected to the supervisor or the main display.
+The observer is not connected to the main display.
 An isolated helper sends readiness or revocation bytes over the supervisor's
 local socket without blocking or raising SIGPIPE; its caller must stop the
 trial on a send failure and prevent descriptor inheritance across exec. X11
-tests exercise the helper with the observer, but
-it is not wired into the main renderer. A separate X11 test connects that
-experimental observer to the real supervisor and exercises manual approval and
-revocation using a simulated operator. It does not test the actual receiver.
+tests exercise the helper with the observer, but it is not wired into the main
+renderer. The experimental `gEGLTrialChannel` validates and owns the readiness
+socket and acknowledgement pipe, protects them across exec and closes them on
+notification failure; its caller must still stop the trial. A separate X11 test
+connects that channel and observer to the real supervisor and exercises manual
+approval and revocation using a simulated operator. It does not test the actual
+receiver.
 `stopForFramebuffer()` checks native
 display release after teardown and blocks EGL restart until
 `finishFramebufferHandover()` is called on the render thread. Neither call
