@@ -136,6 +136,19 @@ class EglTrialSupervisorTest(unittest.TestCase):
 		self.assertEqual(result.stdout, "")
 		self.assertIn("Manual confirmation unavailable", result.stderr)
 
+	def test_manual_confirmation_rejects_non_private_state(self):
+		with tempfile.TemporaryDirectory() as state:
+			os.chmod(state, 0o755)
+			env = os.environ.copy()
+			env["E2EGL_SUPERVISOR_STATE_DIR"] = state
+			result = subprocess.run(
+				[sys.executable, str(SUPERVISOR), "--manual-confirm", "1", sys.executable, "-c", "print('started')"],
+				capture_output=True, text=True, timeout=5, env=env,
+			)
+			self.assertEqual(result.returncode, 125, result.stderr)
+			self.assertEqual(result.stdout, "")
+			self.assertIn("Manual confirmation unavailable", result.stderr)
+
 	def test_manual_confirmation_waits_for_operator(self):
 		with tempfile.TemporaryDirectory() as state:
 			env = os.environ.copy()
