@@ -303,6 +303,8 @@ void testEglNative(gRC &rc)
 		if (trialContinuePath && std::getenv("E2EGL_TEST_TRIAL_PRESENT_FAILURE"))
 			assert(trialChannel.notifyFatal());
 	}));
+	if (trialContinuePath && std::getenv("E2EGL_TEST_TRIAL_PRESENT_FAILURE"))
+		assert(dc->setSuspendOnPresentationFailure(true));
 	X11TestWindow dcWindow;
 	std::vector<uint32_t> fallbackPixels(16 * 16 * 2, 0);
 	gUnmanagedSurface firstPage(16, 16, 32);
@@ -1015,6 +1017,58 @@ void testEglNative(gRC &rc)
 			assert(dc->stop());
 		});
 		dc = nullptr;
+	}
+
+	{
+		ePtr<gEGLDC> stopped = new gEGLDC(pixmap);
+		X11TestWindow stoppedWindow;
+		std::vector<bool> stoppedReadiness;
+		int failures = 0;
+		assert(stopped->setSuspendOnPresentationFailure(true));
+		assert(stopped->setReadinessObserver([&](bool ready) { stoppedReadiness.push_back(ready); }));
+		assert(stopped->setPresentationFailureObserver([&]() {
+			++failures;
+			assert(stoppedReadiness.size() == 2 && !stoppedReadiness[1]);
+			assert(stoppedWindow.suspendCalls == 0);
+		}));
+		const int initialFallbackCalls = dcFallbackCalls;
+		rc.invoke([&]() {
+			assert(stopped->startWindow(stoppedWindow, dcFallback));
+			assert(!stopped->setSuspendOnPresentationFailure(false));
+		});
+		{
+			gPainter painter(stopped);
+			painter.flush();
+		}
+		rc.invoke([&]() {
+			assert(stopped->isPresentingEGL() && stoppedReadiness.size() == 1 && stoppedReadiness[0]);
+			glEnable(0);
+		});
+		gPainter stale(stopped);
+		{
+			gPainter painter(stopped);
+			painter.flush();
+		}
+		rc.invoke([&]() {
+			assert(failures == 1 && stopped->islocked() && !stopped->isPresentingEGL());
+			assert(stoppedWindow.suspendCalls == 0 && dcFallbackCalls == initialFallbackCalls);
+			assert(!stopped->retryFallback());
+			assert(stoppedWindow.suspendCalls == 0 && dcFallbackCalls == initialFallbackCalls);
+		});
+		const uint32_t previousPixel = pixels[1 * 16 + 1];
+		stale.setForegroundColor(gRGB(255, 0, 0));
+		stale.fill(eRect(0, 0, 16, 16));
+		stale.flush();
+		rc.invoke([&]() {
+			assert(pixels[1 * 16 + 1] == previousPixel);
+			stoppedWindow.failSuspend = true;
+			assert(!stopped->stop());
+			assert(!stopped->retryFallback() && stoppedWindow.suspendCalls == 1);
+			assert(stopped->stop());
+			assert(stoppedWindow.suspendCalls == 2 && dcFallbackCalls == initialFallbackCalls);
+			assert(!stopped->startWindow(stoppedWindow, dcFallback));
+			assert(!stopped->setSuspendOnPresentationFailure(false));
+		});
 	}
 
 	const int rejectedModes[][3] = {{32, 16, 32}, {16, 32, 32}, {16, 16, 16}, {0, 16, 32}};

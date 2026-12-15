@@ -24,6 +24,8 @@ class gEGLDC : public gDC
 	bool m_readinessReported = false;
 	bool m_active = false;
 	bool m_resolutionRejected = false;
+	bool m_suspendOnPresentationFailure = false;
+	bool m_presentationFailureSuspended = false;
 	std::thread::id m_owner;
 	bool m_framebufferHandover = false;
 	std::thread::id m_handoverOwner;
@@ -52,6 +54,9 @@ public:
 	// Called on the render thread after readiness is revoked and before EGL
 	// fallback cleanup. It must not re-enter the DC, block or throw.
 	bool setPresentationFailureObserver(std::function<void()> observer);
+	// Opt in before startup. A failed EGL presentation permanently suspends this
+	// DC without cleanup or fallback; the caller must stop it on the render thread.
+	bool setSuspendOnPresentationFailure(bool enabled);
 	// Provider, fallback captures and surface storage must remain valid until
 	// stop succeeds and queued operations have drained, even if start fails.
 	bool startWindow(INativeWindowProvider &provider,

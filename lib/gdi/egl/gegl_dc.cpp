@@ -77,6 +77,16 @@ bool gEGLDC::setPresentationFailureObserver(std::function<void()> observer)
 	return true;
 }
 
+bool gEGLDC::setSuspendOnPresentationFailure(bool enabled)
+{
+	if (m_active || m_framebufferHandover || m_presentationFailureSuspended) {
+		eWarning("[gEGLDC] cannot change presentation failure policy while active or suspended by failure");
+		return false;
+	}
+	m_suspendOnPresentationFailure = enabled;
+	return true;
+}
+
 void gEGLDC::reportReadiness(bool ready)
 {
 	if (m_readinessReported == ready)
@@ -89,8 +99,8 @@ void gEGLDC::reportReadiness(bool ready)
 bool gEGLDC::startWindow(INativeWindowProvider &provider,
 	std::function<bool(const gUnmanagedSurface &)> fallback)
 {
-	if (m_active || m_framebufferHandover || m_resolutionRejected || !validSurface() || !fallback) {
-		eWarning("[gEGLDC] active, handed over, resolution rejected, or invalid surface or fallback");
+	if (m_active || m_framebufferHandover || m_resolutionRejected || m_presentationFailureSuspended || !validSurface() || !fallback) {
+		eWarning("[gEGLDC] active, handed over, suspended by failure, resolution rejected, or invalid surface or fallback");
 		return false;
 	}
 	if (eglGetCurrentContext() != EGL_NO_CONTEXT) {
@@ -132,7 +142,7 @@ bool gEGLDC::requestFixedResolution(int width, int height, int bpp)
 
 bool gEGLDC::retryFallback()
 {
-	if (!m_active || m_resolutionRejected || !onOwnerThread("retryFallback") || !islocked() || !matchesSurface()) {
+	if (!m_active || m_resolutionRejected || m_presentationFailureSuspended || !onOwnerThread("retryFallback") || !islocked() || !matchesSurface()) {
 		eWarning("[gEGLDC] cannot retry fallback without a suspended DC and the original surface");
 		return false;
 	}
@@ -256,9 +266,11 @@ void gEGLDC::exec(const gOpcode *opcode)
 		m_presentationState.store(PresentationState::unavailable);
 		const bool success = m_presenter.present(*m_surface, [this]() {
 			reportReadiness(false);
+			if (m_suspendOnPresentationFailure)
+				m_presentationFailureSuspended = true;
 			if (m_presentationFailureObserver)
 				m_presentationFailureObserver();
-		});
+		}, !m_suspendOnPresentationFailure);
 		m_presentationState.store(!success ? PresentationState::unavailable :
 			m_presenter.usingFallback() ? PresentationState::fallback : PresentationState::egl);
 		reportReadiness(success && !m_presenter.usingFallback());

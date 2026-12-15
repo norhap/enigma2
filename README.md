@@ -88,7 +88,12 @@ An optional presentation-failure observer runs on the render thread after that
 revocation and before cleanup; it can report a fatal trial event without
 waiting for fallback. It must not block, throw or re-enter the DC. The callback alone
 does not stop the trial or prevent fallback cleanup, and a caller must stop on
-notification failure. Neither observer is connected to the main display.
+notification failure. An opt-in presentation failure policy instead suspends the
+DC without attempting cleanup or fallback; its owner must stop it on the render
+thread, and the failed DC cannot be restarted or retry fallback. This policy
+applies to presentation failures, not EGL startup failure, and does not guarantee
+that the trial is stopped or that display ownership is released. The default
+behavior remains unchanged. Neither observer nor policy is connected to the main display.
 An isolated helper sends readiness or revocation bytes over the supervisor's
 local socket without blocking or raising SIGPIPE; its caller must stop the
 trial on a send failure and prevent descriptor inheritance across exec. X11
