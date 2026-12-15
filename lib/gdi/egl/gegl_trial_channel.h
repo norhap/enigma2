@@ -25,6 +25,8 @@ public:
 	// Report a fatal trial error even after approval. The caller must stop the
 	// trial regardless of whether the event could be sent.
 	bool notifyFatal();
+	// Call only after the trial has stopped normally; always closes the channel.
+	bool finish();
 	int acknowledgmentFd() const { return m_ack; }
 	void close();
 

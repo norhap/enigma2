@@ -64,6 +64,7 @@ def supervise(command, timeout, manual_confirm=False):
 	deadline = time.monotonic() + timeout
 	confirmed = False
 	channel_open = True
+	closing_normally = False
 	ready = False
 	approval_fd = None
 	approval_path = None
@@ -82,9 +83,25 @@ def supervise(command, timeout, manual_confirm=False):
 						events = os.read(confirm_read, 4096)
 						if not events:
 							channel_open = False
-						elif any(event not in (0x00, 0x01) for event in events):
-							failure = "Child reported fatal or invalid trial event"
-							break
+							if not closing_normally:
+								if status is None:
+									try:
+										status = child.wait(timeout=0.1)
+									except subprocess.TimeoutExpired:
+										pass
+								if status is not None and status != 0:
+									return exit_status(status, True)
+								failure = "Child readiness channel closed unexpectedly"
+								break
+						else:
+							for event in events:
+								if event == 0x03 and not closing_normally:
+									closing_normally = True
+								elif event not in (0x00, 0x01) or closing_normally:
+									failure = "Child reported fatal or invalid trial event"
+									break
+							if failure:
+								break
 						continue
 				if status is not None:
 					return exit_status(status, True)

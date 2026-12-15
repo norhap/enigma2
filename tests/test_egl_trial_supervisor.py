@@ -25,6 +25,7 @@ class EglTrialSupervisorTest(unittest.TestCase):
 			"os.write(int(os.environ['E2EGL_CONFIRM_FD']), b'\\x01'); "
 			"assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'; "
 			"time.sleep(0.5); "
+			"os.write(int(os.environ['E2EGL_CONFIRM_FD']), b'\\x03'); "
 			"print('confirmed')",
 			timeout=0.25,
 		)
@@ -37,7 +38,7 @@ class EglTrialSupervisorTest(unittest.TestCase):
 			"s=socket.socket(fileno=int(os.environ['E2EGL_CONFIRM_FD'])); "
 			"assert s.send(b'\\x01', socket.MSG_DONTWAIT | socket.MSG_NOSIGNAL) == 1; "
 			"assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'; "
-			"time.sleep(0.7)",
+			"time.sleep(0.7); s.send(b'\\x03')",
 			timeout=0.5,
 		)
 		self.assertEqual(result.returncode, 0, result.stderr)
@@ -58,7 +59,26 @@ class EglTrialSupervisorTest(unittest.TestCase):
 		result = self.run_trial(
 			"import os,time; fd=int(os.environ['E2EGL_CONFIRM_FD']); "
 			"os.write(fd, b'\\x01'); assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'; "
-			"os.write(fd, b'\\x00\\x01\\x00'); os.close(fd); time.sleep(0.3); raise SystemExit(7)",
+			"os.write(fd, b'\\x00\\x01\\x00\\x03'); os.close(fd); time.sleep(0.3); raise SystemExit(7)",
+		)
+		self.assertEqual(result.returncode, 7, result.stderr)
+
+	def test_unannounced_close_after_confirmation_stops_trial(self):
+		for ending in ("time.sleep(20)", "os._exit(0)"):
+			with self.subTest(ending=ending):
+				result = self.run_trial(
+					"import os,time; fd=int(os.environ['E2EGL_CONFIRM_FD']); "
+					"os.write(fd, b'\\x01'); assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'; "
+					"os.close(fd); " + ending,
+				)
+				self.assertEqual(result.returncode, 124, result.stderr)
+				self.assertIn("Child readiness channel closed unexpectedly", result.stderr)
+
+	def test_unannounced_close_after_confirmation_preserves_nonzero_exit(self):
+		result = self.run_trial(
+			"import os; fd=int(os.environ['E2EGL_CONFIRM_FD']); "
+			"os.write(fd, b'\\x01'); assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'; "
+			"os.close(fd); os._exit(7)",
 		)
 		self.assertEqual(result.returncode, 7, result.stderr)
 
@@ -129,7 +149,8 @@ class EglTrialSupervisorTest(unittest.TestCase):
 				"assert 'E2EGL_CHILD_LD_PRELOAD' not in os.environ; "
 				"assert os.environ['LD_PRELOAD'] == ''; "
 				"os.write(int(os.environ['E2EGL_CONFIRM_FD']), b'\\x01'); "
-				"assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'",
+				"assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'; "
+				"os.write(int(os.environ['E2EGL_CONFIRM_FD']), b'\\x03')",
 				env=env,
 			)
 			self.assertEqual(result.returncode, 0, result.stderr)
@@ -189,7 +210,7 @@ class EglTrialSupervisorTest(unittest.TestCase):
 				 "import os,time; "
 				 "os.write(int(os.environ['E2EGL_CONFIRM_FD']), b'\\x01'); "
 				 "assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'; "
-				 "print('ready', flush=True); time.sleep(1)"],
+				 "print('ready', flush=True); time.sleep(1); os.write(int(os.environ['E2EGL_CONFIRM_FD']), b'\\x03')"],
 				stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
 			)
 			try:

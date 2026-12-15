@@ -145,9 +145,10 @@ supervisor's `--manual-confirm` mode: after the child signals readiness, a priva
 session FIFO accepts a separate operator approval. Until that approval arrives,
 the trial remains unconfirmed and subject to its original deadline; closing the
 child readiness channel or sending another byte cancels it. After approval, an
-explicit fatal event also stops the trial; ordinary readiness changes and normal
-channel closure do not. The caller must stop the trial even if sending a fatal
-event fails. The main
+explicit fatal event or unexpected channel closure also stops the trial.
+Ordinary readiness changes do not; a normal shutdown must send the clean-close
+event before closing the channel. The caller must stop the trial even if
+sending an event fails. The main
 renderer does not send readiness, and no operator approval tool is connected.
 Neither readiness nor approval proves that the screen can be recovered. An
 eventual SSH approval must only be sent after the operator has checked the

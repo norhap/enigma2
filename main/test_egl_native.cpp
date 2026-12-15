@@ -399,6 +399,11 @@ void testEglNative(gRC &rc)
 		std::this_thread::sleep_for(std::chrono::seconds(5));
 		assert(false && "supervisor did not stop the rejected trial");
 	}
+	if (trialContinuePath && std::getenv("E2EGL_TEST_TRIAL_CLOSE")) {
+		trialChannel.close();
+		std::this_thread::sleep_for(std::chrono::seconds(5));
+		assert(false && "supervisor did not stop the disconnected trial");
+	}
 	rc.invoke([&]() {
 		assert(dc->stop() && !dc->isPresentingEGL());
 		assert(readiness.size() == 2 && !readiness[1]);
@@ -519,6 +524,32 @@ void testEglNative(gRC &rc)
 		assert(recv(closeSockets[0], &event, 1, 0) == 0);
 		assert(fcntl(closeAck[0], F_GETFD) == -1 && errno == EBADF);
 		assert(close(closeSockets[0]) == 0 && close(closeAck[1]) == 0);
+		int doneSockets[2], doneAck[2];
+		assert(socketpair(AF_UNIX, SOCK_STREAM, 0, doneSockets) == 0 && pipe(doneAck) == 0);
+		{
+			gEGLTrialChannel done;
+			assert(done.adopt(doneSockets[1], doneAck[0]));
+			assert(done.finish());
+		}
+		assert(recv(doneSockets[0], &event, 1, 0) == 1 && event == 0x03);
+		assert(recv(doneSockets[0], &event, 1, 0) == 0);
+		assert(close(doneSockets[0]) == 0 && close(doneAck[1]) == 0);
+		int blockedSockets[2], blockedAck[2];
+		assert(socketpair(AF_UNIX, SOCK_STREAM, 0, blockedSockets) == 0 && pipe(blockedAck) == 0);
+		assert(setsockopt(blockedSockets[1], SOL_SOCKET, SO_SNDBUF, &sendBufferSize, sizeof(sendBufferSize)) == 0);
+		gEGLTrialChannel blocked;
+		assert(blocked.adopt(blockedSockets[1], blockedAck[0]));
+		while (send(blockedSockets[1], buffer, sizeof(buffer), MSG_DONTWAIT | MSG_NOSIGNAL) > 0) {}
+		assert(errno == EAGAIN || errno == EWOULDBLOCK);
+		assert(!blocked.notify(true));
+		assert(fcntl(blockedSockets[1], F_GETFD) == -1 && errno == EBADF);
+		assert(fcntl(blockedAck[0], F_GETFD) == -1 && errno == EBADF);
+		ssize_t received;
+		do {
+			received = recv(blockedSockets[0], buffer, sizeof(buffer), 0);
+		} while (received > 0);
+		assert(received == 0);
+		assert(close(blockedSockets[0]) == 0 && close(blockedAck[1]) == 0);
 		assert(dc->islocked() && !dc->lastPresentSucceeded() && !dc->usingFallback() && !dc->isPresentingEGL());
 		assert(dc->startWindow(dcWindow, dcFallback));
 		cpuSurface.stride = 4;
@@ -918,5 +949,7 @@ void testEglNative(gRC &rc)
 		});
 	}
 	pixmap = nullptr;
+	if (trialContinuePath)
+		assert(trialChannel.finish());
 	XCloseDisplay(anchor);
 }

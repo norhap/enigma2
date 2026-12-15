@@ -130,7 +130,8 @@ class EglTrialLauncherTest(unittest.TestCase):
 			"deadline = time.monotonic() + 4\n"
 			"done = os.path.join(os.environ['sysconfdir'], 'operator-done')\n"
 			"while not os.path.exists(done) and time.monotonic() < deadline: time.sleep(0.01)\n"
-			"assert os.path.exists(done)\n",
+			"assert os.path.exists(done)\n"
+			"os.write(int(os.environ['E2EGL_CONFIRM_FD']), b'\\x03')\n",
 		)
 		self.request.touch()
 		result = self.run_launcher(

@@ -102,6 +102,13 @@ bool gEGLTrialChannel::notifyFatal()
 	return notifyEvent(0x02);
 }
 
+bool gEGLTrialChannel::finish()
+{
+	const bool sent = notifyEvent(0x03);
+	close();
+	return sent;
+}
+
 bool gEGLTrialChannel::notifyEvent(unsigned char event)
 {
 	if (m_socket < 0) {
