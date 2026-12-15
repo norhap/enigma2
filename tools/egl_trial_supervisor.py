@@ -82,10 +82,14 @@ def supervise(command, timeout, manual_confirm=False):
 			if remaining <= 0:
 				failure = "Confirmation timed out"
 				break
-			wait_fd = approval_fd if ready else confirm_read
-			readable, _, _ = select.select([wait_fd], [], [], min(remaining, 0.1))
+			wait_fds = [confirm_read, approval_fd] if ready else [confirm_read]
+			readable, _, _ = select.select(wait_fds, [], [], min(remaining, 0.1))
+			if ready and confirm_read in readable:
+				os.read(confirm_read, 1)
+				failure = "Child readiness channel closed or revoked"
+				break
 			if readable:
-				request = os.read(wait_fd, 1)
+				request = os.read(approval_fd if ready else confirm_read, 1)
 				if ready:
 					if request != b"\x01" or time.monotonic() >= deadline or child.poll() is not None:
 						failure = "Manual confirmation invalid or too late"

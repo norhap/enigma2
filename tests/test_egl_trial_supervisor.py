@@ -198,6 +198,38 @@ class EglTrialSupervisorTest(unittest.TestCase):
 			self.assertFalse((Path(state) / "confirmed").exists())
 			self.assertFalse((Path(state) / "approve").exists())
 
+	def test_manual_confirmation_rejects_revoked_readiness(self):
+		with tempfile.TemporaryDirectory() as state:
+			env = os.environ.copy()
+			env["E2EGL_SUPERVISOR_STATE_DIR"] = state
+			result = subprocess.run(
+				[sys.executable, str(SUPERVISOR), "--manual-confirm", "2", sys.executable, "-c",
+				 "import os,time; fd=int(os.environ['E2EGL_CONFIRM_FD']); "
+				 "os.write(fd, b'\\x01'); os.read(int(os.environ['E2EGL_ACK_FD']), 1); "
+				 "os.write(fd, b'\\x00'); time.sleep(20)"],
+				capture_output=True, text=True, timeout=5, env=env,
+			)
+			self.assertEqual(result.returncode, 124, result.stderr)
+			self.assertIn("Child readiness channel closed or revoked", result.stderr)
+			self.assertFalse((Path(state) / "confirmed").exists())
+			self.assertFalse((Path(state) / "approve").exists())
+
+	def test_manual_confirmation_rejects_closed_readiness_channel(self):
+		with tempfile.TemporaryDirectory() as state:
+			env = os.environ.copy()
+			env["E2EGL_SUPERVISOR_STATE_DIR"] = state
+			result = subprocess.run(
+				[sys.executable, str(SUPERVISOR), "--manual-confirm", "2", sys.executable, "-c",
+				 "import os,time; fd=int(os.environ['E2EGL_CONFIRM_FD']); "
+				 "os.write(fd, b'\\x01'); os.read(int(os.environ['E2EGL_ACK_FD']), 1); "
+				 "os.close(fd); time.sleep(20)"],
+				capture_output=True, text=True, timeout=5, env=env,
+			)
+			self.assertEqual(result.returncode, 124, result.stderr)
+			self.assertIn("Child readiness channel closed or revoked", result.stderr)
+			self.assertFalse((Path(state) / "confirmed").exists())
+			self.assertFalse((Path(state) / "approve").exists())
+
 	def test_manual_confirmation_rejects_existing_channel(self):
 		with tempfile.TemporaryDirectory() as state:
 			env = os.environ.copy()

@@ -117,7 +117,8 @@ the main renderer remains framebuffer. A trial applies to one session only. It
 cannot recover from a kernel or system-wide hang. The launcher requests the
 supervisor's `--manual-confirm` mode: after the child signals readiness, a private
 session FIFO accepts a separate operator approval. Until that approval arrives,
-the trial remains unconfirmed and subject to its original deadline. The main
+the trial remains unconfirmed and subject to its original deadline; closing the
+child readiness channel or sending another byte cancels it. The main
 renderer does not send readiness, and no operator approval tool is connected.
 Neither readiness nor approval proves that the screen can be recovered. An
 eventual SSH approval must only be sent after the operator has checked the
