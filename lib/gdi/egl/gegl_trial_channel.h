@@ -10,8 +10,11 @@ class gEGLTrialChannel
 {
 	int m_socket = -1;
 	int m_ack = -1;
+	bool m_acknowledged = false;
 
 public:
+	enum class Acknowledgment { pending, acknowledged, failed };
+
 	gEGLTrialChannel() = default;
 	~gEGLTrialChannel();
 	gEGLTrialChannel(const gEGLTrialChannel &) = delete;
@@ -22,6 +25,9 @@ public:
 	bool adopt(int socketFd, int ackFd);
 	bool adoptFromEnvironment();
 	bool notify(bool ready);
+	// Nonblocking. Acknowledgment means receipt of readiness, not operator
+	// approval. The caller must stop the trial on failure and keep checking.
+	Acknowledgment checkAcknowledgment();
 	// Report a fatal trial error even after approval. The caller must stop the
 	// trial regardless of whether the event could be sent.
 	bool notifyFatal();

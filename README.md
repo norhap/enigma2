@@ -87,7 +87,10 @@ trial on a send failure and prevent descriptor inheritance across exec. X11
 tests exercise the helper with the observer, but it is not wired into the main
 renderer. The experimental `gEGLTrialChannel` validates and owns the readiness
 socket and acknowledgement pipe, protects them across exec and closes them on
-notification failure; its caller must still stop the trial. A separate X11 test
+notification failure. A nonblocking acknowledgement check detects an invalid
+reply or a closed supervisor pipe; the caller must keep checking and stop the
+trial on failure. The acknowledgement only confirms receipt of readiness, not
+manual approval. A separate X11 test
 connects that channel and observer to the real supervisor and exercises manual
 approval, revocation and cancellation before and after approval using a
 simulated operator. It does not test the actual receiver. This test paints and

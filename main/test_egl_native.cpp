@@ -21,7 +21,6 @@
 #include <future>
 #include <memory>
 #include <mutex>
-#include <poll.h>
 #include <sys/socket.h>
 #include <thread>
 #include <unistd.h>
@@ -377,10 +376,15 @@ void testEglNative(gRC &rc)
 		});
 	}
 	if (trialContinuePath) {
-		pollfd ack = {trialChannel.acknowledgmentFd(), POLLIN, 0};
-		assert(poll(&ack, 1, 15000) == 1 && (ack.revents & POLLIN));
-		unsigned char received = 0;
-		assert(read(ack.fd, &received, 1) == 1 && received == 0x06);
+		using Ack = gEGLTrialChannel::Acknowledgment;
+		const auto ackDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+		Ack acknowledgment;
+		do {
+			acknowledgment = trialChannel.checkAcknowledgment();
+			assert(acknowledgment != Ack::failed && std::chrono::steady_clock::now() < ackDeadline);
+			if (acknowledgment == Ack::pending)
+				std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		} while (acknowledgment == Ack::pending);
 		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
 		while (access(trialContinuePath, F_OK) != 0) {
 			assert(errno == ENOENT && std::chrono::steady_clock::now() < deadline);
@@ -505,6 +509,11 @@ void testEglNative(gRC &rc)
 		assert((fcntl(trialSockets[1], F_GETFD) & FD_CLOEXEC) != 0);
 		assert((fcntl(trialAck[0], F_GETFD) & FD_CLOEXEC) != 0);
 		assert(channel.notify(true));
+		using Ack = gEGLTrialChannel::Acknowledgment;
+		assert(channel.checkAcknowledgment() == Ack::pending);
+		assert(write(trialAck[1], "\x06", 1) == 1);
+		assert(channel.checkAcknowledgment() == Ack::acknowledged);
+		assert(channel.checkAcknowledgment() == Ack::acknowledged);
 		unsigned char event = 0;
 		assert(recv(trialSockets[0], &event, 1, 0) == 1 && event == 0x01);
 		assert(channel.notifyFatal());
@@ -515,6 +524,29 @@ void testEglNative(gRC &rc)
 		assert(fcntl(trialAck[0], F_GETFD) == -1 && errno == EBADF);
 		assert(channel.acknowledgmentFd() == -1 && !channel.notify(true));
 		assert(close(trialAck[1]) == 0);
+		for (int scenario = 0; scenario < 5; ++scenario) {
+			int sockets[2], ack[2];
+			assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0 && pipe(ack) == 0);
+			gEGLTrialChannel checked;
+			assert(checked.adopt(sockets[1], ack[0]));
+			if (scenario == 0)
+				assert(write(ack[1], "\x07", 1) == 1);
+			if (scenario >= 2)
+				assert(write(ack[1], "\x06", 1) == 1);
+			if (scenario >= 3) {
+				assert(checked.checkAcknowledgment() == Ack::acknowledged);
+				if (scenario == 3)
+					assert(write(ack[1], "\x06", 1) == 1);
+			}
+			if (scenario == 1 || scenario == 2 || scenario == 4)
+				assert(close(ack[1]) == 0);
+			assert(checked.checkAcknowledgment() == Ack::failed);
+			assert(checked.acknowledgmentFd() == -1);
+			assert(recv(sockets[0], &event, 1, 0) == 0);
+			assert(close(sockets[0]) == 0);
+			if (scenario == 0 || scenario == 3)
+				assert(close(ack[1]) == 0);
+		}
 		int closeSockets[2], closeAck[2];
 		assert(socketpair(AF_UNIX, SOCK_STREAM, 0, closeSockets) == 0 && pipe(closeAck) == 0);
 		{

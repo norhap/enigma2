@@ -6,6 +6,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <limits>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -97,6 +98,41 @@ bool gEGLTrialChannel::notify(bool ready)
 	return notifyEvent(ready ? 0x01 : 0x00);
 }
 
+gEGLTrialChannel::Acknowledgment gEGLTrialChannel::checkAcknowledgment()
+{
+	if (m_ack < 0) {
+		eWarning("[EGL trial] acknowledgement channel is not active");
+		return Acknowledgment::failed;
+	}
+	pollfd descriptor = {m_ack, POLLIN, 0};
+	const int result = poll(&descriptor, 1, 0);
+	if (result < 0 && errno == EINTR)
+		return Acknowledgment::pending;
+	if (result < 0 || descriptor.revents & (POLLERR | POLLHUP | POLLNVAL)) {
+		eWarning("[EGL trial] acknowledgement channel failed or closed");
+		close();
+		return Acknowledgment::failed;
+	}
+	if (!result)
+		return m_acknowledged ? Acknowledgment::acknowledged : Acknowledgment::pending;
+	if (!(descriptor.revents & POLLIN) || m_acknowledged) {
+		eWarning("[EGL trial] unexpected acknowledgement channel event");
+		close();
+		return Acknowledgment::failed;
+	}
+	unsigned char event = 0;
+	const ssize_t received = ::read(m_ack, &event, sizeof(event));
+	if (received < 0 && errno == EINTR)
+		return Acknowledgment::pending;
+	if (received != 1 || event != 0x06) {
+		eWarning("[EGL trial] invalid acknowledgement");
+		close();
+		return Acknowledgment::failed;
+	}
+	m_acknowledged = true;
+	return Acknowledgment::acknowledged;
+}
+
 bool gEGLTrialChannel::notifyFatal()
 {
 	return notifyEvent(0x02);
@@ -128,4 +164,5 @@ void gEGLTrialChannel::close()
 	if (m_ack >= 0 && ::close(m_ack) < 0)
 		eWarning("[EGL trial] cannot close acknowledgement pipe: %s", std::strerror(errno));
 	m_socket = m_ack = -1;
+	m_acknowledged = false;
 }
