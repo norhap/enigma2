@@ -78,8 +78,8 @@ void gEGLDC::reportReadiness(bool ready)
 bool gEGLDC::startWindow(INativeWindowProvider &provider,
 	std::function<bool(const gUnmanagedSurface &)> fallback)
 {
-	if (m_active || m_framebufferHandover || !validSurface() || !fallback) {
-		eWarning("[gEGLDC] active, handed over, or invalid surface or fallback");
+	if (m_active || m_framebufferHandover || m_resolutionRejected || !validSurface() || !fallback) {
+		eWarning("[gEGLDC] active, handed over, resolution rejected, or invalid surface or fallback");
 		return false;
 	}
 	if (eglGetCurrentContext() != EGL_NO_CONTEXT) {
@@ -103,9 +103,25 @@ bool gEGLDC::startWindow(INativeWindowProvider &provider,
 	return started;
 }
 
+bool gEGLDC::requestFixedResolution(int width, int height, int bpp)
+{
+	if (!m_active || !onOwnerThread("requestFixedResolution") || m_resolutionRejected) {
+		eWarning("[gEGLDC] cannot request resolution without an active, usable DC");
+		return false;
+	}
+	if (width == m_width && height == m_height && bpp == 32 && matchesSurface())
+		return true;
+	m_resolutionRejected = true;
+	m_presentationState.store(PresentationState::unavailable);
+	reportReadiness(false);
+	suspendDrawing();
+	eWarning("[gEGLDC] resolution %dx%dx%d requires stopping the EGL trial", width, height, bpp);
+	return false;
+}
+
 bool gEGLDC::retryFallback()
 {
-	if (!m_active || !onOwnerThread("retryFallback") || !islocked() || !matchesSurface()) {
+	if (!m_active || m_resolutionRejected || !onOwnerThread("retryFallback") || !islocked() || !matchesSurface()) {
 		eWarning("[gEGLDC] cannot retry fallback without a suspended DC and the original surface");
 		return false;
 	}

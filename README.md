@@ -96,6 +96,10 @@ resolution changes, the crash screen or framebuffer ownership. With shaders
 enabled, the main process validates and adopts the
 supervisor descriptors before initializing graphics, then refuses the trial
 until the main renderer is connected. Normal framebuffer startup is unchanged.
+An isolated fixed-resolution gate accepts the current mode only. A changed or
+invalid mode revokes readiness and permanently suspends that DC; its caller must
+stop the trial instead of resizing the desktop. Tests cover this gate and
+supervisor cancellation, but it is not connected to `gMainDC` or skin changes.
 `stopForFramebuffer()` checks native
 display release after teardown and blocks EGL restart until
 `finishFramebufferHandover()` is called on the render thread. Neither call

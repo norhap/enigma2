@@ -21,6 +21,7 @@ class gEGLDC : public gDC
 	std::function<void(bool)> m_readinessObserver;
 	bool m_readinessReported = false;
 	bool m_active = false;
+	bool m_resolutionRejected = false;
 	std::thread::id m_owner;
 	bool m_framebufferHandover = false;
 	std::thread::id m_handoverOwner;
@@ -50,6 +51,9 @@ public:
 	// stop succeeds and queued operations have drained, even if start fails.
 	bool startWindow(INativeWindowProvider &provider,
 		std::function<bool(const gUnmanagedSurface &)> fallback);
+	// Render thread only. A changed or invalid mode permanently suspends this DC
+	// and revokes readiness; the caller must stop the trial, not resize the GUI.
+	bool requestFixedResolution(int width, int height, int bpp);
 	bool retryFallback();
 	bool stop();
 	// Render thread only. A true result confirms native display release and

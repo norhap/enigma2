@@ -324,6 +324,7 @@ void testEglNative(gRC &rc)
 		assert(foreign.close());
 		assert(dc->startWindow(dcWindow, dcFallback));
 		assert(!dc->usingFallback() && !dc->lastPresentSucceeded() && !dc->isPresentingEGL());
+		assert(dc->requestFixedResolution(16, 16, 32));
 		assert(readiness.empty());
 		expectNoReadinessByte();
 		assert(!dc->setReadinessObserver({}));
@@ -346,6 +347,7 @@ void testEglNative(gRC &rc)
 		}
 		rc.invoke([&]() {
 			assert(dc->lastPresentSucceeded() && !dc->usingFallback() && dc->isPresentingEGL());
+			assert(dc->requestFixedResolution(16, 16, 32));
 			assert(readiness.size() == 1 && readiness[0]);
 			expectReadinessByte(0x01);
 			expectNoReadinessByte();
@@ -381,6 +383,16 @@ void testEglNative(gRC &rc)
 			assert(errno == ENOENT && std::chrono::steady_clock::now() < deadline);
 			std::this_thread::sleep_for(std::chrono::milliseconds(10));
 		}
+	}
+	if (trialContinuePath && std::getenv("E2EGL_TEST_TRIAL_RESOLUTION")) {
+		rc.invoke([&]() {
+			assert(!dc->requestFixedResolution(32, 16, 32));
+			assert(dc->islocked() && !dc->isPresentingEGL());
+			assert(readiness.size() == 2 && !readiness[1]);
+			expectReadinessByte(0x00);
+		});
+		std::this_thread::sleep_for(std::chrono::seconds(5));
+		assert(false && "supervisor did not stop the rejected trial");
 	}
 	rc.invoke([&]() {
 		assert(dc->stop() && !dc->isPresentingEGL());
@@ -862,5 +874,41 @@ void testEglNative(gRC &rc)
 		assert(dc->stop());
 	});
 	dc = nullptr;
+
+	const int rejectedModes[][3] = {{32, 16, 32}, {16, 32, 32}, {16, 16, 16}, {0, 16, 32}};
+	for (const auto &mode : rejectedModes) {
+		ePtr<gEGLDC> fixed = new gEGLDC(pixmap);
+		X11TestWindow fixedWindow;
+		std::vector<bool> fixedReadiness;
+		assert(fixed->setReadinessObserver([&](bool ready) { fixedReadiness.push_back(ready); }));
+		rc.invoke([&]() { assert(fixed->startWindow(fixedWindow, dcFallback)); });
+		{
+			gPainter painter(fixed);
+			painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+			painter.setForegroundColor(gRGB(255, 0, 0));
+			painter.fill(eRect(0, 0, 16, 16));
+			painter.flush();
+		}
+		gPainter stale(fixed);
+		assert(!fixed->requestFixedResolution(mode[0], mode[1], mode[2]));
+		rc.invoke([&]() {
+			assert(fixed->isPresentingEGL() && fixedReadiness.size() == 1 && fixedReadiness[0]);
+			assert(fixed->requestFixedResolution(16, 16, 32));
+			assert(!fixed->requestFixedResolution(mode[0], mode[1], mode[2]));
+			assert(fixed->islocked() && !fixed->isPresentingEGL());
+			assert(fixedReadiness.size() == 2 && !fixedReadiness[1]);
+			assert(!fixed->requestFixedResolution(16, 16, 32));
+			assert(!fixed->retryFallback());
+		});
+		stale.setForegroundColor(gRGB(0, 0, 255));
+		stale.fill(eRect(0, 0, 16, 16));
+		stale.flush();
+		rc.invoke([&]() {
+			assert(pixels[1 * 16 + 1] == 0xffff0000);
+			fixedWindow.onSuspend = [&]() { assert(fixedReadiness.size() == 2 && !fixedReadiness[1]); };
+			assert(fixed->stop());
+			assert(!fixed->startWindow(fixedWindow, dcFallback));
+		});
+	}
 	pixmap = nullptr;
 }

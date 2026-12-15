@@ -75,16 +75,19 @@ class EglTrialGraphicsTest(unittest.TestCase):
 	def test_supervised_graphics_readiness_and_revocation(self):
 		if EXECUTABLE is None or FONT is None:
 			self.skipTest("requires graphics test executable and font")
-		for revoke in (False, True):
-			with self.subTest(revoke=revoke), tempfile.TemporaryDirectory() as state, tempfile.TemporaryFile(mode="w+t") as log:
+		for scenario in ("approve", "revoke", "resolution"):
+			with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as state, tempfile.TemporaryFile(mode="w+t") as log:
 				root = Path(state)
 				env = os.environ.copy()
 				env["E2EGL_SUPERVISOR_STATE_DIR"] = state
 				env["E2EGL_TEST_NATIVE_WINDOW"] = "1"
 				env["E2EGL_TEST_TRIAL_CONTINUE"] = str(root / "continue")
 				env.pop("E2EGL_TEST_TRIAL_REVOKE", None)
-				if revoke:
+				env.pop("E2EGL_TEST_TRIAL_RESOLUTION", None)
+				if scenario == "revoke":
 					env["E2EGL_TEST_TRIAL_REVOKE"] = "1"
+				elif scenario == "resolution":
+					env["E2EGL_TEST_TRIAL_RESOLUTION"] = "1"
 				process = subprocess.Popen(
 					[sys.executable, str(SUPERVISOR), "--manual-confirm", "30", str(EXECUTABLE), str(FONT)],
 					env=env, stdout=log, stderr=subprocess.STDOUT,
@@ -94,7 +97,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					self.wait_for(approval, process)
 					self.assertTrue(stat.S_ISFIFO(approval.stat().st_mode))
 					self.assertFalse((root / "confirmed").exists())
-					if not revoke:
+					if scenario == "approve":
 						deadline = time.monotonic() + 5
 						while True:
 							try:
@@ -114,9 +117,9 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					status = process.wait(timeout=45)
 					log.seek(0)
 					output = log.read()
-					self.assertEqual(status, 124 if revoke else 0, output)
-					self.assertIn("Child readiness channel closed or revoked" if revoke else "Manual confirmation received", output)
-					self.assertEqual((root / "confirmed").exists(), not revoke)
+					self.assertEqual(status, 0 if scenario == "approve" else 124, output)
+					self.assertIn("Manual confirmation received" if scenario == "approve" else "Child readiness channel closed or revoked", output)
+					self.assertEqual((root / "confirmed").exists(), scenario == "approve")
 				finally:
 					if process.poll() is None:
 						process.terminate()
