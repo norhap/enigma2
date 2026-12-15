@@ -89,8 +89,9 @@ renderer. The experimental `gEGLTrialChannel` validates and owns the readiness
 socket and acknowledgement pipe, protects them across exec and closes them on
 notification failure; its caller must still stop the trial. A separate X11 test
 connects that channel and observer to the real supervisor and exercises manual
-approval and revocation using a simulated operator. It does not test the actual
-receiver. This test paints and updates a real `eWidgetDesktop` and root widget
+approval, revocation and cancellation before and after approval using a
+simulated operator. It does not test the actual receiver. This test paints and
+updates a real `eWidgetDesktop` and root widget
 through the experimental DC; it does not replace the main `gMainDC` or test
 resolution changes, the crash screen or framebuffer ownership. With shaders
 enabled, the main process validates and adopts the

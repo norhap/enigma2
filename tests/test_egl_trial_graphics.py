@@ -75,7 +75,8 @@ class EglTrialGraphicsTest(unittest.TestCase):
 	def test_supervised_graphics_readiness_and_revocation(self):
 		if EXECUTABLE is None or FONT is None:
 			self.skipTest("requires graphics test executable and font")
-		for scenario in ("approve", "revoke", "resolution", "approved-resolution", "approved-closed"):
+		for scenario in ("approve", "revoke", "resolution", "approved-resolution", "approved-closed",
+			"cancel-ready", "approved-cancel"):
 			with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as state, tempfile.TemporaryFile(mode="w+t") as log:
 				root = Path(state)
 				env = os.environ.copy()
@@ -103,7 +104,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					self.wait_for(approval, process)
 					self.assertTrue(stat.S_ISFIFO(approval.stat().st_mode))
 					self.assertFalse((root / "confirmed").exists())
-					if scenario in ("approve", "approved-resolution", "approved-closed"):
+					if scenario in ("approve", "approved-resolution", "approved-closed", "approved-cancel"):
 						deadline = time.monotonic() + 5
 						while True:
 							try:
@@ -119,7 +120,16 @@ class EglTrialGraphicsTest(unittest.TestCase):
 						finally:
 							os.close(fd)
 						self.wait_for(root / "confirmed", process)
-					(root / "continue").touch()
+					if scenario in ("cancel-ready", "approved-cancel"):
+						cancel = root / "cancel"
+						self.assertTrue(stat.S_ISFIFO(cancel.stat().st_mode))
+						fd = os.open(cancel, os.O_WRONLY | os.O_NONBLOCK)
+						try:
+							os.write(fd, b"\x01")
+						finally:
+							os.close(fd)
+					else:
+						(root / "continue").touch()
 					status = process.wait(timeout=45)
 					log.seek(0)
 					output = log.read()
@@ -130,9 +140,12 @@ class EglTrialGraphicsTest(unittest.TestCase):
 						"resolution": "Child readiness channel closed or revoked",
 						"approved-resolution": "Child reported fatal or invalid trial event",
 						"approved-closed": "Child readiness channel closed unexpectedly",
+						"cancel-ready": "Manual cancellation requested",
+						"approved-cancel": "Manual cancellation requested",
 					}
 					self.assertIn(expected[scenario], output)
-					self.assertEqual((root / "confirmed").exists(), scenario in ("approve", "approved-resolution", "approved-closed"))
+					self.assertEqual((root / "confirmed").exists(), scenario in ("approve", "approved-resolution", "approved-closed", "approved-cancel"))
+					self.assertFalse((root / "cancel").exists())
 				finally:
 					if process.poll() is None:
 						process.terminate()
