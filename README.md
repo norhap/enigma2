@@ -114,7 +114,13 @@ An isolated experimental trial supervisor is tested independently and installed
 only with `--enable-gles-shaders`. The launcher can consume a one-shot trial
 request and supervise that GUI process; no menu currently creates requests and
 the main renderer remains framebuffer. A trial applies to one session only. It
-cannot recover from a kernel or system-wide hang.
+cannot recover from a kernel or system-wide hang. The supervisor also has an
+isolated `--manual-confirm` mode: after the child signals readiness, a private
+session FIFO accepts a separate operator approval. Until that approval arrives,
+the trial remains unconfirmed and subject to its original deadline. This mode
+is not connected to the launcher or renderer, and neither readiness nor approval
+proves that the screen can be recovered. An eventual SSH approval must only be
+sent after the operator has checked the actual display.
 
 ## First-boot front-panel progress
 

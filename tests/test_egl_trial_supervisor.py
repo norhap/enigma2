@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 import select
+import stat
 import subprocess
 import sys
 import tempfile
@@ -123,6 +124,82 @@ class EglTrialSupervisorTest(unittest.TestCase):
 			)
 			self.assertEqual(result.returncode, 124, result.stderr)
 			self.assertIn("Unable to acknowledge or record confirmation", result.stderr)
+
+	def test_manual_confirmation_requires_private_state(self):
+		env = os.environ.copy()
+		env.pop("E2EGL_SUPERVISOR_STATE_DIR", None)
+		result = subprocess.run(
+			[sys.executable, str(SUPERVISOR), "--manual-confirm", "1", sys.executable, "-c", "print('started')"],
+			capture_output=True, text=True, timeout=5, env=env,
+		)
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertEqual(result.stdout, "")
+		self.assertIn("Manual confirmation unavailable", result.stderr)
+
+	def test_manual_confirmation_waits_for_operator(self):
+		with tempfile.TemporaryDirectory() as state:
+			env = os.environ.copy()
+			env["E2EGL_SUPERVISOR_STATE_DIR"] = state
+			process = subprocess.Popen(
+				[sys.executable, str(SUPERVISOR), "--manual-confirm", "3", sys.executable, "-c",
+				 "import os,time; "
+				 "os.write(int(os.environ['E2EGL_CONFIRM_FD']), b'\\x01'); "
+				 "assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'; "
+				 "print('ready', flush=True); time.sleep(1)"],
+				stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+			)
+			try:
+				ready, _, _ = select.select([process.stdout], [], [], 5)
+				self.assertTrue(ready, "child did not signal readiness")
+				self.assertEqual(process.stdout.readline().strip(), "ready")
+				self.assertFalse((Path(state) / "confirmed").exists())
+				fifo = Path(state) / "approve"
+				self.assertTrue(stat.S_ISFIFO(fifo.stat().st_mode))
+				fd = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+				try:
+					os.write(fd, b"\x01")
+				finally:
+					os.close(fd)
+				_, stderr = process.communicate(timeout=5)
+				self.assertEqual(process.returncode, 0, stderr)
+				self.assertEqual((Path(state) / "confirmed").read_text(), "confirmed\n")
+				self.assertFalse(fifo.exists())
+			finally:
+				if process.poll() is None:
+					process.kill()
+					process.wait()
+
+	def test_manual_confirmation_times_out_after_readiness(self):
+		with tempfile.TemporaryDirectory() as state:
+			env = os.environ.copy()
+			env["E2EGL_SUPERVISOR_STATE_DIR"] = state
+			result = subprocess.run(
+				[sys.executable, str(SUPERVISOR), "--manual-confirm", "0.5", sys.executable, "-c",
+				 "import os,time; os.write(int(os.environ['E2EGL_CONFIRM_FD']), b'\\x01'); "
+				 "os.read(int(os.environ['E2EGL_ACK_FD']), 1); time.sleep(20)"],
+				capture_output=True, text=True, timeout=5, env=env,
+			)
+			self.assertEqual(result.returncode, 124, result.stderr)
+			self.assertIn("Waiting for manual confirmation", result.stderr)
+			self.assertIn("Confirmation timed out", result.stderr)
+			self.assertFalse((Path(state) / "confirmed").exists())
+			self.assertFalse((Path(state) / "approve").exists())
+
+	def test_manual_confirmation_rejects_existing_channel(self):
+		with tempfile.TemporaryDirectory() as state:
+			env = os.environ.copy()
+			env["E2EGL_SUPERVISOR_STATE_DIR"] = state
+			approval = Path(state) / "approve"
+			approval.write_text("stale")
+			result = subprocess.run(
+				[sys.executable, str(SUPERVISOR), "--manual-confirm", "1", sys.executable, "-c",
+				 "import os,time; os.write(int(os.environ['E2EGL_CONFIRM_FD']), b'\\x01'); time.sleep(20)"],
+				capture_output=True, text=True, timeout=5, env=env,
+			)
+			self.assertEqual(result.returncode, 124, result.stderr)
+			self.assertIn("Unable to acknowledge or record confirmation", result.stderr)
+			self.assertEqual(approval.read_text(), "stale")
+			self.assertFalse((Path(state) / "confirmed").exists())
 
 
 if __name__ == "__main__":

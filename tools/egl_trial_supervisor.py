@@ -4,6 +4,7 @@ import argparse
 import os
 import select
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -19,11 +20,19 @@ def exit_status(status, confirmed):
 	return status if confirmed or status else 125
 
 
-def supervise(command, timeout):
-	confirm_read, confirm_write = os.pipe()
-	ack_read, ack_write = os.pipe()
+def supervise(command, timeout, manual_confirm=False):
 	env = os.environ.copy()
 	state_dir = env.pop("E2EGL_SUPERVISOR_STATE_DIR", None)
+	if manual_confirm:
+		try:
+			state = os.stat(state_dir, follow_symlinks=False) if state_dir else None
+			if not state or not stat.S_ISDIR(state.st_mode) or state.st_uid != os.geteuid() or state.st_mode & 0o077:
+				raise ValueError("a private state directory owned by the supervisor is required")
+		except (OSError, ValueError) as error:
+			print("[EGL trial] Manual confirmation unavailable: %s" % error, file=sys.stderr)
+			return 125
+	confirm_read, confirm_write = os.pipe()
+	ack_read, ack_write = os.pipe()
 	if "E2EGL_CHILD_LD_PRELOAD" in env:
 		env["LD_PRELOAD"] = env.pop("E2EGL_CHILD_LD_PRELOAD")
 	env[CONFIRM_ENV] = str(confirm_write)
@@ -52,6 +61,9 @@ def supervise(command, timeout):
 
 	deadline = time.monotonic() + timeout
 	confirmed = False
+	ready = False
+	approval_fd = None
+	approval_path = None
 	failure = None
 	try:
 		while True:
@@ -70,9 +82,27 @@ def supervise(command, timeout):
 			if remaining <= 0:
 				failure = "Confirmation timed out"
 				break
-			readable, _, _ = select.select([confirm_read], [], [], min(remaining, 0.1))
+			wait_fd = approval_fd if ready else confirm_read
+			readable, _, _ = select.select([wait_fd], [], [], min(remaining, 0.1))
 			if readable:
-				request = os.read(confirm_read, 1)
+				request = os.read(wait_fd, 1)
+				if ready:
+					if request != b"\x01" or time.monotonic() >= deadline or child.poll() is not None:
+						failure = "Manual confirmation invalid or too late"
+						break
+					try:
+						os.close(approval_fd)
+						approval_fd = None
+						os.unlink(approval_path)
+						approval_path = None
+						with open(os.path.join(state_dir, "confirmed"), "x", encoding="ascii") as marker:
+							marker.write("confirmed\n")
+					except OSError as error:
+						failure = "Unable to record manual confirmation: %s" % error
+						break
+					confirmed = True
+					print("[EGL trial] Manual confirmation received", file=sys.stderr)
+					continue
 				if not request:
 					try:
 						status = child.wait(timeout=min(remaining, 0.1))
@@ -88,13 +118,22 @@ def supervise(command, timeout):
 					failure = "Confirmation arrived too late"
 					break
 				try:
+					if manual_confirm:
+						path = os.path.join(state_dir, "approve")
+						os.mkfifo(path, 0o600)
+						approval_path = path
+						approval_fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
 					os.write(ack_write, b"\x06")
-					if state_dir:
+					if state_dir and not manual_confirm:
 						with open(os.path.join(state_dir, "confirmed"), "x", encoding="ascii") as marker:
 							marker.write("confirmed\n")
 				except OSError as error:
 					failure = "Unable to acknowledge or record confirmation: %s" % error
 					break
+				if manual_confirm:
+					ready = True
+					print("[EGL trial] Waiting for manual confirmation", file=sys.stderr)
+					continue
 				confirmed = True
 				print("[EGL trial] Confirmation received", file=sys.stderr)
 		print("[EGL trial] %s; stopping trial process" % failure, file=sys.stderr)
@@ -116,18 +155,26 @@ def supervise(command, timeout):
 				child.wait()
 		for signum, handler in old_handlers.items():
 			signal.signal(signum, handler)
+		if approval_fd is not None:
+			os.close(approval_fd)
+		if approval_path is not None:
+			try:
+				os.unlink(approval_path)
+			except OSError as error:
+				print("[EGL trial] Unable to remove manual confirmation channel: %s" % error, file=sys.stderr)
 		os.close(confirm_read)
 		os.close(ack_write)
 
 
 def main():
 	parser = argparse.ArgumentParser(description="Supervise a temporary EGL trial")
+	parser.add_argument("--manual-confirm", action="store_true", help="require a separate manual confirmation after child readiness")
 	parser.add_argument("timeout", type=float, help="confirmation timeout in seconds")
 	parser.add_argument("command", nargs=argparse.REMAINDER)
 	args = parser.parse_args()
 	if not 0 < args.timeout < 3600 or not args.command:
 		parser.error("a timeout between 0 and 3600 seconds and a command are required")
-	return supervise(args.command, args.timeout)
+	return supervise(args.command, args.timeout, manual_confirm=args.manual_confirm)
 
 
 if __name__ == "__main__":
