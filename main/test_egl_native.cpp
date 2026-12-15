@@ -6,6 +6,8 @@
 #include <lib/gdi/egl/gframebuffer_copy.h>
 #include <lib/gdi/egl/gles_version.h>
 #include <lib/gdi/grc.h>
+#include <lib/gui/ewidget.h>
+#include <lib/gui/ewidgetdesktop.h>
 
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -328,22 +330,47 @@ void testEglNative(gRC &rc)
 	});
 	assert(!dc->stop());
 	{
-		gPainter painter(dc);
-		painter.resetClip(gRegion(eRect(0, 0, 4, 4)));
-		painter.setForegroundColor(gRGB(255, 0, 0));
-		painter.fill(eRect(0, 0, 16, 16));
-		painter.sendShow(ePoint(0, 0), eSize(4, 4));
-		painter.flush();
-		painter.flush();
+		eWidget root(nullptr);
+		eWidgetDesktop desktop(eSize(16, 16));
+		desktop.setDC(dc);
+		desktop.setBackgroundColor(gRGB(0, 0, 0, 0xff));
+		root.resize(eSize(4, 4));
+		root.setBackgroundColor(gRGB(255, 0, 0));
+		desktop.addRootWidget(&root);
+		root.show();
+		desktop.paint();
+		{
+			gPainter painter(dc);
+			painter.sendShow(ePoint(0, 0), eSize(4, 4));
+			painter.flush();
+		}
+		rc.invoke([&]() {
+			assert(dc->lastPresentSucceeded() && !dc->usingFallback() && dc->isPresentingEGL());
+			assert(readiness.size() == 1 && readiness[0]);
+			expectReadinessByte(0x01);
+			expectNoReadinessByte();
+			assert(pixels[1 * 16 + 1] == 0xffff0000 && pixels[5 * 16 + 5] == 0);
+			dcWindow.checkColor(true);
+		});
+		root.setBackgroundColor(gRGB(0, 0, 255));
+		root.invalidate();
+		desktop.paint();
+		rc.invoke([&]() {
+			assert(dc->isPresentingEGL() && readiness.size() == 1);
+			expectNoReadinessByte();
+			assert(pixels[1 * 16 + 1] == 0xff0000ff && pixels[5 * 16 + 5] == 0);
+			dcWindow.checkColor(false);
+		});
+		root.setBackgroundColor(gRGB(255, 0, 0));
+		root.invalidate();
+		desktop.paint();
+		rc.invoke([&]() {
+			assert(dc->isPresentingEGL() && readiness.size() == 1);
+			expectNoReadinessByte();
+			assert(pixels[1 * 16 + 1] == 0xffff0000 && pixels[5 * 16 + 5] == 0);
+			dcWindow.checkColor(true);
+		});
 	}
-	rc.invoke([&]() {
-		assert(dc->lastPresentSucceeded() && !dc->usingFallback() && dc->isPresentingEGL());
-		assert(readiness.size() == 1 && readiness[0]);
-		expectReadinessByte(0x01);
-		expectNoReadinessByte();
-		assert(pixels[1 * 16 + 1] == 0xffff0000 && pixels[5 * 16 + 5] == 0);
-		dcWindow.checkColor(true);
-	});
 	if (trialContinuePath) {
 		pollfd ack = {trialChannel.acknowledgmentFd(), POLLIN, 0};
 		assert(poll(&ack, 1, 15000) == 1 && (ack.revents & POLLIN));
