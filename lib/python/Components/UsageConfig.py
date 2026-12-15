@@ -1940,11 +1940,17 @@ def InitUsageConfig():
 	] + [(x, ngettext("%d second", "%d seconds", x) % x) for x in (2, 5, 10, 20, 30)] + [(x * 60, ngettext("%d minute", "%d minutes", x) % x) for x in (1, 2, 3)]
 	config.oscaminfo.autoUpdateLog = ConfigSelection(default=0, choices=choiceList)
 
+	def setSoftCSAEnabled(configElement):
+		if BoxInfo.getItem("HasSoftCSA"):
+			fileWriteLine("/sys/module/dmxcsa/parameters/enabled", "1" if configElement.value else "0", source=MODULE_NAME)
+
 	def setSoftCSAPlaybackDelay(configElement):
 		if BoxInfo.getItem("HasSoftCSA"):
 			fileWriteLine("/sys/module/dmxcsa/parameters/delay", str(configElement.value), source=MODULE_NAME)
 
 	config.softcsa = ConfigSubsection()
+	config.softcsa.enabled = ConfigYesNo(default=True)
+	config.softcsa.enabled.addNotifier(setSoftCSAEnabled)
 	config.softcsa.playbackDelay = ConfigSelection(
 		default=-1,
 		choices=[(0, _("Disabled")), (-1, _("Automatic"))] + [(x, _("%d ms") % x) for x in list(range(250, 2001, 250)) + list(range(2500, 5001, 500))]
