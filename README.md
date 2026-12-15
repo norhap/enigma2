@@ -144,15 +144,16 @@ cannot recover from a kernel or system-wide hang. The launcher requests the
 supervisor's `--manual-confirm` mode: after the child signals readiness, a private
 session FIFO accepts a separate operator approval. Until that approval arrives,
 the trial remains unconfirmed and subject to its original deadline; closing the
-child readiness channel or sending another byte cancels it. After approval, an
-explicit fatal event or unexpected channel closure also stops the trial.
-In manual mode, approval also creates a private `cancel` FIFO in the session
-directory; writing any byte to it requests cancellation, even after the child
-has announced normal channel closure. The supervisor stops the child and
-returns the failure status to the launcher. This is a logical fallback only,
-not proof that the display or a system-wide hang can be recovered.
-Ordinary readiness changes do not; a normal shutdown must send the clean-close
-event before closing the channel. The caller must stop the trial even if
+child readiness channel or sending another byte cancels it. In manual mode, the
+supervisor creates a private `cancel` FIFO in the session directory after
+starting the child. Writing any byte requests cancellation before or after
+approval, even after the child has announced normal channel closure. The
+supervisor stops the child and returns the failure status to the launcher.
+After approval, an explicit fatal event or unexpected channel closure also stops
+the trial, but ordinary readiness changes do not. A normal shutdown must send
+the clean-close event before closing the channel. This is a logical fallback
+only, not proof that the display or a system-wide hang can be recovered.
+The caller must stop the trial even if
 sending an event fails. The main
 renderer does not send readiness, and no operator approval tool is connected.
 Neither readiness nor approval proves that the screen can be recovered. An

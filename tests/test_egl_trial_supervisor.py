@@ -1,3 +1,4 @@
+import errno
 import os
 from pathlib import Path
 import select
@@ -289,34 +290,75 @@ class EglTrialSupervisorTest(unittest.TestCase):
 						process.kill()
 						process.wait()
 
-	def test_manual_confirmation_rejects_existing_cancellation_channel(self):
+	def test_manual_cancellation_before_confirmation_stops_child(self):
+		for ready in (False, True):
+			with self.subTest(ready=ready), tempfile.TemporaryDirectory() as state:
+				root = Path(state)
+				env = os.environ.copy()
+				env["E2EGL_SUPERVISOR_STATE_DIR"] = state
+				code = "import os,time; "
+				if ready:
+					code += (
+						"os.write(int(os.environ['E2EGL_CONFIRM_FD']), b'\\x01'); "
+						"assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'; "
+					)
+				code += "print('started', flush=True); time.sleep(20)"
+				process = subprocess.Popen(
+					[sys.executable, str(SUPERVISOR), "--manual-confirm", "5", sys.executable, "-c", code],
+					stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+				)
+				try:
+					readable, _, _ = select.select([process.stdout], [], [], 5)
+					self.assertTrue(readable, "child did not start")
+					self.assertEqual(process.stdout.readline().strip(), "started")
+					cancel = root / "cancel"
+					deadline = time.monotonic() + 5
+					while not cancel.exists():
+						self.assertIsNone(process.poll(), "supervisor exited before cancellation became available")
+						self.assertLess(time.monotonic(), deadline, "cancellation channel timed out")
+						time.sleep(0.01)
+					self.assertTrue(stat.S_ISFIFO(cancel.stat().st_mode))
+					self.assertEqual(stat.S_IMODE(cancel.stat().st_mode), 0o600)
+					self.assertEqual((root / "approve").exists(), ready)
+					while True:
+						try:
+							fd = os.open(cancel, os.O_WRONLY | os.O_NONBLOCK)
+							break
+						except OSError as error:
+							if error.errno != errno.ENXIO or time.monotonic() >= deadline:
+								raise
+							time.sleep(0.01)
+					try:
+						os.write(fd, b"\x01")
+					finally:
+						os.close(fd)
+					_, stderr = process.communicate(timeout=5)
+					self.assertEqual(process.returncode, 124, stderr)
+					self.assertIn("Manual cancellation requested", stderr)
+					self.assertFalse((root / "confirmed").exists())
+					self.assertFalse((root / "approve").exists())
+					self.assertFalse(cancel.exists())
+				finally:
+					if process.poll() is None:
+						process.kill()
+						process.wait()
+
+	def test_manual_trial_rejects_existing_cancellation_channel(self):
 		with tempfile.TemporaryDirectory() as state:
 			root = Path(state)
 			cancel = root / "cancel"
 			cancel.write_text("stale")
 			env = os.environ.copy()
 			env["E2EGL_SUPERVISOR_STATE_DIR"] = state
-			process = subprocess.Popen(
+			result = subprocess.run(
 				[sys.executable, str(SUPERVISOR), "--manual-confirm", "3", sys.executable, "-c",
-				 "import os,time; os.write(int(os.environ['E2EGL_CONFIRM_FD']), b'\\x01'); "
-				 "os.read(int(os.environ['E2EGL_ACK_FD']), 1); print('ready', flush=True); time.sleep(20)"],
-				stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+				 "import time; time.sleep(20)"],
+				capture_output=True, text=True, env=env, timeout=5,
 			)
-			try:
-				ready, _, _ = select.select([process.stdout], [], [], 5)
-				self.assertTrue(ready, "child did not signal readiness")
-				self.assertEqual(process.stdout.readline().strip(), "ready")
-				with open(root / "approve", "wb", buffering=0) as fifo:
-					fifo.write(b"\x01")
-				_, stderr = process.communicate(timeout=5)
-				self.assertEqual(process.returncode, 124, stderr)
-				self.assertIn("Unable to record manual confirmation", stderr)
-				self.assertEqual(cancel.read_text(), "stale")
-				self.assertFalse((root / "confirmed").exists())
-			finally:
-				if process.poll() is None:
-					process.kill()
-					process.wait()
+			self.assertEqual(result.returncode, 124, result.stderr)
+			self.assertIn("Unable to create manual cancellation channel", result.stderr)
+			self.assertEqual(cancel.read_text(), "stale")
+			self.assertFalse((root / "confirmed").exists())
 
 	def test_manual_confirmation_times_out_after_readiness(self):
 		with tempfile.TemporaryDirectory() as state:

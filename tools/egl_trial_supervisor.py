@@ -72,7 +72,17 @@ def supervise(command, timeout, manual_confirm=False):
 	cancel_path = None
 	failure = None
 	try:
+		if manual_confirm:
+			try:
+				path = os.path.join(state_dir, "cancel")
+				os.mkfifo(path, 0o600)
+				cancel_path = path
+				cancel_fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+			except OSError as error:
+				failure = "Unable to create manual cancellation channel: %s" % error
 		while True:
+			if failure:
+				break
 			status = child.poll()
 			if status is None:
 				for signum in pending_signals:
@@ -123,7 +133,13 @@ def supervise(command, timeout, manual_confirm=False):
 				failure = "Confirmation timed out"
 				break
 			wait_fds = [confirm_read, approval_fd] if ready else [confirm_read]
+			if cancel_fd is not None:
+				wait_fds.append(cancel_fd)
 			readable, _, _ = select.select(wait_fds, [], [], min(remaining, 0.1))
+			if cancel_fd is not None and cancel_fd in readable:
+				os.read(cancel_fd, 4096)
+				failure = "Manual cancellation requested"
+				break
 			if ready and confirm_read in readable:
 				os.read(confirm_read, 1)
 				failure = "Child readiness channel closed or revoked"
@@ -139,10 +155,6 @@ def supervise(command, timeout, manual_confirm=False):
 						approval_fd = None
 						os.unlink(approval_path)
 						approval_path = None
-						path = os.path.join(state_dir, "cancel")
-						os.mkfifo(path, 0o600)
-						cancel_path = path
-						cancel_fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
 						with open(os.path.join(state_dir, "confirmed"), "x", encoding="ascii") as marker:
 							marker.write("confirmed\n")
 					except OSError as error:
