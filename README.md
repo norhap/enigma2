@@ -78,7 +78,8 @@ successful EGL presentation and is cleared on failure or stop; it does not
 prove that a frame is visible on the receiver. It is also cleared while a new
 presentation or handover is in progress. An optional readiness observer reports
 transitions after successful EGL presentation and on failure or stop; it does
-not report framebuffer fallback as EGL readiness or detect a blocked call.
+not report framebuffer fallback as EGL readiness or detect a blocked call. A
+reported EGL presentation failure revokes readiness before fallback cleanup.
 The observer is not connected to the supervisor or the main display.
 `stopForFramebuffer()` checks native
 display release after teardown and blocks EGL restart until

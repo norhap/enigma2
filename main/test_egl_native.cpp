@@ -323,7 +323,10 @@ void testEglNative(gRC &rc)
 	rc.invoke([&]() {
 		assert(dc->isPresentingEGL());
 		assert(readiness.size() == 3 && readiness[2]);
-		dcWindow.onSuspend = [&]() { assert(!dc->isPresentingEGL()); };
+		dcWindow.onSuspend = [&]() {
+			assert(!dc->isPresentingEGL());
+			assert(readiness.size() == 4 && !readiness[3]);
+		};
 		dcWindow.failSuspend = true;
 		dcWindow.allowFallback = false;
 		glEnable(0);
@@ -337,6 +340,7 @@ void testEglNative(gRC &rc)
 	rc.invoke([&]() {
 		assert(dc->islocked() && !dc->lastPresentSucceeded() && !dc->usingFallback() && !dc->isPresentingEGL());
 		assert(readiness.size() == 4 && !readiness[3]);
+		dcWindow.onSuspend = [&]() { assert(!dc->isPresentingEGL()); };
 		assert(dcFallbackCalls == 0 && pixels[1 * 16 + 1] == 0xff0000ff);
 	});
 	assert(!dc->retryFallback());

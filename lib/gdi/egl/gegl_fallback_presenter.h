@@ -29,7 +29,7 @@ public:
 	// after failed startup or cleanup. Success may mean fallback was selected.
 	bool startWindow(INativeWindowProvider &provider, int width, int height,
 		const gUnmanagedSurface &surface, std::function<bool(const gUnmanagedSurface &)> fallback);
-	bool present(const gUnmanagedSurface &surface);
+	bool present(const gUnmanagedSurface &surface, const std::function<void()> &onEglFailure = {});
 	// After failed handover, retry with a current surface on the owner thread.
 	bool retryFallback(const gUnmanagedSurface &surface);
 	bool stop();

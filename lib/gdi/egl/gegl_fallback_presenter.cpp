@@ -57,7 +57,7 @@ bool gEGLFallbackPresenter::presentFallback(const gUnmanagedSurface &surface)
 	return true;
 }
 
-bool gEGLFallbackPresenter::present(const gUnmanagedSurface &surface)
+bool gEGLFallbackPresenter::present(const gUnmanagedSurface &surface, const std::function<void()> &onEglFailure)
 {
 	if (m_state == State::idle) {
 		eWarning("[gEGLFallbackPresenter] cannot present before startup");
@@ -77,6 +77,8 @@ bool gEGLFallbackPresenter::present(const gUnmanagedSurface &surface)
 	}
 	if (m_presenter.present(surface))
 		return true;
+	if (onEglFailure)
+		onEglFailure();
 	eWarning("[gEGLFallbackPresenter] EGL presentation failed; attempting fallback");
 	m_state = State::transition;
 	return retryFallback(surface);

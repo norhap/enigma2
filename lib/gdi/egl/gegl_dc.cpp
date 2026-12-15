@@ -210,7 +210,7 @@ void gEGLDC::exec(const gOpcode *opcode)
 	gDC::exec(opcode);
 	if (flush) {
 		m_presentationState.store(PresentationState::unavailable);
-		const bool success = m_presenter.present(*m_surface);
+		const bool success = m_presenter.present(*m_surface, [this]() { reportReadiness(false); });
 		m_presentationState.store(!success ? PresentationState::unavailable :
 			m_presenter.usingFallback() ? PresentationState::fallback : PresentationState::egl);
 		reportReadiness(success && !m_presenter.usingFallback());
