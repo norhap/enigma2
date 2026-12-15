@@ -56,6 +56,25 @@ void gEGLDC::resumeDrawing()
 		m_drawingGeneration.fetch_add(1);
 }
 
+bool gEGLDC::setReadinessObserver(std::function<void(bool)> observer)
+{
+	if (m_active || m_framebufferHandover) {
+		eWarning("[gEGLDC] cannot change readiness observer while active");
+		return false;
+	}
+	m_readinessObserver = std::move(observer);
+	return true;
+}
+
+void gEGLDC::reportReadiness(bool ready)
+{
+	if (m_readinessReported == ready)
+		return;
+	m_readinessReported = ready;
+	if (m_readinessObserver)
+		m_readinessObserver(ready);
+}
+
 bool gEGLDC::startWindow(INativeWindowProvider &provider,
 	std::function<bool(const gUnmanagedSurface &)> fallback)
 {
@@ -104,6 +123,7 @@ bool gEGLDC::stop()
 	if (!onOwnerThread("stop"))
 		return false;
 	m_presentationState.store(PresentationState::unavailable);
+	reportReadiness(false);
 	suspendDrawing();
 	if (!m_presenter.stop())
 		return false;
@@ -168,6 +188,7 @@ void gEGLDC::exec(const gOpcode *opcode)
 	if (!onOwnerThread("exec") || !matchesSurface()) {
 		eWarning("[gEGLDC] surface changed or drawing used the wrong thread; suspending");
 		m_presentationState.store(PresentationState::unavailable);
+		reportReadiness(false);
 		suspendDrawing();
 		discardOpcode(opcode);
 		return;
@@ -192,6 +213,7 @@ void gEGLDC::exec(const gOpcode *opcode)
 		const bool success = m_presenter.present(*m_surface);
 		m_presentationState.store(!success ? PresentationState::unavailable :
 			m_presenter.usingFallback() ? PresentationState::fallback : PresentationState::egl);
+		reportReadiness(success && !m_presenter.usingFallback());
 		if (!success) {
 			eWarning("[gEGLDC] presentation failed; drawing suspended pending retry");
 			suspendDrawing();

@@ -76,7 +76,11 @@ real framebuffer users or prove complete plugin ABI compatibility.
 Its `isPresentingEGL()` status becomes true only after a
 successful EGL presentation and is cleared on failure or stop; it does not
 prove that a frame is visible on the receiver. It is also cleared while a new
-presentation or handover is in progress. `stopForFramebuffer()` checks native
+presentation or handover is in progress. An optional readiness observer reports
+transitions after successful EGL presentation and on failure or stop; it does
+not report framebuffer fallback as EGL readiness or detect a blocked call.
+The observer is not connected to the supervisor or the main display.
+`stopForFramebuffer()` checks native
 display release after teardown and blocks EGL restart until
 `finishFramebufferHandover()` is called on the render thread. Neither call
 locks the framebuffer; the external user must release its lock before finishing

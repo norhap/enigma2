@@ -18,6 +18,8 @@ class gEGLDC : public gDC
 	gEGLFallbackPresenter m_presenter;
 	std::atomic<std::uint64_t> m_drawingGeneration{1};
 	std::atomic<PresentationState> m_presentationState{PresentationState::unavailable};
+	std::function<void(bool)> m_readinessObserver;
+	bool m_readinessReported = false;
 	bool m_active = false;
 	std::thread::id m_owner;
 	bool m_framebufferHandover = false;
@@ -34,6 +36,7 @@ class gEGLDC : public gDC
 	bool onOwnerThread(const char *operation) const;
 	void suspendDrawing();
 	void resumeDrawing();
+	void reportReadiness(bool ready);
 
 public:
 	explicit gEGLDC(gPixmap *pixmap);
@@ -41,6 +44,8 @@ public:
 	gEGLDC(const gEGLDC &) = delete;
 	gEGLDC &operator=(const gEGLDC &) = delete;
 
+	// Configure before startup; callbacks run synchronously and must not re-enter the DC.
+	bool setReadinessObserver(std::function<void(bool)> observer);
 	// Provider, fallback captures and surface storage must remain valid until
 	// stop succeeds and queued operations have drained, even if start fails.
 	bool startWindow(INativeWindowProvider &provider,

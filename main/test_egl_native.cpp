@@ -261,6 +261,8 @@ void testEglNative(gRC &rc)
 	cpuSurface.data = pixels.data();
 	ePtr<gPixmap> pixmap = new gPixmap(&cpuSurface);
 	ePtr<gEGLDC> dc = new gEGLDC(pixmap);
+	std::vector<bool> readiness;
+	assert(dc->setReadinessObserver([&](bool ready) { readiness.push_back(ready); }));
 	X11TestWindow dcWindow;
 	std::vector<uint32_t> fallbackPixels(16 * 16 * 2, 0);
 	gUnmanagedSurface firstPage(16, 16, 32);
@@ -291,6 +293,8 @@ void testEglNative(gRC &rc)
 		assert(foreign.close());
 		assert(dc->startWindow(dcWindow, dcFallback));
 		assert(!dc->usingFallback() && !dc->lastPresentSucceeded() && !dc->isPresentingEGL());
+		assert(readiness.empty());
+		assert(!dc->setReadinessObserver({}));
 	});
 	assert(!dc->stop());
 	{
@@ -300,12 +304,15 @@ void testEglNative(gRC &rc)
 		painter.fill(eRect(0, 0, 16, 16));
 		painter.sendShow(ePoint(0, 0), eSize(4, 4));
 		painter.flush();
+		painter.flush();
 	}
 	rc.invoke([&]() {
 		assert(dc->lastPresentSucceeded() && !dc->usingFallback() && dc->isPresentingEGL());
+		assert(readiness.size() == 1 && readiness[0]);
 		assert(pixels[1 * 16 + 1] == 0xffff0000 && pixels[5 * 16 + 5] == 0);
 		dcWindow.checkColor(true);
 		assert(dc->stop() && !dc->isPresentingEGL());
+		assert(readiness.size() == 2 && !readiness[1]);
 		assert(dc->startWindow(dcWindow, dcFallback));
 		assert(!dc->isPresentingEGL());
 	});
@@ -315,6 +322,7 @@ void testEglNative(gRC &rc)
 	}
 	rc.invoke([&]() {
 		assert(dc->isPresentingEGL());
+		assert(readiness.size() == 3 && readiness[2]);
 		dcWindow.onSuspend = [&]() { assert(!dc->isPresentingEGL()); };
 		dcWindow.failSuspend = true;
 		dcWindow.allowFallback = false;
@@ -328,6 +336,7 @@ void testEglNative(gRC &rc)
 	}
 	rc.invoke([&]() {
 		assert(dc->islocked() && !dc->lastPresentSucceeded() && !dc->usingFallback() && !dc->isPresentingEGL());
+		assert(readiness.size() == 4 && !readiness[3]);
 		assert(dcFallbackCalls == 0 && pixels[1 * 16 + 1] == 0xff0000ff);
 	});
 	assert(!dc->retryFallback());
@@ -351,6 +360,7 @@ void testEglNative(gRC &rc)
 		failDcFallback = false;
 		assert(dc->retryFallback() && !dc->islocked());
 		assert(dc->usingFallback() && dc->lastPresentSucceeded() && !dc->isPresentingEGL());
+		assert(readiness.size() == 4);
 		assert(dcFallbackCalls == 2 && fallbackPixels[1 * 16 + 1] == 0xff0000ff);
 		assert(fallbackPixels[16 * 16 + 1 * 16 + 1] == 0xff0000ff);
 	});
@@ -366,6 +376,7 @@ void testEglNative(gRC &rc)
 		assert(dcFallbackCalls == 3 && fallbackPixels[1 * 16 + 1] == 0xffff0000);
 		assert(fallbackPixels[16 * 16 + 1 * 16 + 1] == 0xffff0000);
 		assert(dc->stop());
+		assert(readiness.size() == 4 && dc->setReadinessObserver({}));
 		assert(dc->islocked() && !dc->lastPresentSucceeded() && !dc->usingFallback() && !dc->isPresentingEGL());
 		assert(dc->startWindow(dcWindow, dcFallback));
 		cpuSurface.stride = 4;
