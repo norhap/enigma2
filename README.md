@@ -146,6 +146,11 @@ session FIFO accepts a separate operator approval. Until that approval arrives,
 the trial remains unconfirmed and subject to its original deadline; closing the
 child readiness channel or sending another byte cancels it. After approval, an
 explicit fatal event or unexpected channel closure also stops the trial.
+In manual mode, approval also creates a private `cancel` FIFO in the session
+directory; writing any byte to it requests cancellation, even after the child
+has announced normal channel closure. The supervisor stops the child and
+returns the failure status to the launcher. This is a logical fallback only,
+not proof that the display or a system-wide hang can be recovered.
 Ordinary readiness changes do not; a normal shutdown must send the clean-close
 event before closing the channel. The caller must stop the trial even if
 sending an event fails. The main

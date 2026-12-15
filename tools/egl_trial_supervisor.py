@@ -68,6 +68,8 @@ def supervise(command, timeout, manual_confirm=False):
 	ready = False
 	approval_fd = None
 	approval_path = None
+	cancel_fd = None
+	cancel_path = None
 	failure = None
 	try:
 		while True:
@@ -77,9 +79,14 @@ def supervise(command, timeout, manual_confirm=False):
 					child.send_signal(signum)
 			pending_signals.clear()
 			if confirmed:
-				if channel_open:
-					readable, _, _ = select.select([confirm_read], [], [], 0 if status is not None else 0.1)
-					if readable:
+				wait_fds = ([confirm_read] if channel_open else []) + ([cancel_fd] if cancel_fd is not None else [])
+				if wait_fds:
+					readable, _, _ = select.select(wait_fds, [], [], 0 if status is not None else 0.1)
+					if cancel_fd is not None and cancel_fd in readable:
+						os.read(cancel_fd, 4096)
+						failure = "Manual cancellation requested"
+						break
+					if channel_open and confirm_read in readable:
 						events = os.read(confirm_read, 4096)
 						if not events:
 							channel_open = False
@@ -105,7 +112,7 @@ def supervise(command, timeout, manual_confirm=False):
 						continue
 				if status is not None:
 					return exit_status(status, True)
-				if not channel_open:
+				if not wait_fds:
 					time.sleep(0.1)
 				continue
 			if status is not None:
@@ -132,6 +139,10 @@ def supervise(command, timeout, manual_confirm=False):
 						approval_fd = None
 						os.unlink(approval_path)
 						approval_path = None
+						path = os.path.join(state_dir, "cancel")
+						os.mkfifo(path, 0o600)
+						cancel_path = path
+						cancel_fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
 						with open(os.path.join(state_dir, "confirmed"), "x", encoding="ascii") as marker:
 							marker.write("confirmed\n")
 					except OSError as error:
@@ -199,6 +210,13 @@ def supervise(command, timeout, manual_confirm=False):
 				os.unlink(approval_path)
 			except OSError as error:
 				print("[EGL trial] Unable to remove manual confirmation channel: %s" % error, file=sys.stderr)
+		if cancel_fd is not None:
+			os.close(cancel_fd)
+		if cancel_path is not None:
+			try:
+				os.unlink(cancel_path)
+			except OSError as error:
+				print("[EGL trial] Unable to remove manual cancellation channel: %s" % error, file=sys.stderr)
 		os.close(confirm_read)
 		os.close(ack_write)
 

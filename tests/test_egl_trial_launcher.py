@@ -246,6 +246,41 @@ class EglTrialLauncherTest(unittest.TestCase):
 		self.assertFalse(self.request.exists())
 		self.assertFalse(list(self.root.glob("enigma2-egl-trial.*")))
 
+	def test_real_supervisor_restarts_after_manual_cancellation(self):
+		self.make_executable("egl_trial_supervisor.py", '#!/bin/sh\nexec "$TRIAL_TEST_PYTHON" "$TRIAL_TEST_SUPERVISOR" "$@"\n')
+		self.make_executable(
+			"enigma2",
+			"#!/usr/bin/env python3\nimport os,time\n"
+			"if os.environ.get('E2EGL_TRIAL_ACTIVE') == '1':\n"
+			" fd = int(os.environ['E2EGL_CONFIRM_FD'])\n"
+			" os.write(fd, b'\\x01')\n"
+			" assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'\n"
+			" time.sleep(20)\n"
+			"else:\n"
+			" print('backend=framebuffer')\n",
+		)
+		self.request.touch()
+		result = self.run_launcher(
+			"prepare_egl_trial; "
+			"(i=0; while [ ! -p \"$EGL_TRIAL_DIR/approve\" ]; do "
+			"[ \"$i\" -lt 300 ] || exit 1; i=$((i + 1)); sleep 0.01; done; "
+			"printf '\\001' > \"$EGL_TRIAL_DIR/approve\"; "
+			"i=0; while [ ! -f \"$EGL_TRIAL_DIR/confirmed\" ]; do "
+			"[ \"$i\" -lt 300 ] || exit 1; i=$((i + 1)); sleep 0.01; done; "
+			"printf '\\001' > \"$EGL_TRIAL_DIR/cancel\") & operator=$!; "
+			"(run_enigma); RET=$?; wait \"$operator\" || echo operator-failed; "
+			"finish_egl_trial; echo result=$RET; prepare_egl_trial; (run_enigma)",
+			timeout=8,
+		)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertNotIn("operator-failed", result.stdout)
+		self.assertIn("Manual cancellation requested", result.stderr)
+		self.assertIn("EGL trial failed after confirmation; returning to framebuffer", result.stderr)
+		self.assertIn("result=3", result.stdout)
+		self.assertIn("backend=framebuffer", result.stdout)
+		self.assertFalse(self.request.exists())
+		self.assertFalse(list(self.root.glob("enigma2-egl-trial.*")))
+
 
 if __name__ == "__main__":
 	unittest.main()

@@ -5,6 +5,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 
@@ -229,6 +230,89 @@ class EglTrialSupervisorTest(unittest.TestCase):
 				self.assertEqual(process.returncode, 0, stderr)
 				self.assertEqual((Path(state) / "confirmed").read_text(), "confirmed\n")
 				self.assertFalse(fifo.exists())
+				self.assertFalse((Path(state) / "cancel").exists())
+			finally:
+				if process.poll() is None:
+					process.kill()
+					process.wait()
+
+	def test_manual_cancellation_after_approval_stops_child(self):
+		for close_channel in (False, True):
+			with self.subTest(close_channel=close_channel), tempfile.TemporaryDirectory() as state:
+				root = Path(state)
+				env = os.environ.copy()
+				env["E2EGL_SUPERVISOR_STATE_DIR"] = state
+				code = (
+					"import os,signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+					"fd=int(os.environ['E2EGL_CONFIRM_FD']); os.write(fd, b'\\x01'); "
+					"assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'; "
+					"print('ready', flush=True); "
+				)
+				if close_channel:
+					code += (
+						"from pathlib import Path; gate=Path(%r); " % str(root / "close-channel") +
+						"exec(\"while not gate.exists():\\n time.sleep(0.01)\"); "
+						"os.write(fd, b'\\x03'); os.close(fd); print('closed', flush=True); "
+					)
+				code += "time.sleep(20)"
+				process = subprocess.Popen(
+					[sys.executable, str(SUPERVISOR), "--manual-confirm", "5", sys.executable, "-c", code],
+					stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+				)
+				try:
+					ready, _, _ = select.select([process.stdout], [], [], 5)
+					self.assertTrue(ready, "child did not signal readiness")
+					self.assertEqual(process.stdout.readline().strip(), "ready")
+					with open(root / "approve", "wb", buffering=0) as fifo:
+						fifo.write(b"\x01")
+					deadline = time.monotonic() + 5
+					while not (root / "confirmed").exists():
+						self.assertIsNone(process.poll(), "supervisor exited before confirmation")
+						self.assertLess(time.monotonic(), deadline, "confirmation timed out")
+						time.sleep(0.01)
+					cancel = root / "cancel"
+					self.assertTrue(stat.S_ISFIFO(cancel.stat().st_mode))
+					self.assertEqual(stat.S_IMODE(cancel.stat().st_mode), 0o600)
+					if close_channel:
+						(root / "close-channel").touch()
+						ready, _, _ = select.select([process.stdout], [], [], 5)
+						self.assertTrue(ready, "child did not close its channel")
+						self.assertEqual(process.stdout.readline().strip(), "closed")
+					with open(cancel, "wb", buffering=0) as fifo:
+						fifo.write(b"\x01")
+					_, stderr = process.communicate(timeout=6)
+					self.assertEqual(process.returncode, 124, stderr)
+					self.assertIn("Manual cancellation requested", stderr)
+					self.assertFalse(cancel.exists())
+				finally:
+					if process.poll() is None:
+						process.kill()
+						process.wait()
+
+	def test_manual_confirmation_rejects_existing_cancellation_channel(self):
+		with tempfile.TemporaryDirectory() as state:
+			root = Path(state)
+			cancel = root / "cancel"
+			cancel.write_text("stale")
+			env = os.environ.copy()
+			env["E2EGL_SUPERVISOR_STATE_DIR"] = state
+			process = subprocess.Popen(
+				[sys.executable, str(SUPERVISOR), "--manual-confirm", "3", sys.executable, "-c",
+				 "import os,time; os.write(int(os.environ['E2EGL_CONFIRM_FD']), b'\\x01'); "
+				 "os.read(int(os.environ['E2EGL_ACK_FD']), 1); print('ready', flush=True); time.sleep(20)"],
+				stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+			)
+			try:
+				ready, _, _ = select.select([process.stdout], [], [], 5)
+				self.assertTrue(ready, "child did not signal readiness")
+				self.assertEqual(process.stdout.readline().strip(), "ready")
+				with open(root / "approve", "wb", buffering=0) as fifo:
+					fifo.write(b"\x01")
+				_, stderr = process.communicate(timeout=5)
+				self.assertEqual(process.returncode, 124, stderr)
+				self.assertIn("Unable to record manual confirmation", stderr)
+				self.assertEqual(cancel.read_text(), "stale")
+				self.assertFalse((root / "confirmed").exists())
 			finally:
 				if process.poll() is None:
 					process.kill()
