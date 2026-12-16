@@ -196,6 +196,14 @@ After approval, an explicit fatal event or unexpected channel closure also stops
 the trial, but ordinary readiness changes do not. A normal shutdown must send
 the clean-close event before closing the channel. This is a logical fallback
 only, not proof that the display or a system-wide hang can be recovered.
+If the supervisor is killed abruptly, its child can remain alive while the
+launcher decides to restart in framebuffer mode. The current launcher does not
+verify that an orphaned child has exited, so it must not be relied on for a
+hardware trial. A separate Linux experiment retained an advisory `flock` in a
+simulated child after killing its simulated parent; another acquisition failed
+until the child closed its descriptor. This is not integrated into the launcher
+or supervisor and is not sufficient by itself: descriptor lifetime, startup
+races, lock-file identity and SysV respawn still need a fail-closed design.
 Before manual approval, queued child events take priority over approval, even
 when heartbeats precede a revocation. A continuous event stream may delay approval
 until the original confirmation deadline. Separate channels cannot establish a
