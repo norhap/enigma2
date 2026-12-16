@@ -218,6 +218,14 @@ class EglTrialGraphicsTest(unittest.TestCase):
 	def test_launcher_returns_to_simulated_framebuffer_after_render_stall(self):
 		self.run_launcher_graphics_trial("heartbeat-render-stall")
 
+	@unittest.skipUnless(os.name == "posix", "requires POSIX process groups")
+	def test_full_render_queue_recovers_before_heartbeat_deadline(self):
+		self.run_launcher_graphics_trial("heartbeat-queue-recover")
+
+	@unittest.skipUnless(os.name == "posix", "requires POSIX process groups")
+	def test_full_render_queue_expires_heartbeat_deadline(self):
+		self.run_launcher_graphics_trial("heartbeat-queue-stall")
+
 	def run_launcher_graphics_trial(self, scenario):
 		if EXECUTABLE is None or FONT is None:
 			self.skipTest("requires graphics test executable and font")
@@ -260,7 +268,8 @@ class EglTrialGraphicsTest(unittest.TestCase):
 				env["E2EGL_TEST_TRIAL_LOCAL_STOP"] = "timeout"
 				env["TRIAL_TEST_IGNORE_TERM"] = "0"
 				env["TRIAL_TEST_WATCHDOG"] = "0"
-			elif scenario in ("heartbeat-healthy", "heartbeat-stall", "heartbeat-render-healthy", "heartbeat-render-stall"):
+			elif scenario in ("heartbeat-healthy", "heartbeat-stall", "heartbeat-render-healthy", "heartbeat-render-stall",
+				"heartbeat-queue-recover", "heartbeat-queue-stall"):
 				env.pop("E2EGL_TEST_TRIAL_LOCAL_STOP", None)
 				env["E2EGL_TEST_TRIAL_HEARTBEAT"] = scenario.split("-", 1)[1]
 				env["TRIAL_TEST_IGNORE_TERM"] = "0"
@@ -312,7 +321,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 				elif scenario.startswith("heartbeat-"):
 					self.assertIn("[EGL test] main-loop heartbeats sent before " + scenario.split("-", 1)[1], output)
 					self.assertNotIn("Child reported fatal or invalid trial event", output)
-					if scenario in ("heartbeat-stall", "heartbeat-render-stall"):
+					if scenario in ("heartbeat-stall", "heartbeat-render-stall", "heartbeat-queue-stall"):
 						self.assertIn("Child heartbeat timed out", output)
 						self.assertIn("supervisor_status=124", output)
 						self.assertIn("EGL trial failed after confirmation; returning to framebuffer", output)
@@ -325,6 +334,15 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					else:
 						self.assertNotIn("Child heartbeat timed out", output)
 						self.assertIn("supervisor_status=0", output)
+					if scenario in ("heartbeat-queue-recover", "heartbeat-queue-stall"):
+						self.assertIn("render queue filled to capacity", output)
+						self.assertIn("full render queue; main loop active for 500ms", output)
+						self.assertLess(output.index("render queue filled to capacity"), output.index("full render queue; main loop active"))
+						if scenario == "heartbeat-queue-recover":
+							self.assertIn("heartbeats resumed after queue recovery", output)
+							self.assertLess(output.index("full render queue; main loop active"), output.index("heartbeats resumed after queue recovery"))
+						else:
+							self.assertLess(output.index("full render queue; main loop active"), output.index("Child heartbeat timed out"))
 				else:
 					self.assertIn("Child reported fatal or invalid trial event", output)
 					self.assertIn("Child did not stop after SIGTERM; sending SIGKILL", output)
@@ -336,7 +354,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 						self.assertIn("[EGL test] main thread entering blocked wait", output)
 						self.assertLess(output.index("[EGL test] main thread entering blocked wait"),
 							output.index("Child reported fatal or invalid trial event"))
-				if scenario in ("heartbeat-healthy", "heartbeat-render-healthy"):
+				if scenario in ("heartbeat-healthy", "heartbeat-render-healthy", "heartbeat-queue-recover"):
 					self.assertIn("result=0", output)
 					self.assertNotIn("backend=framebuffer-simulated", output)
 				else:

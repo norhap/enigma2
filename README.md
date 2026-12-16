@@ -216,6 +216,10 @@ heartbeat after each completion and cover a responsive renderer and a blocked
 render thread while the main loop continues; timeout leads to a simulated
 framebuffer start. The probe is not connected to the main renderer. A completed
 probe may already be stale when observed and does not prove a frame was drawn.
+Additional X11 tests fill the graphics queue to capacity while the test main
+loop remains active. They check that a brief blockage resumes heartbeats and
+that a persistent blockage reaches the supervisor's deadline and simulated
+framebuffer start. The timings are solely test fixtures.
 The tests use test-only intervals; none is recommended for the receiver. A
 heartbeat or completed probe demonstrates only the progress it observes, not
 display visibility, physical recovery or system health. The heartbeat

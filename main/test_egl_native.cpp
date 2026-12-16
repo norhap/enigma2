@@ -423,7 +423,10 @@ void testEglNative(gRC &rc)
 	if (trialHeartbeat) {
 		const bool stall = !std::strcmp(trialHeartbeat, "stall");
 		const bool renderStall = !std::strcmp(trialHeartbeat, "render-stall");
-		const bool renderAware = renderStall || !std::strcmp(trialHeartbeat, "render-healthy");
+		const bool queueStall = !std::strcmp(trialHeartbeat, "queue-stall");
+		const bool queueRecover = !std::strcmp(trialHeartbeat, "queue-recover");
+		const bool queueFull = queueStall || queueRecover;
+		const bool renderAware = renderStall || queueFull || !std::strcmp(trialHeartbeat, "render-healthy");
 		assert(stall || renderAware || !std::strcmp(trialHeartbeat, "healthy"));
 		eMainloop heartbeatLoop;
 		ePtr<eTimer> heartbeat = eTimer::create(&heartbeatLoop);
@@ -431,9 +434,11 @@ void testEglNative(gRC &rc)
 		using ProbeOutcome = gEGLTrialProgressProbe::Outcome;
 		int sent = 0;
 		bool blockedObserved = false, blockedReported = false;
+		bool queueSaturated = false, queueObserved = false, queueReported = false, queueReleased = false;
 		int sentWhenBlocked = 0;
+		int sentWhenFull = 0, queueBusyTicks = 0;
 		std::atomic<bool> renderBlocked{false};
-		std::chrono::steady_clock::time_point blockedSince;
+		std::chrono::steady_clock::time_point blockedSince, queueSince;
 		heartbeat->timeout.connect([&]() {
 			const auto outcome = renderAware ? probe.poll() : ProbeOutcome::progressed;
 			if (outcome == ProbeOutcome::progressed) {
@@ -451,6 +456,20 @@ void testEglNative(gRC &rc)
 					std::fprintf(stderr, "[EGL test] main loop active without render probe for 500ms\n");
 					std::fflush(stderr);
 					blockedReported = true;
+				}
+			}
+			if (queueSaturated && !queueReleased && outcome == ProbeOutcome::queueBusy) {
+				if (!queueObserved) {
+					queueObserved = true;
+					queueSince = std::chrono::steady_clock::now();
+					sentWhenFull = sent;
+				}
+				++queueBusyTicks;
+				assert(sent == sentWhenFull);
+				if (!queueReported && std::chrono::steady_clock::now() - queueSince >= std::chrono::milliseconds(500)) {
+					std::fprintf(stderr, "[EGL test] full render queue; main loop active for 500ms\n");
+					std::fflush(stderr);
+					queueReported = true;
 				}
 			}
 		});
@@ -478,6 +497,51 @@ void testEglNative(gRC &rc)
 			while (std::chrono::steady_clock::now() < stopDeadline)
 				heartbeatLoop.iterate(10);
 			assert(false && "supervisor did not stop the stalled render thread trial");
+		}
+		if (queueFull) {
+			std::promise<void> release;
+			std::shared_future<void> gate = release.get_future().share();
+			const auto queueDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+			while (!rc.tryInvokeAsync([&renderBlocked, gate]() {
+				renderBlocked.store(true);
+				gate.wait();
+			})) {
+				assert(std::chrono::steady_clock::now() < queueDeadline);
+				heartbeatLoop.iterate(10);
+			}
+			const auto blockDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+			while (!renderBlocked.load()) {
+				assert(std::chrono::steady_clock::now() < blockDeadline);
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
+			int filled = 0;
+			while (rc.tryInvokeAsync([]() {})) {
+				++filled;
+				assert(filled < MAXSIZE);
+			}
+			assert(filled == MAXSIZE - 1);
+			queueSaturated = true;
+			std::fprintf(stderr, "[EGL test] render queue filled to capacity\n");
+			std::fflush(stderr);
+			const auto fullDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+			while (!queueReported && std::chrono::steady_clock::now() < fullDeadline)
+				heartbeatLoop.iterate(10);
+			assert(queueReported && queueBusyTicks >= 3);
+			if (queueStall) {
+				const auto stopDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+				while (std::chrono::steady_clock::now() < stopDeadline)
+					heartbeatLoop.iterate(10);
+				assert(false && "supervisor did not stop the full render queue trial");
+			}
+			queueReleased = true;
+			release.set_value();
+			const int beforeRecovery = sent;
+			const auto recoveryDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+			while (sent < beforeRecovery + 3 && std::chrono::steady_clock::now() < recoveryDeadline)
+				heartbeatLoop.iterate(10);
+			assert(sent >= beforeRecovery + 3);
+			std::fprintf(stderr, "[EGL test] heartbeats resumed after queue recovery\n");
+			std::fflush(stderr);
 		}
 		heartbeat->stop();
 		rc.invoke([&]() {
