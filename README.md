@@ -204,6 +204,19 @@ simulated child after killing its simulated parent; another acquisition failed
 until the child closed its descriptor. This is not integrated into the launcher
 or supervisor and is not sufficient by itself: descriptor lifetime, startup
 races, lock-file identity and SysV respawn still need a fail-closed design.
+The proposed guard is a persistent, explicitly provisioned latch, armed before
+starting any trial process and checked before any subsequent graphics startup,
+including on launcher respawn and reboot. An armed, missing, unreadable or
+invalid guard state must not be interpreted as permission to start framebuffer.
+Its creation and updates must be atomic and durable, and concurrent launchers
+must be serialized across the check and startup; a replaceable lock file or
+inherited descriptor alone cannot establish that guarantee. The guard must be
+stored in a protected persistent location available at the time of the check.
+Reaping the direct child or receiving a supervisor status does not establish
+that other display users have stopped or that the hardware released the screen.
+Until those conditions can be verified, recovery must remain blocked pending an
+explicit, independently verified recovery procedure. This guard is a design
+only: no provision, enforcement or recovery mechanism has been implemented.
 Before manual approval, queued child events take priority over approval, even
 when heartbeats precede a revocation. A continuous event stream may delay approval
 until the original confirmation deadline. Separate channels cannot establish a
