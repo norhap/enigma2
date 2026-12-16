@@ -1,14 +1,19 @@
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 
 LAUNCHER = Path(__file__).resolve().parents[1] / "tools" / "enigma2.sh.in"
 SUPERVISOR = LAUNCHER.parent / "egl_trial_supervisor.py"
+if os.name == "posix":
+	sys.path.insert(0, str(LAUNCHER.parent))
+	import egl_trial_guard as guard
 
 
 def launcher_function(name):
@@ -176,6 +181,117 @@ class EglTrialLauncherTest(unittest.TestCase):
 		self.assertIn("returning to framebuffer", result.stderr)
 		self.assertFalse(self.request.exists())
 		self.assertFalse(list(self.root.glob("enigma2-egl-trial.*")))
+
+	def test_guarded_wrapper_blocks_restart_after_supervisor_is_killed(self):
+		self.make_executable(
+			"egl_trial_supervisor.py",
+			'#!/bin/sh\nprintf "%s\\n" "$$" > "$sysconfdir/supervisor-pid"\n'
+			'exec "$TRIAL_TEST_PYTHON" "$TRIAL_TEST_SUPERVISOR" "$@"\n',
+		)
+		self.make_executable(
+			"enigma2",
+			"#!/usr/bin/env python3\n"
+			"from pathlib import Path\n"
+			"import os,time\n"
+			"root = Path(os.environ['sysconfdir'])\n"
+			"if os.environ.get('E2EGL_TRIAL_ACTIVE') == '1':\n"
+			" fd = int(os.environ['E2EGL_CONFIRM_FD'])\n"
+			" os.write(fd, b'\\x01')\n"
+			" assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'\n"
+			" (root / 'child-started').touch()\n"
+			" deadline = time.monotonic() + 20\n"
+			" while root.exists() and not (root / 'stop-child').exists() and time.monotonic() < deadline:\n"
+			"  if (root / 'probe-child').exists(): (root / 'child-active').touch()\n"
+			"  time.sleep(0.01)\n"
+			" if root.exists(): (root / 'child-ended').touch()\n"
+			"else:\n"
+			" (root / 'framebuffer-started').touch()\n",
+		)
+		path = self.root / "guard"
+		guard.provision(path)
+		functions = "\n".join(launcher_function(name) for name in ("prepare_egl_trial", "finish_egl_trial", "run_enigma"))
+		start = functions + "\nprepare_egl_trial; (run_enigma)"
+		trial = functions + "\nprepare_egl_trial; (run_enigma); RET=$?; echo supervisor_status=$RET; finish_egl_trial; echo result=$RET"
+		wrapper = (
+			"import subprocess,sys\n"
+			"sys.path.insert(0, sys.argv[1])\n"
+			"import egl_trial_guard as g\n"
+			"try:\n"
+			" with g.locked_guard(sys.argv[2]) as lock:\n"
+			"  lock.require_ready()\n"
+			"  sys.exit(subprocess.run(['sh', '-c', sys.argv[3]]).returncode)\n"
+			"except RuntimeError as error:\n"
+			" print(error, file=sys.stderr)\n"
+			" sys.exit(23)\n"
+		)
+		env = os.environ.copy()
+		env.update({
+			"bindir": str(self.bin), "sysconfdir": str(self.root),
+			"EGL_TRIAL_RUNTIME": str(self.root), "EGL_TRIAL_REQUEST": str(self.request),
+			"COREDUMP_ENABLED": "0", "GST_DIAGNOSTICS": "0", "FILE": "", "LIBS": "",
+			"DEBUG_LVL": "3", "DEBUG_TIME": "2", "TRIAL_TEST_PYTHON": sys.executable,
+			"TRIAL_TEST_SUPERVISOR": str(SUPERVISOR),
+		})
+		command = [sys.executable, "-c", wrapper, str(LAUNCHER.parent), str(path), start]
+		framebuffer = self.root / "framebuffer-started"
+		result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=5)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertTrue(framebuffer.exists())
+		framebuffer.unlink()
+		self.request.touch()
+		process = None
+		with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as log:
+			try:
+				with guard.locked_guard(path) as lock:
+					lock.require_ready()
+					lock.arm()
+					process = subprocess.Popen(
+						["sh", "-c", trial], env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+					)
+					deadline = time.monotonic() + 8
+					while True:
+						directories = list(self.root.glob("enigma2-egl-trial.*"))
+						if len(directories) == 1 and (directories[0] / "approve").exists() and (self.root / "child-started").exists():
+							break
+						self.assertIsNone(process.poll(), "trial exited before approval")
+						self.assertLess(time.monotonic(), deadline, "trial did not reach readiness")
+						time.sleep(0.01)
+					trial_dir = directories[0]
+					fd = os.open(trial_dir / "approve", os.O_WRONLY | os.O_NONBLOCK)
+					try:
+						os.write(fd, b"\x01")
+					finally:
+						os.close(fd)
+					while not (trial_dir / "confirmed").exists():
+						self.assertIsNone(process.poll(), "trial exited before confirmation")
+						self.assertLess(time.monotonic(), deadline, "approval timed out")
+						time.sleep(0.01)
+					supervisor_pid = int((self.root / "supervisor-pid").read_text())
+					os.kill(supervisor_pid, signal.SIGKILL)
+					self.assertEqual(process.wait(timeout=8), 0)
+				(self.root / "probe-child").touch()
+				deadline = time.monotonic() + 5
+				while not (self.root / "child-active").exists():
+					self.assertLess(time.monotonic(), deadline, "orphaned child did not respond")
+					time.sleep(0.01)
+				result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=5)
+				self.assertEqual(result.returncode, 23, result.stderr)
+				self.assertIn("guard is armed", result.stderr)
+				self.assertFalse(framebuffer.exists())
+				log.seek(0)
+				output = log.read()
+				self.assertIn("supervisor_status=137", output)
+				self.assertIn("result=3", output)
+				self.assertIn("Cannot remove EGL trial state", output)
+			finally:
+				(self.root / "stop-child").touch()
+				if process is not None and process.poll() is None:
+					os.killpg(process.pid, signal.SIGKILL)
+					process.wait(timeout=5)
+				if (self.root / "child-started").exists():
+					deadline = time.monotonic() + 5
+					while not (self.root / "child-ended").exists() and time.monotonic() < deadline:
+						time.sleep(0.01)
 
 	def test_real_supervisor_restarts_after_ready_without_approval(self):
 		self.make_executable(

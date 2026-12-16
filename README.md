@@ -231,6 +231,12 @@ its simulated launcher and confirms the child remains responsive. Independent
 simulated respawns then refuse to start framebuffer, including after the child
 announces its exit; the guard remains armed. This is not a test of the actual
 launcher, SysV init or physical framebuffer recovery.
+Another test wraps the actual launcher functions and supervisor with the guard,
+then kills the supervisor after approval while a simulated child remains alive.
+The launcher requests a restart, but a separate guarded test wrapper blocks it.
+The crash also leaves the supervisor's cancellation FIFO behind, so the launcher
+cannot remove its temporary session directory. The wrapper is test-only; the
+actual launcher still has no guard and the test does not exercise SysV or Vu+.
 Before manual approval, queued child events take priority over approval, even
 when heartbeats precede a revocation. A continuous event stream may delay approval
 until the original confirmation deadline. Separate channels cannot establish a
