@@ -103,7 +103,7 @@ void testRenderThread(const char *executable)
 	blockedFuture.wait();
 	std::atomic<int> asyncCount{0};
 #ifdef ENABLE_GLES_SHADERS
-	using StopStatus = gEGLTrialStopMonitor::Status;
+	using StopStatus = gEGLTrialStopMonitor::Outcome;
 	gEGLTrialStopMonitor completed;
 	assert(!completed.start(0));
 	assert(completed.start(10000) && !completed.start(10000));

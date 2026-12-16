@@ -1119,7 +1119,7 @@ void testEglNative(gRC &rc)
 			assert(!stopped->startWindow(stoppedWindow, dcFallback));
 			assert(!stopped->setSuspendOnPresentationFailure(false));
 		});
-		assert(stopMonitor.status() == gEGLTrialStopMonitor::Status::failed);
+		assert(stopMonitor.status() == gEGLTrialStopMonitor::Outcome::failed);
 	}
 
 	const int rejectedModes[][3] = {{32, 16, 32}, {16, 32, 32}, {16, 16, 16}, {0, 16, 32}};

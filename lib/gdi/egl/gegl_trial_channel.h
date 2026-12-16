@@ -12,10 +12,10 @@ bool sendEGLTrialReadiness(int socketFd, bool ready);
 class gEGLTrialStopMonitor
 {
 public:
-	enum class Status { idle, pending, succeeded, failed, timedOut };
+	enum class Outcome { idle, pending, succeeded, failed, timedOut };
 
 private:
-	std::atomic<Status> m_status{Status::idle};
+	std::atomic<Outcome> m_status{Outcome::idle};
 	std::chrono::steady_clock::time_point m_deadline;
 
 public:
@@ -23,7 +23,7 @@ public:
 	// Render thread: false means the result was late or already recorded.
 	bool complete(bool success);
 	// Main thread: enforces the deadline, but does not stop or terminate anything.
-	Status status();
+	Outcome status();
 };
 
 // Create before attaching the render observer. Keep the signal and its
