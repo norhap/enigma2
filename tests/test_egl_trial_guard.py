@@ -226,6 +226,74 @@ class EglTrialGuardTest(unittest.TestCase):
 		with self.assertRaises(RuntimeError):
 			lock.is_armed()
 
+	def test_competing_launchers_only_start_graphics_once(self):
+		code = (
+			"from pathlib import Path\n"
+			"import os,sys\n"
+			"sys.path.insert(0, sys.argv[1])\n"
+			"import egl_trial_guard as g\n"
+			"print('ready', flush=True)\n"
+			"assert os.read(int(sys.argv[4]), 1) == b'x'\n"
+			"try:\n"
+			" with g.locked_guard(sys.argv[2]) as lock:\n"
+			"  lock.require_ready()\n"
+			"  lock.arm()\n"
+			"  Path(sys.argv[3]).touch()\n"
+			"  print('started', flush=True)\n"
+			"  os.read(int(sys.argv[5]), 1)\n"
+			"except BlockingIOError:\n"
+			" print('busy', flush=True)\n"
+			" sys.exit(23)\n"
+		)
+		gate_read, gate_write = os.pipe()
+		release_read, release_write = os.pipe()
+		processes = []
+		try:
+			for index in range(2):
+				marker = Path(self.temp.name) / ("graphics-" + str(index))
+				processes.append(subprocess.Popen(
+					[sys.executable, "-c", code, str(TOOLS), str(self.path), str(marker), str(gate_read), str(release_read)],
+					stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, pass_fds=(gate_read, release_read),
+				))
+			os.close(gate_read)
+			gate_read = -1
+			os.close(release_read)
+			release_read = -1
+			for process in processes:
+				readable, _, _ = select.select([process.stdout], [], [], 5)
+				self.assertTrue(readable, "launcher did not reach the start gate")
+				self.assertEqual(process.stdout.readline().strip(), "ready")
+			os.write(gate_write, b"xx")
+			os.close(gate_write)
+			gate_write = -1
+			outcomes = []
+			for process in processes:
+				readable, _, _ = select.select([process.stdout], [], [], 5)
+				self.assertTrue(readable, "launcher did not report its outcome")
+				outcomes.append(process.stdout.readline().strip())
+			self.assertCountEqual(outcomes, ["started", "busy"])
+			self.assertEqual(len(list(Path(self.temp.name).glob("graphics-*"))), 1)
+			self.assertEqual((self.path / "state").read_bytes(), b"ARMED\n")
+			with self.assertRaises(BlockingIOError):
+				with guard.locked_guard(self.path):
+					pass
+			os.close(release_write)
+			release_write = -1
+			for process, outcome in zip(processes, outcomes):
+				_, stderr = process.communicate(timeout=5)
+				self.assertEqual(process.returncode, 0 if outcome == "started" else 23, stderr)
+			with guard.locked_guard(self.path) as lock:
+				with self.assertRaisesRegex(RuntimeError, "guard is armed"):
+					lock.require_ready()
+		finally:
+			for fd in (gate_read, gate_write, release_read, release_write):
+				if fd >= 0:
+					os.close(fd)
+			for process in processes:
+				if process.poll() is None:
+					process.kill()
+				process.communicate(timeout=5)
+
 	def test_missing_corrupt_or_replaced_state_never_permits_start(self):
 		state = self.path / "state"
 		with guard.locked_guard(self.path) as lock:

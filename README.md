@@ -244,6 +244,9 @@ to start graphics or evidence that the display is released.
 Another process test interrupts the owner after a partial state write or after
 arming. In both cases a simulated restart is blocked before starting graphics.
 This tests process termination, not power-loss or storage durability.
+Two independent simulated launchers also compete from READY: only one arms the
+guard and starts, while the other is blocked; after release the guard stays armed.
+This tests cooperative processes on the host, not actual SysV startup or Vu+.
 An isolated process test arms the guard before starting a simulated child, kills
 its simulated launcher and confirms the child remains responsive. Independent
 simulated respawns then refuse to start framebuffer, including after the child
