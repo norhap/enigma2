@@ -204,6 +204,9 @@ actual display. Launcher tests simulate unapproved, revoked, post-approval fatal
 and status-125 trials followed by a normal framebuffer start; they do not prove
 physical display recovery. One X11 integration test combines the launcher,
 supervisor and blocked-cleanup trial before a simulated framebuffer start.
+Another injects a presentation failure into the X11 trial while the child
+ignores SIGTERM; the supervisor reports escalation to SIGKILL before the
+simulated framebuffer start. This is not a hardware recovery test.
 
 ## First-boot front-panel progress
 

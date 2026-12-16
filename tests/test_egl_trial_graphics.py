@@ -191,6 +191,13 @@ class EglTrialGraphicsTest(unittest.TestCase):
 
 	@unittest.skipUnless(os.name == "posix", "requires POSIX process groups")
 	def test_launcher_returns_to_simulated_framebuffer_after_graphics_stop_timeout(self):
+		self.run_launcher_graphics_trial("local-timeout")
+
+	@unittest.skipUnless(os.name == "posix", "requires POSIX process groups")
+	def test_launcher_returns_to_simulated_framebuffer_after_forced_graphics_stop(self):
+		self.run_launcher_graphics_trial("fatal-unresponsive")
+
+	def run_launcher_graphics_trial(self, scenario):
 		if EXECUTABLE is None or FONT is None:
 			self.skipTest("requires graphics test executable and font")
 		with tempfile.TemporaryDirectory() as state, tempfile.TemporaryFile(mode="w+t", encoding="utf-8", errors="replace") as log:
@@ -203,6 +210,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 			enigma = bindir / "enigma2"
 			enigma.write_text(
 				'#!/bin/sh\nif [ "${E2EGL_TRIAL_ACTIVE-unset}" = 1 ]; then\n'
+				'  if [ "${TRIAL_TEST_IGNORE_TERM-0}" = 1 ]; then trap "" TERM; fi\n'
 				'  exec "$TRIAL_TEST_EXECUTABLE" "$TRIAL_TEST_FONT"\n'
 				'fi\nprintf "backend=framebuffer-simulated\\n"\n',
 				encoding="utf-8",
@@ -221,8 +229,14 @@ class EglTrialGraphicsTest(unittest.TestCase):
 				"TRIAL_TEST_PYTHON": sys.executable, "TRIAL_TEST_SUPERVISOR": str(SUPERVISOR),
 				"TRIAL_TEST_EXECUTABLE": str(EXECUTABLE), "TRIAL_TEST_FONT": str(FONT),
 				"E2EGL_TEST_NATIVE_WINDOW": "1", "E2EGL_TEST_TRIAL_CONTINUE": str(root / "continue"),
-				"E2EGL_TEST_TRIAL_LOCAL_STOP": "timeout",
 			})
+			if scenario == "local-timeout":
+				env["E2EGL_TEST_TRIAL_LOCAL_STOP"] = "timeout"
+				env["TRIAL_TEST_IGNORE_TERM"] = "0"
+			else:
+				env.pop("E2EGL_TEST_TRIAL_LOCAL_STOP", None)
+				env["E2EGL_TEST_TRIAL_PRESENT_FAILURE"] = "1"
+				env["TRIAL_TEST_IGNORE_TERM"] = "1"
 			functions = "\n".join(launcher_function(name) for name in ("prepare_egl_trial", "finish_egl_trial", "run_enigma"))
 			body = (
 				'prepare_egl_trial; [ -n "$EGL_TRIAL_DIR" ] || exit 1; '
@@ -255,12 +269,20 @@ class EglTrialGraphicsTest(unittest.TestCase):
 				output = log.read()
 				self.assertEqual(status, 0, output)
 				self.assertIn("Manual confirmation received", output)
-				self.assertIn("[EGL test] supervised local stop timeout", output)
-				self.assertIn("supervisor_status=125", output)
-				self.assertIn("failed with status 125; returning to framebuffer", output)
+				if scenario == "local-timeout":
+					self.assertIn("[EGL test] supervised local stop timeout", output)
+					self.assertIn("supervisor_status=125", output)
+					self.assertIn("failed with status 125; returning to framebuffer", output)
+					self.assertLess(output.index("[EGL test] supervised local stop timeout"), output.index("supervisor_status=125"))
+				else:
+					self.assertIn("Child reported fatal or invalid trial event", output)
+					self.assertIn("Child did not stop after SIGTERM; sending SIGKILL", output)
+					self.assertIn("supervisor_status=124", output)
+					self.assertIn("EGL trial failed after confirmation; returning to framebuffer", output)
+					self.assertLess(output.index("Child reported fatal or invalid trial event"), output.index("sending SIGKILL"))
+					self.assertLess(output.index("sending SIGKILL"), output.index("supervisor_status=124"))
 				self.assertIn("result=3", output)
 				self.assertEqual(output.count("backend=framebuffer-simulated"), 1, output)
-				self.assertLess(output.index("[EGL test] supervised local stop timeout"), output.index("supervisor_status=125"))
 				self.assertLess(output.index("result=3"), output.index("backend=framebuffer-simulated"))
 				self.assertFalse(request.exists())
 				self.assertFalse(list(root.glob("enigma2-egl-trial.*")))
@@ -269,12 +291,8 @@ class EglTrialGraphicsTest(unittest.TestCase):
 				self.fail("%s\nTrial output:\n%s" % (error, log.read()))
 			finally:
 				if process.poll() is None:
-					os.killpg(process.pid, signal.SIGTERM)
-					try:
-						process.wait(timeout=5)
-					except subprocess.TimeoutExpired:
-						os.killpg(process.pid, signal.SIGKILL)
-						process.wait()
+					os.killpg(process.pid, signal.SIGKILL)
+					process.wait(timeout=5)
 
 
 if __name__ == "__main__":

@@ -201,6 +201,7 @@ def supervise(command, timeout, manual_confirm=False):
 		try:
 			child.wait(timeout=2)
 		except subprocess.TimeoutExpired:
+			print("[EGL trial] Child did not stop after SIGTERM; sending SIGKILL", file=sys.stderr)
 			child.kill()
 			child.wait()
 		return 124
@@ -211,6 +212,7 @@ def supervise(command, timeout, manual_confirm=False):
 			try:
 				child.wait(timeout=2)
 			except subprocess.TimeoutExpired:
+				print("[EGL trial] Child did not stop after SIGTERM; sending SIGKILL", file=sys.stderr)
 				child.kill()
 				child.wait()
 		for signum, handler in old_handlers.items():

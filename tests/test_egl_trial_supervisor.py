@@ -96,6 +96,7 @@ class EglTrialSupervisorTest(unittest.TestCase):
 		)
 		self.assertEqual(result.returncode, 124, result.stderr)
 		self.assertIn("Confirmation timed out", result.stderr)
+		self.assertIn("Child did not stop after SIGTERM; sending SIGKILL", result.stderr)
 
 	def test_closed_confirmation_channel_fails(self):
 		result = self.run_trial(
