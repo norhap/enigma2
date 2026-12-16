@@ -10,6 +10,7 @@ from unittest import mock
 
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
+WRAPPER = TOOLS / "egl_trial_guarded_launch.py"
 if os.name == "posix":
 	sys.path.insert(0, str(TOOLS))
 	import egl_trial_guard as guard
@@ -293,6 +294,135 @@ class EglTrialGuardTest(unittest.TestCase):
 				if process.poll() is None:
 					process.kill()
 				process.communicate(timeout=5)
+
+	def test_guarded_launch_holds_lock_and_keeps_guard_armed(self):
+		started = Path(self.temp.name) / "started"
+		stop = Path(self.temp.name) / "stop"
+		code = (
+			"from pathlib import Path\n"
+			"import sys,time\n"
+			"assert Path(sys.argv[1]).read_bytes() == b'ARMED\\n'\n"
+			"Path(sys.argv[2]).touch()\n"
+			"deadline = time.monotonic() + 20\n"
+			"while not Path(sys.argv[3]).exists() and time.monotonic() < deadline: time.sleep(0.01)\n"
+			"assert Path(sys.argv[3]).exists()\n"
+			"sys.exit(7)\n"
+		)
+		command = [sys.executable, str(WRAPPER), str(self.path), "--", sys.executable, "-c", code,
+			str(self.path / "state"), str(started), str(stop)]
+		process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+		try:
+			deadline = time.monotonic() + 5
+			while not started.exists():
+				self.assertIsNone(process.poll(), "guarded command exited before starting")
+				self.assertLess(time.monotonic(), deadline, "guarded command did not start")
+				time.sleep(0.01)
+			with self.assertRaises(BlockingIOError):
+				with guard.locked_guard(self.path):
+					pass
+			result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+			self.assertEqual(result.returncode, 125, result.stderr)
+			stop.touch()
+			_, stderr = process.communicate(timeout=5)
+			self.assertEqual(process.returncode, 7, stderr)
+			with guard.locked_guard(self.path) as lock:
+				self.assertTrue(lock.is_armed())
+			result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+			self.assertEqual(result.returncode, 125, result.stderr)
+			self.assertIn("guard is armed", result.stderr)
+		finally:
+			stop.touch()
+			if process.poll() is None:
+				try:
+					process.communicate(timeout=5)
+				except subprocess.TimeoutExpired:
+					process.kill()
+					process.communicate(timeout=5)
+
+	def test_guarded_launch_fails_closed_on_invalid_guard_or_missing_command(self):
+		marker = Path(self.temp.name) / "started"
+		code = "from pathlib import Path; import sys; Path(sys.argv[1]).touch()"
+		command = [sys.executable, str(WRAPPER), str(self.path), "--", sys.executable, "-c", code, str(marker)]
+		result = subprocess.run([sys.executable, str(WRAPPER), str(self.path)], capture_output=True, text=True, timeout=5)
+		self.assertEqual(result.returncode, 2, result.stderr)
+		with guard.locked_guard(self.path) as lock:
+			self.assertFalse(lock.is_armed())
+		(self.path / "state").write_text("invalid\n", encoding="ascii")
+		result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("guard state is invalid", result.stderr)
+		self.assertFalse(marker.exists())
+		(self.path / "state").unlink()
+		result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("Cannot start or wait:", result.stderr)
+		self.assertFalse(marker.exists())
+		path = Path(self.temp.name) / "missing-command-guard"
+		guard.provision(path)
+		result = subprocess.run(
+			[sys.executable, str(WRAPPER), str(path), "--", str(Path(self.temp.name) / "not-a-command")],
+			capture_output=True, text=True, timeout=5,
+		)
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("Cannot start or wait:", result.stderr)
+		with guard.locked_guard(path) as lock:
+			self.assertTrue(lock.is_armed())
+
+	def test_guarded_launch_reports_child_signal(self):
+		result = subprocess.run(
+			[sys.executable, str(WRAPPER), str(self.path), "--", sys.executable, "-c",
+			 "import os,signal; os.kill(os.getpid(), signal.SIGTERM)"],
+			capture_output=True, text=True, timeout=5,
+		)
+		self.assertEqual(result.returncode, 143, result.stderr)
+		with guard.locked_guard(self.path) as lock:
+			self.assertTrue(lock.is_armed())
+
+	def test_guarded_launch_owner_death_leaves_orphan_and_blocks_restart(self):
+		root = Path(self.temp.name)
+		code = (
+			"from pathlib import Path\n"
+			"import sys,time\n"
+			"root = Path(sys.argv[1])\n"
+			"(root / 'child-started').touch()\n"
+			"deadline = time.monotonic() + 20\n"
+			"while root.exists() and not (root / 'stop-child').exists() and time.monotonic() < deadline:\n"
+			" if (root / 'probe-child').exists(): (root / 'child-active').touch()\n"
+			" time.sleep(0.01)\n"
+			"if root.exists(): (root / 'child-ended').touch()\n"
+		)
+		command = [sys.executable, str(WRAPPER), str(self.path), "--", sys.executable, "-c", code, str(root)]
+		process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+		try:
+			deadline = time.monotonic() + 5
+			while not (root / "child-started").exists():
+				self.assertIsNone(process.poll(), "guarded child exited before starting")
+				self.assertLess(time.monotonic(), deadline, "guarded child did not start")
+				time.sleep(0.01)
+			process.kill()
+			self.assertNotEqual(process.wait(timeout=5), 0)
+			(root / "probe-child").touch()
+			deadline = time.monotonic() + 5
+			while not (root / "child-active").exists():
+				self.assertLess(time.monotonic(), deadline, "orphan did not respond")
+				time.sleep(0.01)
+			result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+			self.assertEqual(result.returncode, 125, result.stderr)
+			self.assertIn("guard is armed", result.stderr)
+			(root / "stop-child").touch()
+			deadline = time.monotonic() + 5
+			while not (root / "child-ended").exists():
+				self.assertLess(time.monotonic(), deadline, "orphan did not stop")
+				time.sleep(0.01)
+		finally:
+			(root / "stop-child").touch()
+			if process.poll() is None:
+				process.kill()
+				process.wait()
+			if (root / "child-started").exists():
+				deadline = time.monotonic() + 5
+				while not (root / "child-ended").exists() and time.monotonic() < deadline:
+					time.sleep(0.01)
 
 	def test_missing_corrupt_or_replaced_state_never_permits_start(self):
 		state = self.path / "state"

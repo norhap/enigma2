@@ -241,6 +241,15 @@ lock contention. It exits with 0 for READY, 1 for ARMED and 2 for an inspection
 error. It opens the file with the same permissions and lock as the prototype,
 but never modifies or clears it. Its result is only a snapshot, not permission
 to start graphics or evidence that the display is released.
+An independent experimental wrapper, `tools/egl_trial_guarded_launch.py`, is
+for simulated commands only. It arms the existing guard before launching and
+holds its lock while waiting for the direct child; it never provisions or
+clears the guard. It reports an error if inspection, arming or process startup
+fails with exit status 125, and returns the child's exit status (128 plus the
+signal if signalled). A child can also exit with 125. Its status is not
+evidence that graphics are safe. It does not forward signals,
+stop surviving children, verify screen release or handle SysV recovery. Neither
+the wrapper nor the guard is installed or integrated with the real launcher.
 Another process test interrupts the owner after a partial state write or after
 arming. In both cases a simulated restart is blocked before starting graphics.
 This tests process termination, not power-loss or storage durability.
