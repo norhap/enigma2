@@ -216,7 +216,16 @@ Reaping the direct child or receiving a supervisor status does not establish
 that other display users have stopped or that the hardware released the screen.
 Until those conditions can be verified, recovery must remain blocked pending an
 explicit, independently verified recovery procedure. This guard is a design
-only: no provision, enforcement or recovery mechanism has been implemented.
+only: no provision, enforcement or recovery mechanism has been integrated.
+An isolated prototype can explicitly provision and arm a private persistent
+state file while holding a nonblocking exclusive lock. It refuses missing,
+invalid or replaced state, reports write/sync errors and has no disarm method.
+The prototype requires a trusted parent path and exclusive, explicit
+provisioning; all participants must preserve the directory and state file, check
+the state and hold the advisory lock across the protected graphics transition.
+It is not installed or called by the
+launcher, does not identify surviving children or verify screen ownership, and
+does not provide recovery or establish reboot durability on the receiver.
 Before manual approval, queued child events take priority over approval, even
 when heartbeats precede a revocation. A continuous event stream may delay approval
 until the original confirmation deadline. Separate channels cannot establish a
