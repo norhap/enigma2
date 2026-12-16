@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 
+import argparse
 import contextlib
 import errno
 import fcntl
 import os
 import stat
+import sys
 
 
 _READY = b"READY\n"
@@ -107,3 +109,25 @@ def locked_guard(path):
 			yield guard
 		finally:
 			guard._active = False
+
+
+def main():
+	parser = argparse.ArgumentParser(description="Inspect an experimental EGL guard without changing it")
+	parser.add_argument("path", help="explicitly provisioned guard directory")
+	args = parser.parse_args()
+	try:
+		with locked_guard(args.path) as guard:
+			armed = guard.is_armed()
+	except BlockingIOError:
+		print("[EGL guard] Guard is busy; state is unknown", file=sys.stderr)
+		return 2
+	except (OSError, ValueError) as error:
+		print("[EGL guard] Cannot inspect guard: %s" % error, file=sys.stderr)
+		return 2
+	print("[EGL guard] State: %s" % ("ARMED" if armed else "READY"))
+	print("[EGL guard] Inspection only; graphics safety and display release are not established")
+	return 1 if armed else 0
+
+
+if __name__ == "__main__":
+	sys.exit(main())

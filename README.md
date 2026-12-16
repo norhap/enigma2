@@ -226,6 +226,12 @@ the state and hold the advisory lock across the protected graphics transition.
 It is not installed or called by the
 launcher, does not identify surviving children or verify screen ownership, and
 does not provide recovery or establish reboot durability on the receiver.
+The prototype also has a read-only diagnostic:
+`python3 tools/egl_trial_guard.py <guard-directory>`. It reports READY, ARMED or an unknown state on error or
+lock contention. It exits with 0 for READY, 1 for ARMED and 2 for an inspection
+error. It opens the file with the same permissions and lock as the prototype,
+but never modifies or clears it. Its result is only a snapshot, not permission
+to start graphics or evidence that the display is released.
 An isolated process test arms the guard before starting a simulated child, kills
 its simulated launcher and confirms the child remains responsive. Independent
 simulated respawns then refuse to start framebuffer, including after the child

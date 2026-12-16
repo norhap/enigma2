@@ -204,6 +204,42 @@ class EglTrialGuardTest(unittest.TestCase):
 					lock.arm()
 			self.assertTrue(lock.is_armed())
 
+	def test_diagnostic_reports_ready_armed_and_busy_without_changing_state(self):
+		command = [sys.executable, str(TOOLS / "egl_trial_guard.py"), str(self.path)]
+		state = self.path / "state"
+		before = state.read_bytes()
+		result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertIn("State: READY", result.stdout)
+		self.assertIn("graphics safety and display release are not established", result.stdout)
+		self.assertEqual(state.read_bytes(), before)
+		with guard.locked_guard(self.path) as lock:
+			result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+			self.assertEqual(result.returncode, 2, result.stderr)
+			self.assertIn("Guard is busy; state is unknown", result.stderr)
+			self.assertEqual(state.read_bytes(), before)
+			lock.arm()
+		before = state.read_bytes()
+		result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+		self.assertEqual(result.returncode, 1, result.stderr)
+		self.assertIn("State: ARMED", result.stdout)
+		self.assertIn("graphics safety and display release are not established", result.stdout)
+		self.assertEqual(state.read_bytes(), before)
+
+	def test_diagnostic_rejects_missing_or_corrupt_state(self):
+		command = [sys.executable, str(TOOLS / "egl_trial_guard.py"), str(self.path)]
+		state = self.path / "state"
+		state.write_text("invalid\n", encoding="ascii")
+		result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+		self.assertEqual(result.returncode, 2, result.stderr)
+		self.assertIn("Cannot inspect guard: guard state is invalid", result.stderr)
+		self.assertEqual(state.read_text(), "invalid\n")
+		state.unlink()
+		result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+		self.assertEqual(result.returncode, 2, result.stderr)
+		self.assertIn("Cannot inspect guard:", result.stderr)
+		self.assertFalse(state.exists())
+
 	def test_partial_write_leaves_invalid_state(self):
 		write = os.write
 
