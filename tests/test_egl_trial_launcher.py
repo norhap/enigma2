@@ -24,6 +24,14 @@ def launcher_function(name):
 	return match.group().replace("@bindir@", "$bindir").replace("@sysconfdir@", "$sysconfdir")
 
 
+def launcher_backdrop():
+	source = LAUNCHER.read_text(encoding="utf-8")
+	match = re.search(r"^# Show backdrop on enigma2 start\.\nif .*?^fi$", source, re.MULTILINE | re.DOTALL)
+	if not match:
+		raise ValueError("launcher backdrop block not found")
+	return match.group().replace("@bindir@", "$bindir").replace("@datadir@", "$datadir")
+
+
 @unittest.skipUnless(os.name == "posix", "requires POSIX shell")
 class EglTrialLauncherTest(unittest.TestCase):
 	def setUp(self):
@@ -187,6 +195,74 @@ class EglTrialLauncherTest(unittest.TestCase):
 
 	def test_guarded_wrapper_blocks_restart_before_manual_approval(self):
 		self.run_guarded_supervisor_loss(approved=False)
+
+	def test_guarded_wrapper_blocks_backdrop_and_gui_before_start(self):
+		self.make_executable(
+			"showiframe",
+			'#!/bin/sh\n[ "$(cat "$guard_state")" = ARMED ] || exit 71\n'
+			'printf "backdrop\\n" >> "$sysconfdir/events"\n',
+		)
+		self.make_executable("enigma2", '#!/bin/sh\nprintf "enigma\\n" >> "$sysconfdir/events"\n')
+		data = self.root / "share" / "enigma2"
+		data.mkdir(parents=True)
+		(data / "backdrop.mvi").touch()
+		events = self.root / "events"
+		shell = launcher_backdrop() + "\n" + launcher_function("run_enigma") + "\n(run_enigma)"
+		wrapper = (
+			"import subprocess,sys\n"
+			"sys.path.insert(0, sys.argv[1])\n"
+			"import egl_trial_guard as g\n"
+			"try:\n"
+			" with g.locked_guard(sys.argv[2]) as lock:\n"
+			"  lock.require_ready()\n"
+			"  lock.arm()\n"
+			"  sys.exit(subprocess.run(['sh', '-c', sys.argv[3]]).returncode)\n"
+			"except (OSError, ValueError, RuntimeError) as error:\n"
+			" print('blocked: ' + str(error), file=sys.stderr)\n"
+			" sys.exit(23)\n"
+		)
+		env = os.environ.copy()
+		env.update({
+			"bindir": str(self.bin), "sysconfdir": str(self.root), "datadir": str(data.parent),
+			"EGL_TRIAL_DIR": "", "COREDUMP_ENABLED": "0", "GST_DIAGNOSTICS": "0",
+			"FILE": "", "LIBS": "", "DEBUG_LVL": "3", "DEBUG_TIME": "2",
+		})
+
+		def start(path):
+			start_env = env.copy()
+			start_env["guard_state"] = str(path / "state")
+			return subprocess.run(
+				[sys.executable, "-c", wrapper, str(LAUNCHER.parent), str(path), shell],
+				env=start_env, capture_output=True, text=True, timeout=5,
+			)
+
+		path = self.root / "guard"
+		guard.provision(path)
+		result = start(path)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertEqual(events.read_text().splitlines(), ["backdrop", "enigma"])
+		events.unlink()
+		result = start(path)
+		self.assertEqual(result.returncode, 23, result.stderr)
+		self.assertIn("guard is armed", result.stderr)
+		self.assertFalse(events.exists())
+
+		for state in ("invalid", "missing", "busy"):
+			with self.subTest(state=state):
+				path = self.root / ("guard-" + state)
+				guard.provision(path)
+				if state == "invalid":
+					(path / "state").write_text("invalid\n", encoding="ascii")
+				elif state == "missing":
+					(path / "state").unlink()
+				if state == "busy":
+					with guard.locked_guard(path):
+						result = start(path)
+				else:
+					result = start(path)
+				self.assertEqual(result.returncode, 23, result.stderr)
+				self.assertIn("blocked:", result.stderr)
+				self.assertFalse(events.exists())
 
 	def run_guarded_supervisor_loss(self, approved):
 		self.make_executable(

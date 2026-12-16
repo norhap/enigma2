@@ -258,6 +258,10 @@ the supervisor's cancellation FIFO behind and, before approval, its approval FIF
 too, so the launcher cannot remove its temporary session directory. The wrapper
 is test-only; the actual launcher still has no guard and the tests do not
 exercise SysV or Vu+.
+A separate test wrapper also runs the launcher's actual backdrop block and
+Enigma start function with simulated executables. READY permits them in order;
+an armed, invalid, missing or locked guard blocks both before they run. This
+does not execute the full launcher or guard other display users.
 Before manual approval, queued child events take priority over approval, even
 when heartbeats precede a revocation. A continuous event stream may delay approval
 until the original confirmation deadline. Separate channels cannot establish a
