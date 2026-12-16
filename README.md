@@ -205,7 +205,7 @@ until the child closed its descriptor. This is not integrated into the launcher
 or supervisor and is not sufficient by itself: descriptor lifetime, startup
 races, lock-file identity and SysV respawn still need a fail-closed design.
 The proposed guard is a persistent, explicitly provisioned latch, armed before
-starting any trial process and checked before any subsequent graphics startup,
+starting any graphics process and checked before any subsequent graphics startup,
 including on launcher respawn and reboot. An armed, missing, unreadable or
 invalid guard state must not be interpreted as permission to start framebuffer.
 Its creation and updates must be atomic and durable, and concurrent launchers
@@ -231,12 +231,15 @@ its simulated launcher and confirms the child remains responsive. Independent
 simulated respawns then refuse to start framebuffer, including after the child
 announces its exit; the guard remains armed. This is not a test of the actual
 launcher, SysV init or physical framebuffer recovery.
-Another test wraps the actual launcher functions and supervisor with the guard,
-then kills the supervisor after approval while a simulated child remains alive.
-The launcher requests a restart, but a separate guarded test wrapper blocks it.
-The crash also leaves the supervisor's cancellation FIFO behind, so the launcher
-cannot remove its temporary session directory. The wrapper is test-only; the
-actual launcher still has no guard and the test does not exercise SysV or Vu+.
+Other tests wrap the actual launcher functions and supervisor with the guard,
+then kill the supervisor before or after approval while a simulated child
+remains alive. The launcher requests a restart, but a separate guarded test
+wrapper blocks it. The wrapper also arms the guard before starting a simulated
+framebuffer session, leaving it armed after that session ends. The crash leaves
+the supervisor's cancellation FIFO behind and, before approval, its approval FIFO
+too, so the launcher cannot remove its temporary session directory. The wrapper
+is test-only; the actual launcher still has no guard and the tests do not
+exercise SysV or Vu+.
 Before manual approval, queued child events take priority over approval, even
 when heartbeats precede a revocation. A continuous event stream may delay approval
 until the original confirmation deadline. Separate channels cannot establish a

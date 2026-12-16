@@ -183,6 +183,12 @@ class EglTrialLauncherTest(unittest.TestCase):
 		self.assertFalse(list(self.root.glob("enigma2-egl-trial.*")))
 
 	def test_guarded_wrapper_blocks_restart_after_supervisor_is_killed(self):
+		self.run_guarded_supervisor_loss(approved=True)
+
+	def test_guarded_wrapper_blocks_restart_before_manual_approval(self):
+		self.run_guarded_supervisor_loss(approved=False)
+
+	def run_guarded_supervisor_loss(self, approved):
 		self.make_executable(
 			"egl_trial_supervisor.py",
 			'#!/bin/sh\nprintf "%s\\n" "$$" > "$sysconfdir/supervisor-pid"\n'
@@ -209,6 +215,8 @@ class EglTrialLauncherTest(unittest.TestCase):
 		)
 		path = self.root / "guard"
 		guard.provision(path)
+		normal_path = self.root / "normal-guard"
+		guard.provision(normal_path)
 		functions = "\n".join(launcher_function(name) for name in ("prepare_egl_trial", "finish_egl_trial", "run_enigma"))
 		start = functions + "\nprepare_egl_trial; (run_enigma)"
 		trial = functions + "\nprepare_egl_trial; (run_enigma); RET=$?; echo supervisor_status=$RET; finish_egl_trial; echo result=$RET"
@@ -219,6 +227,7 @@ class EglTrialLauncherTest(unittest.TestCase):
 			"try:\n"
 			" with g.locked_guard(sys.argv[2]) as lock:\n"
 			"  lock.require_ready()\n"
+			"  lock.arm()\n"
 			"  sys.exit(subprocess.run(['sh', '-c', sys.argv[3]]).returncode)\n"
 			"except RuntimeError as error:\n"
 			" print(error, file=sys.stderr)\n"
@@ -233,11 +242,16 @@ class EglTrialLauncherTest(unittest.TestCase):
 			"TRIAL_TEST_SUPERVISOR": str(SUPERVISOR),
 		})
 		command = [sys.executable, "-c", wrapper, str(LAUNCHER.parent), str(path), start]
+		normal_command = [sys.executable, "-c", wrapper, str(LAUNCHER.parent), str(normal_path), start]
 		framebuffer = self.root / "framebuffer-started"
-		result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=5)
+		result = subprocess.run(normal_command, env=env, capture_output=True, text=True, timeout=5)
 		self.assertEqual(result.returncode, 0, result.stderr)
 		self.assertTrue(framebuffer.exists())
 		framebuffer.unlink()
+		result = subprocess.run(normal_command, env=env, capture_output=True, text=True, timeout=5)
+		self.assertEqual(result.returncode, 23, result.stderr)
+		self.assertIn("guard is armed", result.stderr)
+		self.assertFalse(framebuffer.exists())
 		self.request.touch()
 		process = None
 		with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as log:
@@ -257,15 +271,17 @@ class EglTrialLauncherTest(unittest.TestCase):
 						self.assertLess(time.monotonic(), deadline, "trial did not reach readiness")
 						time.sleep(0.01)
 					trial_dir = directories[0]
-					fd = os.open(trial_dir / "approve", os.O_WRONLY | os.O_NONBLOCK)
-					try:
-						os.write(fd, b"\x01")
-					finally:
-						os.close(fd)
-					while not (trial_dir / "confirmed").exists():
-						self.assertIsNone(process.poll(), "trial exited before confirmation")
-						self.assertLess(time.monotonic(), deadline, "approval timed out")
-						time.sleep(0.01)
+					self.assertFalse((trial_dir / "confirmed").exists())
+					if approved:
+						fd = os.open(trial_dir / "approve", os.O_WRONLY | os.O_NONBLOCK)
+						try:
+							os.write(fd, b"\x01")
+						finally:
+							os.close(fd)
+						while not (trial_dir / "confirmed").exists():
+							self.assertIsNone(process.poll(), "trial exited before confirmation")
+							self.assertLess(time.monotonic(), deadline, "approval timed out")
+							time.sleep(0.01)
 					supervisor_pid = int((self.root / "supervisor-pid").read_text())
 					os.kill(supervisor_pid, signal.SIGKILL)
 					self.assertEqual(process.wait(timeout=8), 0)
@@ -283,6 +299,9 @@ class EglTrialLauncherTest(unittest.TestCase):
 				self.assertIn("supervisor_status=137", output)
 				self.assertIn("result=3", output)
 				self.assertIn("Cannot remove EGL trial state", output)
+				self.assertIn("EGL trial exited unexpectedly" if approved else "EGL trial not confirmed", output)
+				self.assertTrue((trial_dir / "cancel").exists())
+				self.assertEqual((trial_dir / "approve").exists(), not approved)
 			finally:
 				(self.root / "stop-child").touch()
 				if process is not None and process.poll() is None:
