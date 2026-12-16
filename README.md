@@ -202,7 +202,8 @@ Neither readiness nor approval proves that the screen can be recovered. An
 eventual SSH approval must only be sent after the operator has checked the
 actual display. Launcher tests simulate unapproved, revoked, post-approval fatal
 and status-125 trials followed by a normal framebuffer start; they do not prove
-physical display recovery.
+physical display recovery. One X11 integration test combines the launcher,
+supervisor and blocked-cleanup trial before a simulated framebuffer start.
 
 ## First-boot front-panel progress
 

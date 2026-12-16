@@ -1,6 +1,7 @@
 import errno
 import os
 from pathlib import Path
+import signal
 import socket
 import stat
 import subprocess
@@ -8,6 +9,8 @@ import sys
 import tempfile
 import time
 import unittest
+
+from test_egl_trial_launcher import launcher_function
 
 
 SUPERVISOR = Path(__file__).resolve().parents[1] / "tools" / "egl_trial_supervisor.py"
@@ -22,6 +25,22 @@ class EglTrialGraphicsTest(unittest.TestCase):
 			self.assertIsNone(process.poll(), "graphics test exited before %s" % path.name)
 			self.assertLess(time.monotonic(), deadline, "timed out waiting for %s" % path.name)
 			time.sleep(0.01)
+
+	def approve(self, path, process):
+		deadline = time.monotonic() + 5
+		while True:
+			try:
+				fd = os.open(path, os.O_WRONLY | os.O_NONBLOCK)
+				break
+			except OSError as error:
+				if error.errno != errno.ENXIO or time.monotonic() >= deadline:
+					raise
+				self.assertIsNone(process.poll(), "trial exited before approval")
+				time.sleep(0.01)
+		try:
+			os.write(fd, b"\x01")
+		finally:
+			os.close(fd)
 
 	def test_stop_signal_exit_policy(self):
 		if EXECUTABLE is None:
@@ -127,20 +146,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					self.assertFalse((root / "confirmed").exists())
 					approved = scenario == "approve" or scenario.startswith("approved-")
 					if approved:
-						deadline = time.monotonic() + 5
-						while True:
-							try:
-								fd = os.open(approval, os.O_WRONLY | os.O_NONBLOCK)
-								break
-							except OSError as error:
-								if error.errno != errno.ENXIO or time.monotonic() >= deadline:
-									raise
-								self.assertIsNone(process.poll(), "supervisor exited before approval")
-								time.sleep(0.01)
-						try:
-							os.write(fd, b"\x01")
-						finally:
-							os.close(fd)
+						self.approve(approval, process)
 						self.wait_for(root / "confirmed", process)
 					if scenario in ("cancel-ready", "approved-cancel"):
 						cancel = root / "cancel"
@@ -182,6 +188,93 @@ class EglTrialGraphicsTest(unittest.TestCase):
 						except subprocess.TimeoutExpired:
 							process.kill()
 							process.wait()
+
+	@unittest.skipUnless(os.name == "posix", "requires POSIX process groups")
+	def test_launcher_returns_to_simulated_framebuffer_after_graphics_stop_timeout(self):
+		if EXECUTABLE is None or FONT is None:
+			self.skipTest("requires graphics test executable and font")
+		with tempfile.TemporaryDirectory() as state, tempfile.TemporaryFile(mode="w+t", encoding="utf-8", errors="replace") as log:
+			root = Path(state)
+			bindir = root / "bin"
+			bindir.mkdir()
+			supervisor = bindir / "egl_trial_supervisor.py"
+			supervisor.write_text('#!/bin/sh\nexec "$TRIAL_TEST_PYTHON" "$TRIAL_TEST_SUPERVISOR" "$@"\n', encoding="utf-8")
+			supervisor.chmod(0o755)
+			enigma = bindir / "enigma2"
+			enigma.write_text(
+				'#!/bin/sh\nif [ "${E2EGL_TRIAL_ACTIVE-unset}" = 1 ]; then\n'
+				'  exec "$TRIAL_TEST_EXECUTABLE" "$TRIAL_TEST_FONT"\n'
+				'fi\nprintf "backend=framebuffer-simulated\\n"\n',
+				encoding="utf-8",
+			)
+			enigma.chmod(0o755)
+			request = root / "request"
+			request.touch()
+			env = os.environ.copy()
+			for key in ("E2EGL_TEST_STOP_SIGNAL_EXIT", "E2EGL_TEST_TRIAL_REVOKE", "E2EGL_TEST_TRIAL_RESOLUTION",
+				"E2EGL_TEST_TRIAL_FATAL", "E2EGL_TEST_TRIAL_CLOSE", "E2EGL_TEST_TRIAL_PRESENT_FAILURE", "E2EGL_TEST_TRIAL_STOP_FAILURE"):
+				env.pop(key, None)
+			env.update({
+				"bindir": str(bindir), "sysconfdir": state, "EGL_TRIAL_RUNTIME": state,
+				"EGL_TRIAL_REQUEST": str(request), "COREDUMP_ENABLED": "0", "GST_DIAGNOSTICS": "0",
+				"FILE": "", "LIBS": "", "DEBUG_LVL": "3", "DEBUG_TIME": "2",
+				"TRIAL_TEST_PYTHON": sys.executable, "TRIAL_TEST_SUPERVISOR": str(SUPERVISOR),
+				"TRIAL_TEST_EXECUTABLE": str(EXECUTABLE), "TRIAL_TEST_FONT": str(FONT),
+				"E2EGL_TEST_NATIVE_WINDOW": "1", "E2EGL_TEST_TRIAL_CONTINUE": str(root / "continue"),
+				"E2EGL_TEST_TRIAL_LOCAL_STOP": "timeout",
+			})
+			functions = "\n".join(launcher_function(name) for name in ("prepare_egl_trial", "finish_egl_trial", "run_enigma"))
+			body = (
+				'prepare_egl_trial; [ -n "$EGL_TRIAL_DIR" ] || exit 1; '
+				'(run_enigma); RET=$?; echo supervisor_status=$RET; finish_egl_trial; echo result=$RET; '
+				'prepare_egl_trial; (run_enigma)'
+			)
+			process = subprocess.Popen(
+				["sh", "-c", functions + "\n" + body], env=env, stdout=log, stderr=subprocess.STDOUT,
+				start_new_session=True,
+			)
+			try:
+				deadline = time.monotonic() + 25
+				while True:
+					directories = list(root.glob("enigma2-egl-trial.*"))
+					if directories:
+						break
+					self.assertIsNone(process.poll(), "launcher exited before creating trial state")
+					self.assertLess(time.monotonic(), deadline, "timed out waiting for trial state")
+					time.sleep(0.01)
+				self.assertEqual(len(directories), 1)
+				trial = directories[0]
+				approval = trial / "approve"
+				self.wait_for(approval, process)
+				self.assertTrue(stat.S_ISFIFO(approval.stat().st_mode))
+				self.approve(approval, process)
+				self.wait_for(trial / "confirmed", process)
+				(root / "continue").touch()
+				status = process.wait(timeout=45)
+				log.seek(0)
+				output = log.read()
+				self.assertEqual(status, 0, output)
+				self.assertIn("Manual confirmation received", output)
+				self.assertIn("[EGL test] supervised local stop timeout", output)
+				self.assertIn("supervisor_status=125", output)
+				self.assertIn("failed with status 125; returning to framebuffer", output)
+				self.assertIn("result=3", output)
+				self.assertEqual(output.count("backend=framebuffer-simulated"), 1, output)
+				self.assertLess(output.index("[EGL test] supervised local stop timeout"), output.index("supervisor_status=125"))
+				self.assertLess(output.index("result=3"), output.index("backend=framebuffer-simulated"))
+				self.assertFalse(request.exists())
+				self.assertFalse(list(root.glob("enigma2-egl-trial.*")))
+			except (AssertionError, subprocess.TimeoutExpired) as error:
+				log.seek(0)
+				self.fail("%s\nTrial output:\n%s" % (error, log.read()))
+			finally:
+				if process.poll() is None:
+					os.killpg(process.pid, signal.SIGTERM)
+					try:
+						process.wait(timeout=5)
+					except subprocess.TimeoutExpired:
+						os.killpg(process.pid, signal.SIGKILL)
+						process.wait()
 
 
 if __name__ == "__main__":
