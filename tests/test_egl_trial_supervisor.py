@@ -2,6 +2,7 @@ import errno
 import os
 from pathlib import Path
 import select
+import signal
 import stat
 import subprocess
 import sys
@@ -286,6 +287,58 @@ class EglTrialSupervisorTest(unittest.TestCase):
 				if process.poll() is None:
 					process.kill()
 					process.wait()
+
+	def test_queued_events_are_checked_before_manual_approval(self):
+		for events in (b"\x04", b"\x04\x00", b"\x04\x02", b"\x04" * 4096 + b"\x00"):
+			with self.subTest(events=len(events), last=events[-1]), tempfile.TemporaryDirectory() as state:
+				root = Path(state)
+				env = os.environ.copy()
+				env["E2EGL_SUPERVISOR_STATE_DIR"] = state
+				code = (
+					"import os,sys,time; fd=int(os.environ['E2EGL_CONFIRM_FD']); "
+					"os.write(fd, b'\\x01'); assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'; "
+					"print('ready', flush=True); sys.stdin.readline(); "
+					"os.write(fd, bytes.fromhex(sys.argv[1])); print('queued', flush=True); "
+					"exec(\"while not os.path.exists(sys.argv[2]):\\n time.sleep(0.01)\"); "
+					"os.write(fd, b'\\x03')"
+				)
+				process = subprocess.Popen(
+					[sys.executable, str(SUPERVISOR), "--manual-confirm", "--heartbeat-timeout", "5", "15",
+					 sys.executable, "-c", code, events.hex(), str(root / "finish")],
+					stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+				)
+				try:
+					readable, _, _ = select.select([process.stdout], [], [], 5)
+					self.assertTrue(readable, "child did not signal readiness")
+					self.assertEqual(process.stdout.readline().strip(), "ready")
+					os.kill(process.pid, signal.SIGSTOP)
+					_, status = os.waitpid(process.pid, os.WUNTRACED)
+					self.assertTrue(os.WIFSTOPPED(status))
+					process.stdin.write("go\n")
+					process.stdin.flush()
+					readable, _, _ = select.select([process.stdout], [], [], 5)
+					self.assertTrue(readable, "child did not queue its events")
+					self.assertEqual(process.stdout.readline().strip(), "queued")
+					with open(root / "approve", "wb", buffering=0) as fifo:
+						fifo.write(b"\x01")
+					os.kill(process.pid, signal.SIGCONT)
+					if events == b"\x04":
+						deadline = time.monotonic() + 5
+						while not (root / "confirmed").exists():
+							self.assertIsNone(process.poll(), "supervisor exited before approval")
+							self.assertLess(time.monotonic(), deadline, "approval timed out")
+							time.sleep(0.01)
+						(root / "finish").touch()
+					_, stderr = process.communicate(timeout=8)
+					self.assertEqual(process.returncode, 0 if events == b"\x04" else 124, stderr)
+					self.assertEqual((root / "confirmed").exists(), events == b"\x04")
+					if events != b"\x04":
+						self.assertIn("Child readiness channel closed or revoked", stderr)
+				finally:
+					if process.poll() is None:
+						os.kill(process.pid, signal.SIGCONT)
+						process.terminate()
+						process.wait(timeout=8)
 
 	def test_manual_cancellation_after_approval_stops_child(self):
 		for close_channel in (False, True):

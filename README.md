@@ -196,6 +196,10 @@ After approval, an explicit fatal event or unexpected channel closure also stops
 the trial, but ordinary readiness changes do not. A normal shutdown must send
 the clean-close event before closing the channel. This is a logical fallback
 only, not proof that the display or a system-wide hang can be recovered.
+Before manual approval, queued child events take priority over approval, even
+when heartbeats precede a revocation. A continuous event stream may delay approval
+until the original confirmation deadline. Separate channels cannot establish a
+strict ordering for events arriving concurrently.
 The supervisor also has an experimental, opt-in `--heartbeat-timeout` option;
 the normal launcher does not enable it. A child opting in may send event `0x04`
 after readiness acknowledgment, including while waiting for manual approval.

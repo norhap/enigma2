@@ -153,13 +153,11 @@ def supervise(command, timeout, manual_confirm=False, heartbeat_timeout=None):
 				failure = "Manual cancellation requested"
 				break
 			if ready and confirm_read in readable:
-				event = os.read(confirm_read, 1)
-				if event == b"\x04" and heartbeat_timeout is not None:
-					if approval_fd not in readable:
-						continue
-				else:
+				events = os.read(confirm_read, 4096)
+				if not events or heartbeat_timeout is None or any(event != 0x04 for event in events):
 					failure = "Child readiness channel closed or revoked"
 					break
+				continue
 			if readable:
 				request = os.read(approval_fd if ready else confirm_read, 1)
 				if ready:
