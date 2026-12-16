@@ -422,13 +422,39 @@ void testEglNative(gRC &rc)
 	}
 	if (trialHeartbeat) {
 		const bool stall = !std::strcmp(trialHeartbeat, "stall");
-		assert(stall || !std::strcmp(trialHeartbeat, "healthy"));
+		const bool renderStall = !std::strcmp(trialHeartbeat, "render-stall");
+		const bool renderAware = renderStall || !std::strcmp(trialHeartbeat, "render-healthy");
+		assert(stall || renderAware || !std::strcmp(trialHeartbeat, "healthy"));
 		eMainloop heartbeatLoop;
 		ePtr<eTimer> heartbeat = eTimer::create(&heartbeatLoop);
 		int sent = 0;
+		bool probePending = false, blockedObserved = false, blockedReported = false;
+		int sentWhenBlocked = 0;
+		std::atomic<bool> probeCompleted{false}, renderBlocked{false};
+		std::chrono::steady_clock::time_point blockedSince;
 		heartbeat->timeout.connect([&]() {
-			assert(trialChannel.notifyHeartbeat());
-			++sent;
+			if (!renderAware || (probePending && probeCompleted.load())) {
+				assert(trialChannel.notifyHeartbeat());
+				++sent;
+				probePending = false;
+			}
+			if (renderAware && !probePending) {
+				probeCompleted.store(false);
+				probePending = rc.tryInvokeAsync([&]() { probeCompleted.store(true); });
+			}
+			if (renderStall && renderBlocked.load() && probePending && !probeCompleted.load()) {
+				if (!blockedObserved) {
+					blockedObserved = true;
+					blockedSince = std::chrono::steady_clock::now();
+					sentWhenBlocked = sent;
+				}
+				assert(sent == sentWhenBlocked);
+				if (!blockedReported && std::chrono::steady_clock::now() - blockedSince >= std::chrono::milliseconds(500)) {
+					std::fprintf(stderr, "[EGL test] main loop active without render probe for 500ms\n");
+					std::fflush(stderr);
+					blockedReported = true;
+				}
+			}
 		});
 		heartbeat->start(100);
 		const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(3500);
@@ -440,6 +466,20 @@ void testEglNative(gRC &rc)
 		if (stall) {
 			std::this_thread::sleep_for(std::chrono::seconds(30));
 			assert(false && "supervisor did not stop the stalled heartbeat trial");
+		}
+		if (renderStall) {
+			const auto queueDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+			while (!rc.tryInvokeAsync([&]() {
+				renderBlocked.store(true);
+				std::this_thread::sleep_for(std::chrono::seconds(30));
+			})) {
+				assert(std::chrono::steady_clock::now() < queueDeadline);
+				heartbeatLoop.iterate(10);
+			}
+			const auto stopDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+			while (std::chrono::steady_clock::now() < stopDeadline)
+				heartbeatLoop.iterate(10);
+			assert(false && "supervisor did not stop the stalled render thread trial");
 		}
 		heartbeat->stop();
 		rc.invoke([&]() {

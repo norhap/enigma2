@@ -208,9 +208,15 @@ The experimental channel can send a heartbeat after acknowledgement; calls
 must be serialized with the render observers and channel closure. X11 tests
 send heartbeats from a test main-loop timer, both through an orderly stop and
 through a simulated main-loop stall followed by a simulated framebuffer start.
+Additional test-only scenarios send a heartbeat only after an asynchronous
+render-thread probe completes, with at most one probe outstanding. They cover
+both a responsive render thread and a blocked render thread while the test
+main loop continues; a timeout leads to a simulated framebuffer start. This
+probe is not connected to the main renderer, and its captures must outlive
+any queued callback.
 The tests use test-only intervals; none is recommended for the receiver. A
-heartbeat only demonstrates progress of the code sending it, not the render
-thread, display visibility, physical recovery or system health. The heartbeat
+heartbeat or completed probe demonstrates only the progress it observes, not
+display visibility, physical recovery or system health. The heartbeat
 is not connected to the main renderer or enabled by the normal launcher.
 The caller must stop the trial even if
 sending an event fails. The main
