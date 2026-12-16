@@ -4,6 +4,7 @@ import select
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -48,6 +49,103 @@ class EglTrialGuardTest(unittest.TestCase):
 			if process.poll() is None:
 				process.kill()
 				process.wait()
+
+	def test_simulated_respawns_stay_blocked_with_orphaned_child(self):
+		root = Path(self.temp.name)
+		child_code = (
+			"from pathlib import Path\n"
+			"import os,select,sys,time\n"
+			"root = Path(sys.argv[1])\n"
+			"(root / 'child-started').touch()\n"
+			"deadline = time.monotonic() + 20\n"
+			"while time.monotonic() < deadline:\n"
+			" if select.select([int(sys.argv[2])], [], [], 0.01)[0]: break\n"
+			" if (root / 'probe').exists(): (root / 'child-active').touch()\n"
+			"(root / 'child-ended').touch()\n"
+		)
+		owner_code = (
+			"from pathlib import Path\n"
+			"import subprocess,sys,time\n"
+			"sys.path.insert(0, sys.argv[1])\n"
+			"import egl_trial_guard as g\n"
+			"root = Path(sys.argv[3])\n"
+			"with g.locked_guard(sys.argv[2]) as lock:\n"
+			" lock.require_ready()\n"
+			" lock.arm()\n"
+			" subprocess.Popen([sys.executable, '-c', sys.argv[4], str(root), sys.argv[5]], "
+			"stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, "
+			"pass_fds=(int(sys.argv[5]),))\n"
+			" deadline = time.monotonic() + 5\n"
+			" while not (root / 'child-started').exists() and time.monotonic() < deadline: time.sleep(0.01)\n"
+			" assert (root / 'child-started').exists()\n"
+			" print('started', flush=True)\n"
+			" time.sleep(20)\n"
+		)
+		restart_code = (
+			"from pathlib import Path\n"
+			"import sys\n"
+			"sys.path.insert(0, sys.argv[1])\n"
+			"import egl_trial_guard as g\n"
+			"try:\n"
+			" with g.locked_guard(sys.argv[2]) as lock:\n"
+			"  lock.require_ready()\n"
+			"  Path(sys.argv[3]).touch()\n"
+			"except RuntimeError as error:\n"
+			" print(error, file=sys.stderr)\n"
+			" sys.exit(23)\n"
+		)
+		framebuffer = root / "framebuffer-started"
+		command = [sys.executable, "-c", restart_code, str(TOOLS), str(self.path), str(framebuffer)]
+		result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertTrue(framebuffer.exists())
+		framebuffer.unlink()
+		stop_read, stop_write = os.pipe()
+		process = None
+		try:
+			process = subprocess.Popen(
+				[sys.executable, "-c", owner_code, str(TOOLS), str(self.path), str(root), child_code, str(stop_read)],
+				stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, pass_fds=(stop_read,),
+			)
+			os.close(stop_read)
+			stop_read = -1
+			readable, _, _ = select.select([process.stdout], [], [], 7)
+			self.assertTrue(readable, "simulated trial did not start")
+			self.assertEqual(process.stdout.readline().strip(), "started")
+			process.kill()
+			_, stderr = process.communicate(timeout=5)
+			self.assertNotEqual(process.returncode, 0, stderr)
+			(root / "probe").touch()
+			deadline = time.monotonic() + 5
+			while not (root / "child-active").exists():
+				self.assertLess(time.monotonic(), deadline, "orphaned child did not respond")
+				time.sleep(0.01)
+			for _ in range(2):
+				result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+				self.assertEqual(result.returncode, 23, result.stderr)
+				self.assertIn("guard is armed", result.stderr)
+				self.assertFalse(framebuffer.exists())
+			os.close(stop_write)
+			stop_write = -1
+			deadline = time.monotonic() + 5
+			while not (root / "child-ended").exists():
+				self.assertLess(time.monotonic(), deadline, "simulated child did not stop")
+				time.sleep(0.01)
+			result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+			self.assertEqual(result.returncode, 23, result.stderr)
+			self.assertFalse(framebuffer.exists())
+		finally:
+			if stop_read >= 0:
+				os.close(stop_read)
+			if stop_write >= 0:
+				os.close(stop_write)
+			if process is not None and process.poll() is None:
+				process.kill()
+				process.wait()
+			if (root / "child-started").exists():
+				deadline = time.monotonic() + 5
+				while not (root / "child-ended").exists() and time.monotonic() < deadline:
+					time.sleep(0.01)
 
 	def test_lock_serializes_independent_launchers(self):
 		code = (

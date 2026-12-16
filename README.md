@@ -226,6 +226,11 @@ the state and hold the advisory lock across the protected graphics transition.
 It is not installed or called by the
 launcher, does not identify surviving children or verify screen ownership, and
 does not provide recovery or establish reboot durability on the receiver.
+An isolated process test arms the guard before starting a simulated child, kills
+its simulated launcher and confirms the child remains responsive. Independent
+simulated respawns then refuse to start framebuffer, including after the child
+announces its exit; the guard remains armed. This is not a test of the actual
+launcher, SysV init or physical framebuffer recovery.
 Before manual approval, queued child events take priority over approval, even
 when heartbeats precede a revocation. A continuous event stream may delay approval
 until the original confirmation deadline. Separate channels cannot establish a
