@@ -105,10 +105,15 @@ class EglTrialLauncherTest(unittest.TestCase):
 	def test_failed_supervisor_cannot_confirm_with_stale_marker(self):
 		self.make_executable("egl_trial_supervisor.py", "#!/bin/sh\n: > \"$E2EGL_SUPERVISOR_STATE_DIR/confirmed\"\nexit 125\n")
 		self.request.touch()
-		result = self.run_launcher("prepare_egl_trial; (run_enigma); RET=$?; finish_egl_trial; echo result=$RET")
+		result = self.run_launcher(
+			"prepare_egl_trial; (run_enigma); RET=$?; finish_egl_trial; echo result=$RET; "
+			"prepare_egl_trial; (run_enigma)"
+		)
 		self.assertEqual(result.returncode, 0, result.stderr)
 		self.assertIn("result=3", result.stdout)
+		self.assertIn("backend=unset", result.stdout)
 		self.assertIn("failed with status 125; returning to framebuffer", result.stderr)
+		self.assertFalse(self.request.exists())
 		self.assertFalse(list(self.root.glob("enigma2-egl-trial.*")))
 
 	def test_missing_supervisor_falls_back_and_consumes_request(self):

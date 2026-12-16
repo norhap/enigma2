@@ -11,6 +11,7 @@
 
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <atomic>
 #include <cassert>
 #include <cerrno>
 #include <chrono>
@@ -436,11 +437,14 @@ void testEglNative(gRC &rc)
 	}
 	if (trialLocalStop) {
 		const bool expectFailure = !std::strcmp(trialLocalStop, "failed");
-		assert(expectFailure || !std::strcmp(trialLocalStop, "succeeded"));
+		const bool expectTimeout = !std::strcmp(trialLocalStop, "timeout");
+		assert(expectFailure || expectTimeout || !std::strcmp(trialLocalStop, "succeeded"));
 		eMainloop stopLoop;
 		gEGLTrialStopMonitor monitor;
-		assert(monitor.start(10000));
+		const auto stopStart = std::chrono::steady_clock::now();
+		assert(monitor.start(expectTimeout ? 1500 : 10000));
 		bool signaled = false, queued = false;
+		std::atomic<bool> suspendEntered{false};
 		ePtr<eSocketNotifier> notifier = eSocketNotifier::create(&stopLoop, trialStopSignal.fd(), eSocketNotifier::Read);
 		notifier->activated.connect([&](int events) {
 			assert(events & eSocketNotifier::Read);
@@ -459,6 +463,12 @@ void testEglNative(gRC &rc)
 		timer->start(5);
 		rc.invoke([&]() {
 			dcWindow.failSuspend = expectFailure;
+			if (expectTimeout) {
+				dcWindow.onSuspend = [&]() {
+					suspendEntered.store(true);
+					std::this_thread::sleep_for(std::chrono::seconds(30));
+				};
+			}
 			glEnable(0);
 		});
 		{
@@ -469,7 +479,11 @@ void testEglNative(gRC &rc)
 		while (monitor.status() == Outcome::pending)
 			stopLoop.iterate(10);
 		assert(signaled && queued);
-		assert(monitor.status() == (expectFailure ? Outcome::failed : Outcome::succeeded));
+		assert(monitor.status() == (expectTimeout ? Outcome::timedOut : expectFailure ? Outcome::failed : Outcome::succeeded));
+		if (expectTimeout) {
+			assert(suspendEntered.load());
+			assert(std::chrono::steady_clock::now() - stopStart >= std::chrono::milliseconds(1500));
+		}
 		std::fprintf(stderr, "[EGL test] supervised local stop %s\n", trialLocalStop);
 		std::fflush(stderr);
 		_exit(125);

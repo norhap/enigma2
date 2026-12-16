@@ -87,7 +87,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 		if EXECUTABLE is None or FONT is None:
 			self.skipTest("requires graphics test executable and font")
 		for scenario in ("approve", "revoke", "resolution", "approved-resolution", "approved-closed", "approved-present-failure", "approved-stop-failure",
-			"approved-local-stop-succeeded", "approved-local-stop-failed",
+			"approved-local-stop-succeeded", "approved-local-stop-failed", "approved-local-stop-timeout",
 			"cancel-ready", "approved-cancel"):
 			with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as state, tempfile.TemporaryFile(mode="w+t") as log:
 				root = Path(state)
@@ -167,6 +167,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 						"approved-stop-failure": "Manual confirmation received",
 						"approved-local-stop-succeeded": "[EGL test] supervised local stop succeeded",
 						"approved-local-stop-failed": "[EGL test] supervised local stop failed",
+						"approved-local-stop-timeout": "[EGL test] supervised local stop timeout",
 						"cancel-ready": "Manual cancellation requested",
 						"approved-cancel": "Manual cancellation requested",
 					}

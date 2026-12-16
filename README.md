@@ -128,8 +128,9 @@ manual approval. A separate X11 test
 connects that channel and observer to the real supervisor and exercises manual
 approval, revocation, cancellation and a fatal presentation failure after
 approval using a simulated operator. Additional scenarios deliberately omit the
-fatal notification to test local stop success and failure after approval, then
-exit with status 125. This test-only omission is not a replacement for notifying
+fatal notification to test local stop success, failure and a simulated blocked
+native cleanup after approval, then exit with status 125. The timeout exit is
+test-only and is not connected to the main renderer. This omission is not a replacement for notifying
 the supervisor promptly. It does not test the actual receiver. This test paints and
 updates a real `eWidgetDesktop` and root widget
 through the experimental DC; it does not replace the main `gMainDC` or test
@@ -199,8 +200,9 @@ sending an event fails. The main
 renderer does not send readiness, and no operator approval tool is connected.
 Neither readiness nor approval proves that the screen can be recovered. An
 eventual SSH approval must only be sent after the operator has checked the
-actual display. Launcher tests simulate unapproved, revoked and post-approval fatal trials followed
-by a normal framebuffer start; they do not prove physical display recovery.
+actual display. Launcher tests simulate unapproved, revoked, post-approval fatal
+and status-125 trials followed by a normal framebuffer start; they do not prove
+physical display recovery.
 
 ## First-boot front-panel progress
 
