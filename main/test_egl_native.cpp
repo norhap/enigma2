@@ -427,22 +427,20 @@ void testEglNative(gRC &rc)
 		assert(stall || renderAware || !std::strcmp(trialHeartbeat, "healthy"));
 		eMainloop heartbeatLoop;
 		ePtr<eTimer> heartbeat = eTimer::create(&heartbeatLoop);
+		gEGLTrialProgressProbe probe(rc);
+		using ProbeOutcome = gEGLTrialProgressProbe::Outcome;
 		int sent = 0;
-		bool probePending = false, blockedObserved = false, blockedReported = false;
+		bool blockedObserved = false, blockedReported = false;
 		int sentWhenBlocked = 0;
-		std::atomic<bool> probeCompleted{false}, renderBlocked{false};
+		std::atomic<bool> renderBlocked{false};
 		std::chrono::steady_clock::time_point blockedSince;
 		heartbeat->timeout.connect([&]() {
-			if (!renderAware || (probePending && probeCompleted.load())) {
+			const auto outcome = renderAware ? probe.poll() : ProbeOutcome::progressed;
+			if (outcome == ProbeOutcome::progressed) {
 				assert(trialChannel.notifyHeartbeat());
 				++sent;
-				probePending = false;
 			}
-			if (renderAware && !probePending) {
-				probeCompleted.store(false);
-				probePending = rc.tryInvokeAsync([&]() { probeCompleted.store(true); });
-			}
-			if (renderStall && renderBlocked.load() && probePending && !probeCompleted.load()) {
+			if (renderStall && renderBlocked.load() && outcome == ProbeOutcome::pending) {
 				if (!blockedObserved) {
 					blockedObserved = true;
 					blockedSince = std::chrono::steady_clock::now();

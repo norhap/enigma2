@@ -104,6 +104,14 @@ void testRenderThread(const char *executable)
 	std::atomic<int> asyncCount{0};
 #ifdef ENABLE_GLES_SHADERS
 	using StopStatus = gEGLTrialStopMonitor::Outcome;
+	using ProbeOutcome = gEGLTrialProgressProbe::Outcome;
+	gEGLTrialProgressProbe progress(*rc);
+	assert(progress.poll() == ProbeOutcome::pending);
+	assert(progress.poll() == ProbeOutcome::pending);
+	{
+		gEGLTrialProgressProbe abandoned(*rc);
+		assert(abandoned.poll() == ProbeOutcome::pending);
+	}
 	gEGLTrialStopMonitor completed;
 	assert(!completed.start(0));
 	assert(completed.start(10000) && !completed.start(10000));
@@ -122,8 +130,11 @@ void testRenderThread(const char *executable)
 	assert(blockedStop.start(80));
 	std::atomic<bool> lateCompletionAccepted{true};
 	assert(rc->tryInvokeAsync([&]() { lateCompletionAccepted.store(blockedStop.complete(true)); }));
-	for (int i = 0; i < MAXSIZE - 2; ++i)
+	for (int i = 0; i < MAXSIZE - 4; ++i)
 		assert(rc->tryInvokeAsync([&]() { ++asyncCount; }));
+	gEGLTrialProgressProbe busyProbe(*rc);
+	assert(busyProbe.poll() == ProbeOutcome::queueBusy);
+	assert(progress.poll() == ProbeOutcome::pending);
 	bool timeoutObserved = false;
 	ePtr<eTimer> watchTimer = eTimer::create(&watchLoop);
 	watchTimer->timeout.connect([&]() {
@@ -149,13 +160,31 @@ void testRenderThread(const char *executable)
 	holder.join();
 	rc->invoke([&]() {
 #ifdef ENABLE_GLES_SHADERS
-		assert(asyncCount == MAXSIZE - 2 && !lateCompletionAccepted.load());
+		assert(asyncCount == MAXSIZE - 4 && !lateCompletionAccepted.load());
 		assert(blockedStop.status() == StopStatus::timedOut);
 #else
 		assert(asyncCount == MAXSIZE - 1);
 #endif
 	});
 #ifdef ENABLE_GLES_SHADERS
+	assert(progress.poll() == ProbeOutcome::progressed);
+	auto queueProbe = [](gEGLTrialProgressProbe &probe) {
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+		ProbeOutcome outcome;
+		do {
+			outcome = probe.poll();
+			if (outcome == ProbeOutcome::queueBusy) {
+				assert(std::chrono::steady_clock::now() < deadline);
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
+		} while (outcome == ProbeOutcome::queueBusy);
+		assert(outcome == ProbeOutcome::pending);
+	};
+	queueProbe(progress);
+	queueProbe(busyProbe);
+	rc->invoke([]() {});
+	assert(progress.poll() == ProbeOutcome::progressed);
+	assert(busyProbe.poll() == ProbeOutcome::progressed);
 	rc->invoke([]() { testEglContext(); });
 	testEglPresenter(*rc);
 	testFramebufferFallback();

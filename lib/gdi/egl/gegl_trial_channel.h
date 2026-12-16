@@ -2,9 +2,32 @@
 
 #include <atomic>
 #include <chrono>
+#include <memory>
+
+class gRC;
 
 // The caller owns the socket, prevents inheritance across exec, and stops the trial on failure.
 bool sendEGLTrialReadiness(int socketFd, bool ready);
+
+// Poll from one thread only. The render controller must remain alive while
+// polling; a queued callback retains its own state if this probe is destroyed.
+class gEGLTrialProgressProbe
+{
+public:
+	enum class Outcome { queueBusy, pending, progressed };
+
+private:
+	gRC &m_rc;
+	std::shared_ptr<std::atomic<bool>> m_completed;
+	bool m_pending = false;
+
+public:
+	explicit gEGLTrialProgressProbe(gRC &rc);
+	gEGLTrialProgressProbe(const gEGLTrialProgressProbe &) = delete;
+	gEGLTrialProgressProbe &operator=(const gEGLTrialProgressProbe &) = delete;
+	// Nonblocking; progressed is reported once per completed render callback.
+	Outcome poll();
+};
 
 // One-shot completion tracking. Start on the main thread before enqueueing;
 // keep this object and all callback captures alive until the render callback

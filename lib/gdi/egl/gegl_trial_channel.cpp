@@ -1,5 +1,6 @@
 #include <lib/base/eerror.h>
 #include <lib/gdi/egl/gegl_trial_channel.h>
+#include <lib/gdi/grc.h>
 
 #include <cerrno>
 #include <cstdlib>
@@ -44,6 +45,27 @@ bool sendTrialEvent(int socketFd, unsigned char event)
 bool sendEGLTrialReadiness(int socketFd, bool ready)
 {
 	return sendTrialEvent(socketFd, ready ? 0x01 : 0x00);
+}
+
+gEGLTrialProgressProbe::gEGLTrialProgressProbe(gRC &rc)
+	: m_rc(rc), m_completed(std::make_shared<std::atomic<bool>>(false))
+{
+}
+
+gEGLTrialProgressProbe::Outcome gEGLTrialProgressProbe::poll()
+{
+	if (m_pending) {
+		if (!m_completed->load())
+			return Outcome::pending;
+		m_pending = false;
+		return Outcome::progressed;
+	}
+	m_completed->store(false);
+	const auto completed = m_completed;
+	if (!m_rc.tryInvokeAsync([completed]() { completed->store(true); }))
+		return Outcome::queueBusy;
+	m_pending = true;
+	return Outcome::pending;
 }
 
 bool gEGLTrialStopMonitor::start(int timeoutMs)
