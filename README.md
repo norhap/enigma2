@@ -232,6 +232,9 @@ lock contention. It exits with 0 for READY, 1 for ARMED and 2 for an inspection
 error. It opens the file with the same permissions and lock as the prototype,
 but never modifies or clears it. Its result is only a snapshot, not permission
 to start graphics or evidence that the display is released.
+Another process test interrupts the owner after a partial state write or after
+arming. In both cases a simulated restart is blocked before starting graphics.
+This tests process termination, not power-loss or storage durability.
 An isolated process test arms the guard before starting a simulated child, kills
 its simulated launcher and confirms the child remains responsive. Independent
 simulated respawns then refuse to start framebuffer, including after the child

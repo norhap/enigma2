@@ -50,6 +50,69 @@ class EglTrialGuardTest(unittest.TestCase):
 				process.kill()
 				process.wait()
 
+	def test_interrupted_arm_blocks_simulated_restart(self):
+		owner_code = (
+			"import sys,time\n"
+			"sys.path.insert(0, sys.argv[1])\n"
+			"import egl_trial_guard as g\n"
+			"if sys.argv[3] == 'partial':\n"
+			" write = g.os.write\n"
+			" def interrupted_write(fd, data):\n"
+			"  written = write(fd, data[:1])\n"
+			"  print('partial', flush=True)\n"
+			"  time.sleep(20)\n"
+			"  return written\n"
+			" g.os.write = interrupted_write\n"
+			"with g.locked_guard(sys.argv[2]) as lock:\n"
+			" lock.arm()\n"
+			" print('armed', flush=True)\n"
+			" time.sleep(20)\n"
+		)
+		restart_code = (
+			"from pathlib import Path\n"
+			"import sys\n"
+			"sys.path.insert(0, sys.argv[1])\n"
+			"import egl_trial_guard as g\n"
+			"with g.locked_guard(sys.argv[2]) as lock:\n"
+			" lock.require_ready()\n"
+			" lock.arm()\n"
+			" Path(sys.argv[3]).touch()\n"
+		)
+		ready_started = Path(self.temp.name) / "graphics-ready"
+		result = subprocess.run(
+			[sys.executable, "-c", restart_code, str(TOOLS), str(self.path), str(ready_started)],
+			capture_output=True, text=True, timeout=5,
+		)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertTrue(ready_started.exists())
+		for stage, error in (("partial", "guard state is invalid"), ("armed", "guard is armed")):
+			with self.subTest(stage=stage):
+				path = Path(self.temp.name) / ("guard-" + stage)
+				started = Path(self.temp.name) / ("graphics-" + stage)
+				guard.provision(path)
+				process = subprocess.Popen(
+					[sys.executable, "-c", owner_code, str(TOOLS), str(path), stage],
+					stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+				)
+				try:
+					readable, _, _ = select.select([process.stdout], [], [], 5)
+					self.assertTrue(readable, "owner did not reach " + stage)
+					self.assertEqual(process.stdout.readline().strip(), stage)
+					process.kill()
+					_, stderr = process.communicate(timeout=5)
+					self.assertNotEqual(process.returncode, 0, stderr)
+					result = subprocess.run(
+						[sys.executable, "-c", restart_code, str(TOOLS), str(path), str(started)],
+						capture_output=True, text=True, timeout=5,
+					)
+					self.assertNotEqual(result.returncode, 0)
+					self.assertIn(error, result.stderr)
+					self.assertFalse(started.exists())
+				finally:
+					if process.poll() is None:
+						process.kill()
+						process.wait()
+
 	def test_simulated_respawns_stay_blocked_with_orphaned_child(self):
 		root = Path(self.temp.name)
 		child_code = (
