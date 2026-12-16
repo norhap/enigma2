@@ -206,7 +206,12 @@ physical display recovery. One X11 integration test combines the launcher,
 supervisor and blocked-cleanup trial before a simulated framebuffer start.
 Another injects a presentation failure into the X11 trial while the child
 ignores SIGTERM; the supervisor reports escalation to SIGKILL before the
-simulated framebuffer start. This is not a hardware recovery test.
+simulated framebuffer start. An additional scenario blocks the main thread
+before the render thread reports a presentation failure through both the local
+signal and supervisor channel. The supervisor still forces termination and
+the launcher starts simulated framebuffer; the local signal is not consumed.
+These are not hardware recovery tests, and a failure before the render thread
+can report it is not detected by this scenario.
 
 ## First-boot front-panel progress
 

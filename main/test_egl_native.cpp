@@ -15,6 +15,7 @@
 #include <cassert>
 #include <cerrno>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -434,6 +435,28 @@ void testEglNative(gRC &rc)
 		trialChannel.close();
 		std::this_thread::sleep_for(std::chrono::seconds(5));
 		assert(false && "supervisor did not stop the disconnected trial");
+	}
+	if (trialLocalStop && !std::strcmp(trialLocalStop, "stalled-main")) {
+		assert(std::getenv("E2EGL_TEST_TRIAL_PRESENT_FAILURE"));
+		std::mutex mutex;
+		std::condition_variable blocked;
+		std::unique_lock<std::mutex> lock(mutex);
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+		while (!rc.tryInvokeAsync([&]() {
+			std::lock_guard<std::mutex> guard(mutex);
+			glEnable(0);
+		})) {
+			assert(std::chrono::steady_clock::now() < deadline);
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		{
+			gPainter painter(dc);
+			painter.flush();
+		}
+		std::fprintf(stderr, "[EGL test] main thread entering blocked wait\n");
+		std::fflush(stderr);
+		blocked.wait(lock, []() { return false; });
+		assert(false && "blocked test unexpectedly resumed");
 	}
 	if (trialLocalStop) {
 		const bool expectFailure = !std::strcmp(trialLocalStop, "failed");

@@ -197,6 +197,10 @@ class EglTrialGraphicsTest(unittest.TestCase):
 	def test_launcher_returns_to_simulated_framebuffer_after_forced_graphics_stop(self):
 		self.run_launcher_graphics_trial("fatal-unresponsive")
 
+	@unittest.skipUnless(os.name == "posix", "requires POSIX process groups")
+	def test_launcher_recovers_after_fatal_event_with_main_thread_blocked(self):
+		self.run_launcher_graphics_trial("stalled-main")
+
 	def run_launcher_graphics_trial(self, scenario):
 		if EXECUTABLE is None or FONT is None:
 			self.skipTest("requires graphics test executable and font")
@@ -237,6 +241,8 @@ class EglTrialGraphicsTest(unittest.TestCase):
 				env.pop("E2EGL_TEST_TRIAL_LOCAL_STOP", None)
 				env["E2EGL_TEST_TRIAL_PRESENT_FAILURE"] = "1"
 				env["TRIAL_TEST_IGNORE_TERM"] = "1"
+				if scenario == "stalled-main":
+					env["E2EGL_TEST_TRIAL_LOCAL_STOP"] = "stalled-main"
 			functions = "\n".join(launcher_function(name) for name in ("prepare_egl_trial", "finish_egl_trial", "run_enigma"))
 			body = (
 				'prepare_egl_trial; [ -n "$EGL_TRIAL_DIR" ] || exit 1; '
@@ -281,6 +287,10 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					self.assertIn("EGL trial failed after confirmation; returning to framebuffer", output)
 					self.assertLess(output.index("Child reported fatal or invalid trial event"), output.index("sending SIGKILL"))
 					self.assertLess(output.index("sending SIGKILL"), output.index("supervisor_status=124"))
+					if scenario == "stalled-main":
+						self.assertIn("[EGL test] main thread entering blocked wait", output)
+						self.assertLess(output.index("[EGL test] main thread entering blocked wait"),
+							output.index("Child reported fatal or invalid trial event"))
 				self.assertIn("result=3", output)
 				self.assertEqual(output.count("backend=framebuffer-simulated"), 1, output)
 				self.assertLess(output.index("result=3"), output.index("backend=framebuffer-simulated"))
