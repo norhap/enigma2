@@ -46,6 +46,37 @@ bool sendEGLTrialReadiness(int socketFd, bool ready)
 	return sendTrialEvent(socketFd, ready ? 0x01 : 0x00);
 }
 
+bool gEGLTrialStopMonitor::start(int timeoutMs)
+{
+	if (timeoutMs <= 0 || m_status.load() != Status::idle) {
+		eWarning("[EGL trial] invalid or already started stop monitor");
+		return false;
+	}
+	m_deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+	m_status.store(Status::pending);
+	return true;
+}
+
+bool gEGLTrialStopMonitor::complete(bool success)
+{
+	Status expected = Status::pending;
+	if (m_status.load() != Status::pending)
+		return false;
+	const Status result = std::chrono::steady_clock::now() >= m_deadline ? Status::timedOut :
+		success ? Status::succeeded : Status::failed;
+	return m_status.compare_exchange_strong(expected, result) && result != Status::timedOut;
+}
+
+gEGLTrialStopMonitor::Status gEGLTrialStopMonitor::status()
+{
+	Status current = m_status.load();
+	if (current == Status::pending && std::chrono::steady_clock::now() >= m_deadline) {
+		if (m_status.compare_exchange_strong(current, Status::timedOut))
+			return Status::timedOut;
+	}
+	return current;
+}
+
 gEGLTrialStopSignal::~gEGLTrialStopSignal()
 {
 	if (m_fd >= 0 && ::close(m_fd) < 0)

@@ -1,7 +1,30 @@
 #pragma once
 
+#include <atomic>
+#include <chrono>
+
 // The caller owns the socket, prevents inheritance across exec, and stops the trial on failure.
 bool sendEGLTrialReadiness(int socketFd, bool ready);
+
+// One-shot completion tracking. Start on the main thread before enqueueing;
+// keep this object and all callback captures alive until the render callback
+// has drained, including after a timeout.
+class gEGLTrialStopMonitor
+{
+public:
+	enum class Status { idle, pending, succeeded, failed, timedOut };
+
+private:
+	std::atomic<Status> m_status{Status::idle};
+	std::chrono::steady_clock::time_point m_deadline;
+
+public:
+	bool start(int timeoutMs);
+	// Render thread: false means the result was late or already recorded.
+	bool complete(bool success);
+	// Main thread: enforces the deadline, but does not stop or terminate anything.
+	Status status();
+};
 
 // Create before attaching the render observer. Keep the signal and its
 // notifier alive until all producer callbacks have drained; destroy the

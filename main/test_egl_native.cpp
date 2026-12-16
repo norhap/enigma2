@@ -11,7 +11,6 @@
 
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
-#include <atomic>
 #include <cassert>
 #include <cerrno>
 #include <chrono>
@@ -1049,14 +1048,15 @@ void testEglNative(gRC &rc)
 		assert(stopSignal.consume());
 		bool stopRequested = false;
 		int stopNotifications = 0;
-		std::atomic<int> stopOutcome{0};
+		gEGLTrialStopMonitor stopMonitor;
+		assert(stopMonitor.start(10000));
 		const std::thread::id mainThread = std::this_thread::get_id();
 		ePtr<eSocketNotifier> stopNotifier = eSocketNotifier::create(&stopLoop, stopSignal.fd(), eSocketNotifier::Read);
 		stopNotifier->activated.connect([&](int events) {
 			assert((events & eSocketNotifier::Read) && std::this_thread::get_id() == mainThread);
 			assert(stopSignal.consume());
 			++stopNotifications;
-			if (rc.tryInvokeAsync([&]() { stopOutcome.store(stopped->stop() ? 1 : -1); }))
+			if (rc.tryInvokeAsync([&]() { assert(stopMonitor.complete(stopped->stop())); }))
 				stopRequested = true;
 			else
 				assert(stopSignal.request());
@@ -1113,13 +1113,13 @@ void testEglNative(gRC &rc)
 		assert(stopRequested && stopNotifications >= 1 && !stopSignal.consume());
 		assert(close(failedAck[1]) == 0);
 		rc.invoke([&]() {
-			assert(stopOutcome.load() == -1);
 			assert(!stopped->retryFallback() && stoppedWindow.suspendCalls == 1);
 			assert(stopped->stop());
 			assert(stoppedWindow.suspendCalls == 2 && dcFallbackCalls == initialFallbackCalls);
 			assert(!stopped->startWindow(stoppedWindow, dcFallback));
 			assert(!stopped->setSuspendOnPresentationFailure(false));
 		});
+		assert(stopMonitor.status() == gEGLTrialStopMonitor::Status::failed);
 	}
 
 	const int rejectedModes[][3] = {{32, 16, 32}, {16, 32, 32}, {16, 16, 16}, {0, 16, 32}};

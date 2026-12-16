@@ -1,8 +1,12 @@
 #include <lib/base/ebase.h>
 #include <lib/gdi/grc.h>
+#ifdef ENABLE_GLES_SHADERS
+#include <lib/gdi/egl/gegl_trial_channel.h>
+#endif
 
 #include <atomic>
 #include <cassert>
+#include <chrono>
 #include <cstddef>
 #include <cstdlib>
 #include <future>
@@ -98,13 +102,59 @@ void testRenderThread(const char *executable)
 	});
 	blockedFuture.wait();
 	std::atomic<int> asyncCount{0};
+#ifdef ENABLE_GLES_SHADERS
+	using StopStatus = gEGLTrialStopMonitor::Status;
+	gEGLTrialStopMonitor completed;
+	assert(!completed.start(0));
+	assert(completed.start(10000) && !completed.start(10000));
+	assert(completed.status() == StopStatus::pending);
+	assert(completed.complete(true) && !completed.complete(false));
+	assert(completed.status() == StopStatus::succeeded);
+	gEGLTrialStopMonitor expiredOnCompletion;
+	assert(expiredOnCompletion.start(10));
+	std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	assert(!expiredOnCompletion.complete(true));
+	assert(expiredOnCompletion.status() == StopStatus::timedOut);
+
+	eMainloop watchLoop;
+	gEGLTrialStopMonitor blockedStop;
+	const auto watchStart = std::chrono::steady_clock::now();
+	assert(blockedStop.start(80));
+	std::atomic<bool> lateCompletionAccepted{true};
+	assert(rc->tryInvokeAsync([&]() { lateCompletionAccepted.store(blockedStop.complete(true)); }));
+	for (int i = 0; i < MAXSIZE - 2; ++i)
+		assert(rc->tryInvokeAsync([&]() { ++asyncCount; }));
+	bool timeoutObserved = false;
+	ePtr<eTimer> watchTimer = eTimer::create(&watchLoop);
+	watchTimer->timeout.connect([&]() {
+		if (blockedStop.status() == StopStatus::timedOut) {
+			timeoutObserved = true;
+			watchTimer->stop();
+		}
+	});
+	watchTimer->start(5);
+	const auto watchLimit = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+	while (!timeoutObserved && std::chrono::steady_clock::now() < watchLimit)
+		watchLoop.iterate(10);
+	assert(timeoutObserved);
+	assert(std::chrono::steady_clock::now() - watchStart >= std::chrono::milliseconds(80));
+	assert(blockedStop.status() == StopStatus::timedOut);
+#else
 	for (int i = 0; i < MAXSIZE - 1; ++i)
 		assert(rc->tryInvokeAsync([&]() { ++asyncCount; }));
+#endif
 	assert(!rc->tryInvokeAsync([&]() { ++asyncCount; }));
 	assert(asyncCount == 0);
 	release.set_value();
 	holder.join();
-	rc->invoke([&]() { assert(asyncCount == MAXSIZE - 1); });
+	rc->invoke([&]() {
+#ifdef ENABLE_GLES_SHADERS
+		assert(asyncCount == MAXSIZE - 2 && !lateCompletionAccepted.load());
+		assert(blockedStop.status() == StopStatus::timedOut);
+#else
+		assert(asyncCount == MAXSIZE - 1);
+#endif
+	});
 #ifdef ENABLE_GLES_SHADERS
 	rc->invoke([]() { testEglContext(); });
 	testEglPresenter(*rc);

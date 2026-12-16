@@ -105,6 +105,11 @@ Tests exercise a full queue with the render thread held, and use the main-loop
 notification to queue a DC stop on the render thread. A caller must handle
 enqueue failure, keep captures alive and monitor completion; this does not
 recover a stalled renderer or guarantee framebuffer ownership.
+An isolated one-shot stop monitor records successful, failed or timed-out
+completion against a monotonic deadline. A test keeps the render thread blocked
+while a main-loop timer observes the timeout; a late completion cannot change
+that result. The monitor does not itself stop the trial or terminate the process,
+and cannot act if the main loop itself is stalled.
 The explicitly invoked trial-only emergency policy exits the process with
 status 125 if the stop signal cannot be sent, without normal cleanup or
 logging from that path. The launcher treats that status as a failed trial.
