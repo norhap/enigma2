@@ -127,7 +127,10 @@ trial on failure. The acknowledgement only confirms receipt of readiness, not
 manual approval. A separate X11 test
 connects that channel and observer to the real supervisor and exercises manual
 approval, revocation, cancellation and a fatal presentation failure after
-approval using a simulated operator. It does not test the actual receiver. This test paints and
+approval using a simulated operator. Additional scenarios deliberately omit the
+fatal notification to test local stop success and failure after approval, then
+exit with status 125. This test-only omission is not a replacement for notifying
+the supervisor promptly. It does not test the actual receiver. This test paints and
 updates a real `eWidgetDesktop` and root widget
 through the experimental DC; it does not replace the main `gMainDC` or test
 resolution changes, the crash screen or framebuffer ownership. With shaders

@@ -87,6 +87,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 		if EXECUTABLE is None or FONT is None:
 			self.skipTest("requires graphics test executable and font")
 		for scenario in ("approve", "revoke", "resolution", "approved-resolution", "approved-closed", "approved-present-failure", "approved-stop-failure",
+			"approved-local-stop-succeeded", "approved-local-stop-failed",
 			"cancel-ready", "approved-cancel"):
 			with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as state, tempfile.TemporaryFile(mode="w+t") as log:
 				root = Path(state)
@@ -100,6 +101,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 				env.pop("E2EGL_TEST_TRIAL_CLOSE", None)
 				env.pop("E2EGL_TEST_TRIAL_PRESENT_FAILURE", None)
 				env.pop("E2EGL_TEST_TRIAL_STOP_FAILURE", None)
+				env.pop("E2EGL_TEST_TRIAL_LOCAL_STOP", None)
 				if scenario == "revoke":
 					env["E2EGL_TEST_TRIAL_REVOKE"] = "1"
 				elif scenario in ("resolution", "approved-resolution"):
@@ -112,6 +114,8 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					env["E2EGL_TEST_TRIAL_PRESENT_FAILURE"] = "1"
 				elif scenario == "approved-stop-failure":
 					env["E2EGL_TEST_TRIAL_STOP_FAILURE"] = "1"
+				elif scenario.startswith("approved-local-stop-"):
+					env["E2EGL_TEST_TRIAL_LOCAL_STOP"] = scenario.rsplit("-", 1)[1]
 				process = subprocess.Popen(
 					[sys.executable, str(SUPERVISOR), "--manual-confirm", "30", str(EXECUTABLE), str(FONT)],
 					env=env, stdout=log, stderr=subprocess.STDOUT,
@@ -121,7 +125,8 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					self.wait_for(approval, process)
 					self.assertTrue(stat.S_ISFIFO(approval.stat().st_mode))
 					self.assertFalse((root / "confirmed").exists())
-					if scenario in ("approve", "approved-resolution", "approved-closed", "approved-cancel", "approved-present-failure", "approved-stop-failure"):
+					approved = scenario == "approve" or scenario.startswith("approved-")
+					if approved:
 						deadline = time.monotonic() + 5
 						while True:
 							try:
@@ -150,7 +155,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					status = process.wait(timeout=45)
 					log.seek(0)
 					output = log.read()
-					expected_status = 0 if scenario == "approve" else 125 if scenario == "approved-stop-failure" else 124
+					expected_status = 0 if scenario == "approve" else 125 if scenario == "approved-stop-failure" or scenario.startswith("approved-local-stop-") else 124
 					self.assertEqual(status, expected_status, output)
 					expected = {
 						"approve": "Manual confirmation received",
@@ -160,11 +165,13 @@ class EglTrialGraphicsTest(unittest.TestCase):
 						"approved-closed": "Child readiness channel closed unexpectedly",
 						"approved-present-failure": "Child reported fatal or invalid trial event",
 						"approved-stop-failure": "Manual confirmation received",
+						"approved-local-stop-succeeded": "[EGL test] supervised local stop succeeded",
+						"approved-local-stop-failed": "[EGL test] supervised local stop failed",
 						"cancel-ready": "Manual cancellation requested",
 						"approved-cancel": "Manual cancellation requested",
 					}
 					self.assertIn(expected[scenario], output)
-					self.assertEqual((root / "confirmed").exists(), scenario in ("approve", "approved-resolution", "approved-closed", "approved-cancel", "approved-present-failure", "approved-stop-failure"))
+					self.assertEqual((root / "confirmed").exists(), approved)
 					self.assertFalse((root / "cancel").exists())
 				finally:
 					if process.poll() is None:

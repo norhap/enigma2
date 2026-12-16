@@ -15,7 +15,9 @@
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fcntl.h>
 #include <functional>
 #include <future>
@@ -278,11 +280,12 @@ void testEglNative(gRC &rc)
 	std::vector<bool> readiness;
 	const char *trialContinuePath = std::getenv("E2EGL_TEST_TRIAL_CONTINUE");
 	const bool trialStopFailure = trialContinuePath && std::getenv("E2EGL_TEST_TRIAL_STOP_FAILURE");
+	const char *trialLocalStop = trialContinuePath ? std::getenv("E2EGL_TEST_TRIAL_LOCAL_STOP") : nullptr;
 	gEGLTrialChannel trialChannel;
 	gEGLTrialStopSignal trialStopSignal;
 	if (trialContinuePath)
 		assert(trialChannel.adoptFromEnvironment());
-	if (trialStopFailure)
+	if (trialStopFailure || trialLocalStop)
 		assert(trialStopSignal.init());
 	int readinessSockets[2];
 	assert(socketpair(AF_UNIX, SOCK_STREAM, 0, readinessSockets) == 0);
@@ -311,10 +314,12 @@ void testEglNative(gRC &rc)
 			trialStopSignal.requestOrExit();
 			assert(false && "failed stop signal did not terminate the trial");
 		}
+		if (trialLocalStop)
+			trialStopSignal.requestOrExit();
 		if (trialContinuePath && std::getenv("E2EGL_TEST_TRIAL_PRESENT_FAILURE"))
 			assert(trialChannel.notifyFatal());
 	}));
-	if (trialContinuePath && (std::getenv("E2EGL_TEST_TRIAL_PRESENT_FAILURE") || trialStopFailure))
+	if (trialContinuePath && (std::getenv("E2EGL_TEST_TRIAL_PRESENT_FAILURE") || trialStopFailure || trialLocalStop))
 		assert(dc->setSuspendOnPresentationFailure(true));
 	X11TestWindow dcWindow;
 	std::vector<uint32_t> fallbackPixels(16 * 16 * 2, 0);
@@ -428,6 +433,46 @@ void testEglNative(gRC &rc)
 		trialChannel.close();
 		std::this_thread::sleep_for(std::chrono::seconds(5));
 		assert(false && "supervisor did not stop the disconnected trial");
+	}
+	if (trialLocalStop) {
+		const bool expectFailure = !std::strcmp(trialLocalStop, "failed");
+		assert(expectFailure || !std::strcmp(trialLocalStop, "succeeded"));
+		eMainloop stopLoop;
+		gEGLTrialStopMonitor monitor;
+		assert(monitor.start(10000));
+		bool signaled = false, queued = false;
+		ePtr<eSocketNotifier> notifier = eSocketNotifier::create(&stopLoop, trialStopSignal.fd(), eSocketNotifier::Read);
+		notifier->activated.connect([&](int events) {
+			assert(events & eSocketNotifier::Read);
+			assert(trialStopSignal.consume());
+			signaled = true;
+		});
+		ePtr<eTimer> timer = eTimer::create(&stopLoop);
+		timer->timeout.connect([&]() {
+			if (signaled && !queued) {
+				queued = rc.tryInvokeAsync([&]() {
+					assert(dc->islocked() && !dc->isPresentingEGL() && !dc->usingFallback());
+					monitor.complete(dc->stop());
+				});
+			}
+		});
+		timer->start(5);
+		rc.invoke([&]() {
+			dcWindow.failSuspend = expectFailure;
+			glEnable(0);
+		});
+		{
+			gPainter painter(dc);
+			painter.flush();
+		}
+		using Outcome = gEGLTrialStopMonitor::Outcome;
+		while (monitor.status() == Outcome::pending)
+			stopLoop.iterate(10);
+		assert(signaled && queued);
+		assert(monitor.status() == (expectFailure ? Outcome::failed : Outcome::succeeded));
+		std::fprintf(stderr, "[EGL test] supervised local stop %s\n", trialLocalStop);
+		std::fflush(stderr);
+		_exit(125);
 	}
 	if (trialContinuePath && (std::getenv("E2EGL_TEST_TRIAL_PRESENT_FAILURE") || trialStopFailure)) {
 		rc.invoke([&]() { glEnable(0); });
