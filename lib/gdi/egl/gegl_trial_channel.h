@@ -76,6 +76,9 @@ public:
 	// Nonblocking. Acknowledgment means receipt of readiness, not operator
 	// approval. The caller must stop the trial on failure and keep checking.
 	Acknowledgment checkAcknowledgment();
+	// Only with an explicitly enabled supervisor watchdog, after acknowledgement.
+	// Like other channel calls, this must be serialized with observers and close.
+	bool notifyHeartbeat();
 	// Report a fatal trial error even after approval. The caller must stop the
 	// trial regardless of whether the event could be sent.
 	bool notifyFatal();

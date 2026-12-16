@@ -283,6 +283,7 @@ void testEglNative(gRC &rc)
 	const char *trialContinuePath = std::getenv("E2EGL_TEST_TRIAL_CONTINUE");
 	const bool trialStopFailure = trialContinuePath && std::getenv("E2EGL_TEST_TRIAL_STOP_FAILURE");
 	const char *trialLocalStop = trialContinuePath ? std::getenv("E2EGL_TEST_TRIAL_LOCAL_STOP") : nullptr;
+	const char *trialHeartbeat = trialContinuePath ? std::getenv("E2EGL_TEST_TRIAL_HEARTBEAT") : nullptr;
 	gEGLTrialChannel trialChannel;
 	gEGLTrialStopSignal trialStopSignal;
 	if (trialContinuePath)
@@ -418,6 +419,39 @@ void testEglNative(gRC &rc)
 			assert(errno == ENOENT && std::chrono::steady_clock::now() < deadline);
 			std::this_thread::sleep_for(std::chrono::milliseconds(10));
 		}
+	}
+	if (trialHeartbeat) {
+		const bool stall = !std::strcmp(trialHeartbeat, "stall");
+		assert(stall || !std::strcmp(trialHeartbeat, "healthy"));
+		eMainloop heartbeatLoop;
+		ePtr<eTimer> heartbeat = eTimer::create(&heartbeatLoop);
+		int sent = 0;
+		heartbeat->timeout.connect([&]() {
+			assert(trialChannel.notifyHeartbeat());
+			++sent;
+		});
+		heartbeat->start(100);
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(3500);
+		while (std::chrono::steady_clock::now() < deadline)
+			heartbeatLoop.iterate(10);
+		assert(sent >= 10);
+		std::fprintf(stderr, "[EGL test] main-loop heartbeats sent before %s\n", trialHeartbeat);
+		std::fflush(stderr);
+		if (stall) {
+			std::this_thread::sleep_for(std::chrono::seconds(30));
+			assert(false && "supervisor did not stop the stalled heartbeat trial");
+		}
+		heartbeat->stop();
+		rc.invoke([&]() {
+			assert(dc->stop());
+			assert(dc->setReadinessObserver({}));
+			assert(dc->setPresentationFailureObserver({}));
+		});
+		assert(trialChannel.finish());
+		assert(close(readinessSockets[0]) == 0 && close(readinessSockets[1]) == 0);
+		pixmap = nullptr;
+		XCloseDisplay(anchor);
+		return;
 	}
 	if (trialContinuePath && std::getenv("E2EGL_TEST_TRIAL_RESOLUTION")) {
 		rc.invoke([&]() {
@@ -627,11 +661,14 @@ void testEglNative(gRC &rc)
 		assert(channel.notify(true));
 		using Ack = gEGLTrialChannel::Acknowledgment;
 		assert(channel.checkAcknowledgment() == Ack::pending);
+		assert(!channel.notifyHeartbeat());
 		assert(write(trialAck[1], "\x06", 1) == 1);
 		assert(channel.checkAcknowledgment() == Ack::acknowledged);
 		assert(channel.checkAcknowledgment() == Ack::acknowledged);
 		unsigned char event = 0;
 		assert(recv(trialSockets[0], &event, 1, 0) == 1 && event == 0x01);
+		assert(channel.notifyHeartbeat());
+		assert(recv(trialSockets[0], &event, 1, 0) == 1 && event == 0x04);
 		assert(channel.notifyFatal());
 		assert(recv(trialSockets[0], &event, 1, 0) == 1 && event == 0x02);
 		assert(close(trialSockets[0]) == 0);

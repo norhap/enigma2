@@ -121,6 +121,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 				env.pop("E2EGL_TEST_TRIAL_PRESENT_FAILURE", None)
 				env.pop("E2EGL_TEST_TRIAL_STOP_FAILURE", None)
 				env.pop("E2EGL_TEST_TRIAL_LOCAL_STOP", None)
+				env.pop("E2EGL_TEST_TRIAL_HEARTBEAT", None)
 				if scenario == "revoke":
 					env["E2EGL_TEST_TRIAL_REVOKE"] = "1"
 				elif scenario in ("resolution", "approved-resolution"):
@@ -201,6 +202,14 @@ class EglTrialGraphicsTest(unittest.TestCase):
 	def test_launcher_recovers_after_fatal_event_with_main_thread_blocked(self):
 		self.run_launcher_graphics_trial("stalled-main")
 
+	@unittest.skipUnless(os.name == "posix", "requires POSIX process groups")
+	def test_graphics_heartbeat_keeps_healthy_trial_alive(self):
+		self.run_launcher_graphics_trial("heartbeat-healthy")
+
+	@unittest.skipUnless(os.name == "posix", "requires POSIX process groups")
+	def test_launcher_returns_to_simulated_framebuffer_after_heartbeat_stall(self):
+		self.run_launcher_graphics_trial("heartbeat-stall")
+
 	def run_launcher_graphics_trial(self, scenario):
 		if EXECUTABLE is None or FONT is None:
 			self.skipTest("requires graphics test executable and font")
@@ -209,7 +218,11 @@ class EglTrialGraphicsTest(unittest.TestCase):
 			bindir = root / "bin"
 			bindir.mkdir()
 			supervisor = bindir / "egl_trial_supervisor.py"
-			supervisor.write_text('#!/bin/sh\nexec "$TRIAL_TEST_PYTHON" "$TRIAL_TEST_SUPERVISOR" "$@"\n', encoding="utf-8")
+			supervisor.write_text(
+				'#!/bin/sh\nif [ "${TRIAL_TEST_WATCHDOG-0}" = 1 ]; then\n'
+				'  exec "$TRIAL_TEST_PYTHON" "$TRIAL_TEST_SUPERVISOR" --heartbeat-timeout 2 "$@"\n'
+				'fi\nexec "$TRIAL_TEST_PYTHON" "$TRIAL_TEST_SUPERVISOR" "$@"\n', encoding="utf-8",
+			)
 			supervisor.chmod(0o755)
 			enigma = bindir / "enigma2"
 			enigma.write_text(
@@ -224,7 +237,8 @@ class EglTrialGraphicsTest(unittest.TestCase):
 			request.touch()
 			env = os.environ.copy()
 			for key in ("E2EGL_TEST_STOP_SIGNAL_EXIT", "E2EGL_TEST_TRIAL_REVOKE", "E2EGL_TEST_TRIAL_RESOLUTION",
-				"E2EGL_TEST_TRIAL_FATAL", "E2EGL_TEST_TRIAL_CLOSE", "E2EGL_TEST_TRIAL_PRESENT_FAILURE", "E2EGL_TEST_TRIAL_STOP_FAILURE"):
+				"E2EGL_TEST_TRIAL_FATAL", "E2EGL_TEST_TRIAL_CLOSE", "E2EGL_TEST_TRIAL_PRESENT_FAILURE",
+				"E2EGL_TEST_TRIAL_STOP_FAILURE", "E2EGL_TEST_TRIAL_HEARTBEAT"):
 				env.pop(key, None)
 			env.update({
 				"bindir": str(bindir), "sysconfdir": state, "EGL_TRIAL_RUNTIME": state,
@@ -237,17 +251,24 @@ class EglTrialGraphicsTest(unittest.TestCase):
 			if scenario == "local-timeout":
 				env["E2EGL_TEST_TRIAL_LOCAL_STOP"] = "timeout"
 				env["TRIAL_TEST_IGNORE_TERM"] = "0"
+				env["TRIAL_TEST_WATCHDOG"] = "0"
+			elif scenario in ("heartbeat-healthy", "heartbeat-stall"):
+				env.pop("E2EGL_TEST_TRIAL_LOCAL_STOP", None)
+				env["E2EGL_TEST_TRIAL_HEARTBEAT"] = scenario.split("-", 1)[1]
+				env["TRIAL_TEST_IGNORE_TERM"] = "0"
+				env["TRIAL_TEST_WATCHDOG"] = "1"
 			else:
 				env.pop("E2EGL_TEST_TRIAL_LOCAL_STOP", None)
 				env["E2EGL_TEST_TRIAL_PRESENT_FAILURE"] = "1"
 				env["TRIAL_TEST_IGNORE_TERM"] = "1"
+				env["TRIAL_TEST_WATCHDOG"] = "0"
 				if scenario == "stalled-main":
 					env["E2EGL_TEST_TRIAL_LOCAL_STOP"] = "stalled-main"
 			functions = "\n".join(launcher_function(name) for name in ("prepare_egl_trial", "finish_egl_trial", "run_enigma"))
 			body = (
 				'prepare_egl_trial; [ -n "$EGL_TRIAL_DIR" ] || exit 1; '
 				'(run_enigma); RET=$?; echo supervisor_status=$RET; finish_egl_trial; echo result=$RET; '
-				'prepare_egl_trial; (run_enigma)'
+				'if [ "$RET" -eq 3 ]; then prepare_egl_trial; (run_enigma); fi'
 			)
 			process = subprocess.Popen(
 				["sh", "-c", functions + "\n" + body], env=env, stdout=log, stderr=subprocess.STDOUT,
@@ -280,6 +301,17 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					self.assertIn("supervisor_status=125", output)
 					self.assertIn("failed with status 125; returning to framebuffer", output)
 					self.assertLess(output.index("[EGL test] supervised local stop timeout"), output.index("supervisor_status=125"))
+				elif scenario.startswith("heartbeat-"):
+					self.assertIn("[EGL test] main-loop heartbeats sent before " + scenario.split("-", 1)[1], output)
+					self.assertNotIn("Child reported fatal or invalid trial event", output)
+					if scenario == "heartbeat-stall":
+						self.assertIn("Child heartbeat timed out", output)
+						self.assertIn("supervisor_status=124", output)
+						self.assertIn("EGL trial failed after confirmation; returning to framebuffer", output)
+						self.assertLess(output.index("main-loop heartbeats sent before stall"), output.index("Child heartbeat timed out"))
+					else:
+						self.assertNotIn("Child heartbeat timed out", output)
+						self.assertIn("supervisor_status=0", output)
 				else:
 					self.assertIn("Child reported fatal or invalid trial event", output)
 					self.assertIn("Child did not stop after SIGTERM; sending SIGKILL", output)
@@ -291,9 +323,13 @@ class EglTrialGraphicsTest(unittest.TestCase):
 						self.assertIn("[EGL test] main thread entering blocked wait", output)
 						self.assertLess(output.index("[EGL test] main thread entering blocked wait"),
 							output.index("Child reported fatal or invalid trial event"))
-				self.assertIn("result=3", output)
-				self.assertEqual(output.count("backend=framebuffer-simulated"), 1, output)
-				self.assertLess(output.index("result=3"), output.index("backend=framebuffer-simulated"))
+				if scenario == "heartbeat-healthy":
+					self.assertIn("result=0", output)
+					self.assertNotIn("backend=framebuffer-simulated", output)
+				else:
+					self.assertIn("result=3", output)
+					self.assertEqual(output.count("backend=framebuffer-simulated"), 1, output)
+					self.assertLess(output.index("result=3"), output.index("backend=framebuffer-simulated"))
 				self.assertFalse(request.exists())
 				self.assertFalse(list(root.glob("enigma2-egl-trial.*")))
 			except (AssertionError, subprocess.TimeoutExpired) as error:

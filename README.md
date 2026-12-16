@@ -203,10 +203,15 @@ Only after confirmation does the monotonic deadline start; each heartbeat
 renews it, while readiness events do not. A missing heartbeat stops the child
 and returns status 124, including during an announced shutdown. The sender
 must keep heartbeats timely until clean-close and account for queued events;
-after clean-close no further events are allowed and the deadline still applies. Tests use
-a simulated child and test-only intervals; no interval is recommended for the
-receiver. A heartbeat only demonstrates progress of the code sending it, not
-the render thread, display visibility, physical recovery or system health.
+after clean-close no further events are allowed and the deadline still applies.
+The experimental channel can send a heartbeat after acknowledgement; calls
+must be serialized with the render observers and channel closure. X11 tests
+send heartbeats from a test main-loop timer, both through an orderly stop and
+through a simulated main-loop stall followed by a simulated framebuffer start.
+The tests use test-only intervals; none is recommended for the receiver. A
+heartbeat only demonstrates progress of the code sending it, not the render
+thread, display visibility, physical recovery or system health. The heartbeat
+is not connected to the main renderer or enabled by the normal launcher.
 The caller must stop the trial even if
 sending an event fails. The main
 renderer does not send readiness, and no operator approval tool is connected.

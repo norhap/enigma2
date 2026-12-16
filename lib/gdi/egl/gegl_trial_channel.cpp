@@ -228,6 +228,15 @@ bool gEGLTrialChannel::notifyFatal()
 	return notifyEvent(0x02);
 }
 
+bool gEGLTrialChannel::notifyHeartbeat()
+{
+	if (!m_acknowledged) {
+		eWarning("[EGL trial] heartbeat requires acknowledged readiness");
+		return false;
+	}
+	return notifyEvent(0x04);
+}
+
 bool gEGLTrialChannel::finish()
 {
 	const bool sent = notifyEvent(0x03);
