@@ -211,6 +211,56 @@ class EglTrialLauncherTest(unittest.TestCase):
 				self.assertFalse(list(self.root.glob("enigma2-egl-trial.*")))
 
 	@unittest.skipUnless(os.name == "posix", "requires POSIX descriptor passing")
+	def test_opt_in_heartbeat_timeout_restarts_confirmed_trial(self):
+		self.make_executable(
+			"egl_trial_supervisor.py",
+			'#!/bin/sh\nexec "$TRIAL_TEST_PYTHON" "$TRIAL_TEST_SUPERVISOR" --heartbeat-timeout 1.0 "$@"\n',
+		)
+		self.make_executable(
+			"enigma2",
+			"#!/usr/bin/env python3\nimport os,time\n"
+			"if os.environ.get('E2EGL_TRIAL_ACTIVE') == '1':\n"
+			" fd = int(os.environ['E2EGL_CONFIRM_FD'])\n"
+			" os.write(fd, b'\\x01')\n"
+			" assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'\n"
+			" root = os.environ['sysconfdir']\n"
+			" os.write(fd, b'\\x04')\n"
+			" open(os.path.join(root, 'heartbeat-started'), 'w').close()\n"
+			" while not os.path.exists(os.path.join(root, 'operator-done')):\n"
+			"  os.write(fd, b'\\x04'); time.sleep(0.05)\n"
+			" print('heartbeat-stopped', flush=True)\n"
+			" while True: time.sleep(1)\n"
+			"else:\n"
+			" print('backend=framebuffer-simulated')\n",
+		)
+		self.request.touch()
+		result = self.run_launcher(
+			"prepare_egl_trial; "
+			"(i=0; while [ ! -p \"$EGL_TRIAL_DIR/approve\" ] || [ ! -f \"$sysconfdir/heartbeat-started\" ]; do "
+			"[ \"$i\" -lt 300 ] || exit 1; i=$((i + 1)); sleep 0.01; done; "
+			"sleep 1.5; printf '\\001' > \"$EGL_TRIAL_DIR/approve\"; "
+			"i=0; while [ ! -f \"$EGL_TRIAL_DIR/confirmed\" ]; do "
+			"[ \"$i\" -lt 300 ] || exit 1; i=$((i + 1)); sleep 0.01; done; "
+			": > \"$sysconfdir/operator-done\") & operator=$!; "
+			"(run_enigma); RET=$?; echo supervisor_status=$RET; wait \"$operator\" || echo operator-failed; "
+			"finish_egl_trial; echo result=$RET; prepare_egl_trial; (run_enigma)",
+			timeout=10,
+		)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertNotIn("operator-failed", result.stdout)
+		self.assertIn("Manual confirmation received", result.stderr)
+		self.assertIn("heartbeat-stopped", result.stdout)
+		self.assertIn("Child heartbeat timed out", result.stderr)
+		self.assertIn("supervisor_status=124", result.stdout)
+		self.assertIn("EGL trial failed after confirmation; returning to framebuffer", result.stderr)
+		self.assertIn("result=3", result.stdout)
+		self.assertIn("backend=framebuffer-simulated", result.stdout)
+		self.assertLess(result.stdout.index("heartbeat-stopped"), result.stdout.index("supervisor_status=124"))
+		self.assertLess(result.stdout.index("result=3"), result.stdout.index("backend=framebuffer-simulated"))
+		self.assertFalse(self.request.exists())
+		self.assertFalse(list(self.root.glob("enigma2-egl-trial.*")))
+
+	@unittest.skipUnless(os.name == "posix", "requires POSIX descriptor passing")
 	def test_real_supervisor_restarts_after_confirmed_fatal_event(self):
 		self.make_executable("egl_trial_supervisor.py", '#!/bin/sh\nexec "$TRIAL_TEST_PYTHON" "$TRIAL_TEST_SUPERVISOR" "$@"\n')
 		self.make_executable(

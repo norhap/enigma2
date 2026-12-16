@@ -15,11 +15,60 @@ SUPERVISOR = Path(__file__).resolve().parents[1] / "tools" / "egl_trial_supervis
 
 @unittest.skipUnless(os.name == "posix", "requires POSIX descriptor passing")
 class EglTrialSupervisorTest(unittest.TestCase):
-	def run_trial(self, code, timeout=1, env=None):
+	def run_trial(self, code, timeout=1, env=None, options=()):
 		return subprocess.run(
-			[sys.executable, str(SUPERVISOR), str(timeout), sys.executable, "-c", code],
+			[sys.executable, str(SUPERVISOR), *options, str(timeout), sys.executable, "-c", code],
 			capture_output=True, text=True, timeout=8, env=env,
 		)
+
+	def test_heartbeat_keeps_confirmed_child_alive(self):
+		result = self.run_trial(
+			"import os,time; fd=int(os.environ['E2EGL_CONFIRM_FD']); "
+			"os.write(fd, b'\\x01'); assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'; "
+			"exec(\"for i in range(8):\\n os.write(fd, b'\\\\x04'); time.sleep(0.2)\"); "
+			"os.write(fd, b'\\x03')",
+			options=("--heartbeat-timeout", "1.0"),
+		)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertNotIn("heartbeat timed out", result.stderr)
+
+	def test_only_heartbeat_extends_watchdog(self):
+		result = self.run_trial(
+			"import os,time; fd=int(os.environ['E2EGL_CONFIRM_FD']); "
+			"os.write(fd, b'\\x01'); assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'; "
+			"os.write(fd, b'\\x04'); "
+			"exec(\"while True:\\n os.write(fd, b'\\\\x01'); time.sleep(0.05)\")",
+			options=("--heartbeat-timeout", "1.0"),
+		)
+		self.assertEqual(result.returncode, 124, result.stderr)
+		self.assertIn("Child heartbeat timed out", result.stderr)
+
+	def test_heartbeat_timeout_still_applies_after_clean_close(self):
+		result = self.run_trial(
+			"import os,time; fd=int(os.environ['E2EGL_CONFIRM_FD']); "
+			"os.write(fd, b'\\x01'); assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'; "
+			"os.write(fd, b'\\x04\\x03'); os.close(fd); time.sleep(20)",
+			options=("--heartbeat-timeout", "1.0"),
+		)
+		self.assertEqual(result.returncode, 124, result.stderr)
+		self.assertIn("Child heartbeat timed out", result.stderr)
+
+	def test_heartbeat_is_not_accepted_without_opt_in(self):
+		result = self.run_trial(
+			"import os,time; fd=int(os.environ['E2EGL_CONFIRM_FD']); "
+			"os.write(fd, b'\\x01'); assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'; "
+			"os.write(fd, b'\\x04'); time.sleep(2)"
+		)
+		self.assertEqual(result.returncode, 124, result.stderr)
+		self.assertIn("Child reported fatal or invalid trial event", result.stderr)
+
+	def test_invalid_heartbeat_timeouts_are_rejected(self):
+		for timeout in ("0", "-1", "nan", "inf", "3600"):
+			with self.subTest(timeout=timeout):
+				result = self.run_trial("print('started')", options=("--heartbeat-timeout", timeout))
+				self.assertEqual(result.returncode, 2, result.stderr)
+				self.assertIn("heartbeat timeout must be", result.stderr)
+				self.assertNotIn("started", result.stdout)
 
 	def test_confirmation_acknowledged_and_child_exits_normally(self):
 		result = self.run_trial(

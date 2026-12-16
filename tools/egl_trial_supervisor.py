@@ -21,7 +21,7 @@ def exit_status(status, confirmed):
 	return status if confirmed or status else 125
 
 
-def supervise(command, timeout, manual_confirm=False):
+def supervise(command, timeout, manual_confirm=False, heartbeat_timeout=None):
 	env = os.environ.copy()
 	state_dir = env.pop("E2EGL_SUPERVISOR_STATE_DIR", None)
 	if manual_confirm:
@@ -62,6 +62,7 @@ def supervise(command, timeout, manual_confirm=False):
 	os.close(ack_read)
 
 	deadline = time.monotonic() + timeout
+	heartbeat_deadline = None
 	confirmed = False
 	channel_open = True
 	closing_normally = False
@@ -89,9 +90,18 @@ def supervise(command, timeout, manual_confirm=False):
 					child.send_signal(signum)
 			pending_signals.clear()
 			if confirmed:
+				if status is None and heartbeat_deadline is not None and time.monotonic() >= heartbeat_deadline:
+					failure = "Child heartbeat timed out"
+					break
 				wait_fds = ([confirm_read] if channel_open else []) + ([cancel_fd] if cancel_fd is not None else [])
 				if wait_fds:
-					readable, _, _ = select.select(wait_fds, [], [], 0 if status is not None else 0.1)
+					wait = 0 if status is not None else 0.1
+					if status is None and heartbeat_deadline is not None:
+						wait = min(wait, max(0, heartbeat_deadline - time.monotonic()))
+					readable, _, _ = select.select(wait_fds, [], [], wait)
+					if status is None and heartbeat_deadline is not None and time.monotonic() >= heartbeat_deadline:
+						failure = "Child heartbeat timed out"
+						break
 					if cancel_fd is not None and cancel_fd in readable:
 						os.read(cancel_fd, 4096)
 						failure = "Manual cancellation requested"
@@ -114,6 +124,8 @@ def supervise(command, timeout, manual_confirm=False):
 							for event in events:
 								if event == 0x03 and not closing_normally:
 									closing_normally = True
+								elif event == 0x04 and not closing_normally and heartbeat_timeout is not None:
+									heartbeat_deadline = time.monotonic() + heartbeat_timeout
 								elif event not in (0x00, 0x01) or closing_normally:
 									failure = "Child reported fatal or invalid trial event"
 									break
@@ -141,9 +153,13 @@ def supervise(command, timeout, manual_confirm=False):
 				failure = "Manual cancellation requested"
 				break
 			if ready and confirm_read in readable:
-				os.read(confirm_read, 1)
-				failure = "Child readiness channel closed or revoked"
-				break
+				event = os.read(confirm_read, 1)
+				if event == b"\x04" and heartbeat_timeout is not None:
+					if approval_fd not in readable:
+						continue
+				else:
+					failure = "Child readiness channel closed or revoked"
+					break
 			if readable:
 				request = os.read(approval_fd if ready else confirm_read, 1)
 				if ready:
@@ -161,6 +177,8 @@ def supervise(command, timeout, manual_confirm=False):
 						failure = "Unable to record manual confirmation: %s" % error
 						break
 					confirmed = True
+					if heartbeat_timeout is not None:
+						heartbeat_deadline = time.monotonic() + heartbeat_timeout
 					print("[EGL trial] Manual confirmation received", file=sys.stderr)
 					continue
 				if not request:
@@ -195,6 +213,8 @@ def supervise(command, timeout, manual_confirm=False):
 					print("[EGL trial] Waiting for manual confirmation", file=sys.stderr)
 					continue
 				confirmed = True
+				if heartbeat_timeout is not None:
+					heartbeat_deadline = time.monotonic() + heartbeat_timeout
 				print("[EGL trial] Confirmation received", file=sys.stderr)
 		print("[EGL trial] %s; stopping trial process" % failure, file=sys.stderr)
 		child.terminate()
@@ -238,12 +258,15 @@ def supervise(command, timeout, manual_confirm=False):
 def main():
 	parser = argparse.ArgumentParser(description="Supervise a temporary EGL trial")
 	parser.add_argument("--manual-confirm", action="store_true", help="require a separate manual confirmation after child readiness")
+	parser.add_argument("--heartbeat-timeout", type=float, help="experimental heartbeat timeout after confirmation, in seconds")
 	parser.add_argument("timeout", type=float, help="confirmation timeout in seconds")
 	parser.add_argument("command", nargs=argparse.REMAINDER)
 	args = parser.parse_args()
 	if not 0 < args.timeout < 3600 or not args.command:
 		parser.error("a timeout between 0 and 3600 seconds and a command are required")
-	return supervise(args.command, args.timeout, manual_confirm=args.manual_confirm)
+	if args.heartbeat_timeout is not None and not 0 < args.heartbeat_timeout < 3600:
+		parser.error("heartbeat timeout must be between 0 and 3600 seconds")
+	return supervise(args.command, args.timeout, manual_confirm=args.manual_confirm, heartbeat_timeout=args.heartbeat_timeout)
 
 
 if __name__ == "__main__":

@@ -186,7 +186,8 @@ cannot recover from a kernel or system-wide hang. The launcher requests the
 supervisor's `--manual-confirm` mode: after the child signals readiness, a private
 session FIFO accepts a separate operator approval. Until that approval arrives,
 the trial remains unconfirmed and subject to its original deadline; closing the
-child readiness channel or sending another byte cancels it. In manual mode, the
+child readiness channel or sending another byte cancels it, except for an
+explicitly enabled heartbeat described below. In manual mode, the
 supervisor creates a private `cancel` FIFO in the session directory after
 starting the child. Writing any byte requests cancellation before or after
 approval, even after the child has announced normal channel closure. The
@@ -195,6 +196,17 @@ After approval, an explicit fatal event or unexpected channel closure also stops
 the trial, but ordinary readiness changes do not. A normal shutdown must send
 the clean-close event before closing the channel. This is a logical fallback
 only, not proof that the display or a system-wide hang can be recovered.
+The supervisor also has an experimental, opt-in `--heartbeat-timeout` option;
+the normal launcher does not enable it. A child opting in may send event `0x04`
+after readiness acknowledgment, including while waiting for manual approval.
+Only after confirmation does the monotonic deadline start; each heartbeat
+renews it, while readiness events do not. A missing heartbeat stops the child
+and returns status 124, including during an announced shutdown. The sender
+must keep heartbeats timely until clean-close and account for queued events;
+after clean-close no further events are allowed and the deadline still applies. Tests use
+a simulated child and test-only intervals; no interval is recommended for the
+receiver. A heartbeat only demonstrates progress of the code sending it, not
+the render thread, display visibility, physical recovery or system health.
 The caller must stop the trial even if
 sending an event fails. The main
 renderer does not send readiness, and no operator approval tool is connected.
