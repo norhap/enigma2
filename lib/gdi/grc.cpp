@@ -199,6 +199,36 @@ void gRC::invoke(const std::function<void()> &function)
 	result.get();
 }
 
+bool gRC::tryInvokeAsync(const std::function<void()> &function)
+{
+#ifdef SYNC_PAINT
+	(void) function;
+	return false;
+#else
+	if (!function)
+		return false;
+	std::unique_ptr<gRenderInvocation> task(new gRenderInvocation{function, std::promise<void>()});
+	if (pthread_mutex_trylock(&mutex) != 0)
+		return false;
+	int next = wp + 1;
+	if (next == MAXSIZE)
+		next = 0;
+	if (next == rp) {
+		pthread_mutex_unlock(&mutex);
+		return false;
+	}
+	gOpcode op;
+	op.opcode = gOpcode::invoke;
+	op.dc = nullptr;
+	op.parm.invoke = task.release();
+	queue[wp] = op;
+	wp = next;
+	pthread_cond_signal(&cond);
+	pthread_mutex_unlock(&mutex);
+	return true;
+#endif
+}
+
 void *gRC::thread()
 {
 	int need_notify = 0;

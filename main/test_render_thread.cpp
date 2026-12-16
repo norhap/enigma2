@@ -5,6 +5,7 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdlib>
+#include <future>
 #include <string>
 #include <thread>
 #include <vector>
@@ -84,6 +85,26 @@ void testRenderThread(const char *executable)
 	for (auto &thread : threads)
 		thread.join();
 	assert(count == 80);
+	assert(!rc->tryInvokeAsync({}));
+
+	std::promise<void> blocked, release;
+	std::future<void> blockedFuture = blocked.get_future();
+	std::future<void> releaseFuture = release.get_future();
+	std::thread holder([&]() {
+		rc->invoke([&]() {
+			blocked.set_value();
+			releaseFuture.wait();
+		});
+	});
+	blockedFuture.wait();
+	std::atomic<int> asyncCount{0};
+	for (int i = 0; i < MAXSIZE - 1; ++i)
+		assert(rc->tryInvokeAsync([&]() { ++asyncCount; }));
+	assert(!rc->tryInvokeAsync([&]() { ++asyncCount; }));
+	assert(asyncCount == 0);
+	release.set_value();
+	holder.join();
+	rc->invoke([&]() { assert(asyncCount == MAXSIZE - 1); });
 #ifdef ENABLE_GLES_SHADERS
 	rc->invoke([]() { testEglContext(); });
 	testEglPresenter(*rc);

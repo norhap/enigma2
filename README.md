@@ -99,6 +99,12 @@ the render observer even if the supervisor notification fails. Requests
 coalesce; the owner must stop the trial and provide an independent fail-safe
 if signaling fails. The notifier and signal must outlive queued callbacks and
 are not connected to the main display or proven against a stalled main loop.
+An experimental asynchronous render dispatch attempts to enqueue without
+waiting for the queue mutex or space; success means queued, not completed.
+Tests exercise a full queue with the render thread held, and use the main-loop
+notification to queue a DC stop on the render thread. A caller must handle
+enqueue failure, keep captures alive and monitor completion; this does not
+recover a stalled renderer or guarantee framebuffer ownership.
 The explicitly invoked trial-only emergency policy exits the process with
 status 125 if the stop signal cannot be sent, without normal cleanup or
 logging from that path. The launcher treats that status as a failed trial.

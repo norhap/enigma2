@@ -268,6 +268,10 @@ public:
 	void submit(const gOpcode &o);
 	// Callbacks must not throw; keep gRC alive and do not hold render-thread locks.
 	void invoke(const std::function<void()> &function);
+	// Attempts to enqueue without waiting for the queue mutex or space. A true
+	// result does not mean completion; captures and gRC must outlive the callback.
+	// The callback must not throw.
+	bool tryInvokeAsync(const std::function<void()> &function);
 
 #ifdef CONFIG_ION
 	void lock();

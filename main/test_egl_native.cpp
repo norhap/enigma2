@@ -11,6 +11,7 @@
 
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <atomic>
 #include <cassert>
 #include <cerrno>
 #include <chrono>
@@ -1048,13 +1049,17 @@ void testEglNative(gRC &rc)
 		assert(stopSignal.consume());
 		bool stopRequested = false;
 		int stopNotifications = 0;
+		std::atomic<int> stopOutcome{0};
 		const std::thread::id mainThread = std::this_thread::get_id();
 		ePtr<eSocketNotifier> stopNotifier = eSocketNotifier::create(&stopLoop, stopSignal.fd(), eSocketNotifier::Read);
 		stopNotifier->activated.connect([&](int events) {
 			assert((events & eSocketNotifier::Read) && std::this_thread::get_id() == mainThread);
 			assert(stopSignal.consume());
-			stopRequested = true;
 			++stopNotifications;
+			if (rc.tryInvokeAsync([&]() { stopOutcome.store(stopped->stop() ? 1 : -1); }))
+				stopRequested = true;
+			else
+				assert(stopSignal.request());
 		});
 		int failedSockets[2], failedAck[2];
 		assert(socketpair(AF_UNIX, SOCK_STREAM, 0, failedSockets) == 0 && pipe(failedAck) == 0);
@@ -1095,10 +1100,6 @@ void testEglNative(gRC &rc)
 			assert(!stopped->retryFallback());
 			assert(stoppedWindow.suspendCalls == 0 && dcFallbackCalls == initialFallbackCalls);
 		});
-		assert(!stopRequested);
-		stopLoop.iterate(50);
-		assert(stopRequested && stopNotifications == 1 && !stopSignal.consume());
-		assert(close(failedAck[1]) == 0);
 		const uint32_t previousPixel = pixels[1 * 16 + 1];
 		stale.setForegroundColor(gRGB(255, 0, 0));
 		stale.fill(eRect(0, 0, 16, 16));
@@ -1106,7 +1107,13 @@ void testEglNative(gRC &rc)
 		rc.invoke([&]() {
 			assert(pixels[1 * 16 + 1] == previousPixel);
 			stoppedWindow.failSuspend = true;
-			assert(!stopped->stop());
+		});
+		assert(!stopRequested);
+		stopLoop.iterate(50);
+		assert(stopRequested && stopNotifications >= 1 && !stopSignal.consume());
+		assert(close(failedAck[1]) == 0);
+		rc.invoke([&]() {
+			assert(stopOutcome.load() == -1);
 			assert(!stopped->retryFallback() && stoppedWindow.suspendCalls == 1);
 			assert(stopped->stop());
 			assert(stoppedWindow.suspendCalls == 2 && dcFallbackCalls == initialFallbackCalls);
