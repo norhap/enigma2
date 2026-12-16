@@ -212,6 +212,15 @@ Its creation and updates must be atomic and durable, and concurrent launchers
 must be serialized across the check and startup; a replaceable lock file or
 inherited descriptor alone cannot establish that guarantee. The guard must be
 stored in a protected persistent location available at the time of the check.
+Enforcement must precede every possible display use, not just the Enigma process:
+the launcher can show a backdrop before starting the supervised child. It must
+also account for SysV respawning the launcher and for other display users outside
+the launcher; blocking one child alone cannot establish exclusive screen ownership.
+A candidate parent such as `/var/lib` requires verification on each installed
+image, including its resolved mount, ownership and permissions, as well as the
+filesystem and storage durability guarantees. Temporary mounts are unsuitable.
+Updates, reflashing or restoring an older image can remove or revert guard state;
+they must not silently recreate a READY state or bypass recovery.
 Reaping the direct child or receiving a supervisor status does not establish
 that other display users have stopped or that the hardware released the screen.
 Until those conditions can be verified, recovery must remain blocked pending an
