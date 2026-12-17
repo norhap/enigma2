@@ -306,6 +306,26 @@ opens the DVB video device and forks, so the caller's exit does not establish
 that the child has finished. The image's actual installed provider, startup
 order, other display users and hardware effects still need verification on the
 receiver. This simulation does not run that boot script or access video devices.
+On the operator's reported Vu+ Duo 4K SE, `/etc/rcS.d/S70bootlogo` points to
+`/etc/init.d/bootlogo`. The installed script's SHA-256 matches the supplied
+Wrynose bootlogo script; it can change console and video settings before
+launching `showiframe` in the background and can also invoke `displayvfd` for
+the front panel. The receiver reports `showiframe` package version `1.4-r4`; this alone
+does not prove that its binary matches the generic source above, or that its
+video and front-panel operations share the EGL display resources.
+
+For a future integrated design, the boot path must fail closed before its
+display-affecting actions as well as before the GUI, including when the guard
+or its persistent storage is missing, invalid or busy. Every other display
+entry point must be accounted for; an advisory lock cannot constrain
+non-cooperating programs. The current wrapper cannot simply wrap each boot
+action independently: it arms the latch for every command and has no way to
+clear it, so even a normal bootlogo would block the following GUI.
+Recovery requires a non-graphical management path and independent evidence
+that all relevant users have stopped and the hardware has released the display.
+Until such evidence and a durable recovery transition are defined and tested,
+an armed or uncertain state must remain blocked; neither process exit nor reboot
+alone is treated here as proof of hardware recovery.
 The wrapper alone
 is therefore not a safe integration. The wrapper also arms
 the guard before starting a simulated framebuffer session, leaving it armed
