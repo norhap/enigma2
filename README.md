@@ -398,7 +398,18 @@ after it reads a valid confirmation; a simulated repeated S70 attempt then
 sets it to pending. A fresh entry is blocked, but the paused entry continues
 through the actual experimental startup and launches its simulated GUI.
 The existing guard does not recheck that confirmation, so the sequential model
-does not protect this check-to-start race. The boot IDs and confirmation file are test fixtures,
+does not protect this check-to-start race. Another test-only model puts both
+confirmation access and guard arming under the same advisory guard lock. A
+cooperating S70 attempt cannot change the confirmation while the GUI entry holds
+the lock; if it changes the confirmation first, the GUI is blocked. This model
+does not use the actual experimental startup or wrapper: those acquire the
+guard themselves and cannot simply be called while it is already held.
+It also exposes an unresolved failure: an S70 attempt rejected because the
+lock is busy cannot record its failure, and the already checked GUI proceeds.
+A later attempt can invalidate the confirmation after the simulated GUI exits;
+the model does not test how an active GUI would be stopped. Thus this locking
+experiment alone does not satisfy the proposed fail-closed requirement. The
+boot IDs and confirmation file are test fixtures,
 not a safe implementation: identity, storage, permissions, atomicity, ordering
 and concurrent or interrupted checks are not established. This candidate does
 not yet define a safe update transaction or per-boot indication. Replacing

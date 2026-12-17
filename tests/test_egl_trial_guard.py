@@ -431,6 +431,121 @@ class EglTrialGuardTest(unittest.TestCase):
 					process.kill()
 					process.wait(timeout=5)
 
+	def test_simulated_guard_serializes_confirmation_and_arming(self):
+		root = Path(self.temp.name)
+		gui_code = (
+			"from pathlib import Path\n"
+			"import subprocess,sys,time\n"
+			"tools, guard, confirmation, checked, resume, events = sys.argv[1:]\n"
+			"sys.path.insert(0, tools)\n"
+			"import egl_trial_guard as g\n"
+			"try:\n"
+			" with g.locked_guard(guard) as lock:\n"
+			"  if Path(confirmation).read_text() != 'boot-a\\nOMIT_BOOTLOGO\\n':\n"
+			"   print('[test GUI] No confirmation for this boot', file=sys.stderr)\n"
+			"   sys.exit(125)\n"
+			"  Path(checked).touch()\n"
+			"  deadline = time.monotonic() + 10\n"
+			"  while not Path(resume).exists():\n"
+			"   if time.monotonic() >= deadline: sys.exit(124)\n"
+			"   time.sleep(0.01)\n"
+			"  lock.arm()\n"
+			"  child = \"from pathlib import Path; import sys; \""
+			" + \"assert Path(sys.argv[1]).read_bytes() == b'ARMED\\\\n'; Path(sys.argv[2]).write_text('gui\\\\n')\"\n"
+			"  subprocess.run([sys.executable, '-c', child, str(Path(guard) / 'state'), events], check=True)\n"
+			"except (OSError, ValueError, RuntimeError) as error:\n"
+			" print('[test GUI] %s' % error, file=sys.stderr)\n"
+			" sys.exit(125)\n"
+		)
+		s70_code = (
+			"from pathlib import Path\n"
+			"import sys\n"
+			"tools, guard, confirmation = sys.argv[1:]\n"
+			"sys.path.insert(0, tools)\n"
+			"import egl_trial_guard as g\n"
+			"try:\n"
+			" with g.locked_guard(guard) as lock:\n"
+			"  lock.is_armed()\n"
+			"  Path(confirmation).write_text('boot-a\\nPENDING\\n')\n"
+			"  print('[test S70] Already attempted in this boot', file=sys.stderr)\n"
+			"except BlockingIOError:\n"
+			" print('[test S70] Guard is busy', file=sys.stderr)\n"
+			"sys.exit(125)\n"
+		)
+
+		def command(path, confirmation, checked, resume, events):
+			return [
+				sys.executable, "-c", gui_code, str(TOOLS), str(path), str(confirmation),
+				str(checked), str(resume), str(events),
+			]
+
+		def s70(path, confirmation):
+			return subprocess.run(
+				[sys.executable, "-c", s70_code, str(TOOLS), str(path), str(confirmation)],
+				capture_output=True, text=True, timeout=5,
+			)
+
+		confirmation = root / "before-confirmation"
+		checked = root / "before-checked"
+		resume = root / "before-resume"
+		events = root / "before-events"
+		confirmation.write_text("boot-a\nOMIT_BOOTLOGO\n")
+		result = s70(self.path, confirmation)
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("Already attempted", result.stderr)
+		result = subprocess.run(
+			command(self.path, confirmation, checked, resume, events), capture_output=True, text=True, timeout=5,
+		)
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("No confirmation", result.stderr)
+		self.assertFalse(checked.exists())
+		self.assertFalse(events.exists())
+		self.assertEqual((self.path / "state").read_bytes(), b"READY\n")
+
+		path = root / "held-guard"
+		guard.provision(path)
+		confirmation = root / "held-confirmation"
+		checked = root / "held-checked"
+		resume = root / "held-resume"
+		events = root / "held-events"
+		confirmation.write_text("boot-a\nOMIT_BOOTLOGO\n")
+		with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as log:
+			process = subprocess.Popen(command(path, confirmation, checked, resume, events), stdout=log, stderr=log)
+			try:
+				deadline = time.monotonic() + 5
+				while not checked.exists():
+					self.assertIsNone(process.poll(), "GUI exited before checking confirmation")
+					self.assertLess(time.monotonic(), deadline, "GUI did not check confirmation")
+					time.sleep(0.01)
+				result = s70(path, confirmation)
+				self.assertEqual(result.returncode, 125, result.stderr)
+				self.assertIn("Guard is busy", result.stderr)
+				self.assertEqual(confirmation.read_text(), "boot-a\nOMIT_BOOTLOGO\n")
+				self.assertEqual((path / "state").read_bytes(), b"READY\n")
+				self.assertFalse(events.exists())
+
+				resume.touch()
+				exit_status = process.wait(timeout=10)
+				log.seek(0)
+				self.assertEqual(exit_status, 0, log.read())
+				self.assertEqual(events.read_text(), "gui\n")
+				self.assertEqual((path / "state").read_bytes(), b"ARMED\n")
+
+				result = s70(path, confirmation)
+				self.assertEqual(result.returncode, 125, result.stderr)
+				self.assertIn("Already attempted", result.stderr)
+				self.assertEqual(confirmation.read_text(), "boot-a\nPENDING\n")
+				result = subprocess.run(
+					command(path, confirmation, checked, resume, events), capture_output=True, text=True, timeout=5,
+				)
+				self.assertEqual(result.returncode, 125, result.stderr)
+				self.assertIn("No confirmation", result.stderr)
+				self.assertEqual(events.read_text(), "gui\n")
+			finally:
+				if process.poll() is None:
+					process.kill()
+					process.wait(timeout=5)
+
 	def test_lost_trial_selector_can_bypass_armed_guard(self):
 		root = Path(self.temp.name)
 		selector = root / "trial-selected"
