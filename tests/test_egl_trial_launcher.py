@@ -11,6 +11,7 @@ import unittest
 
 LAUNCHER = Path(__file__).resolve().parents[1] / "tools" / "enigma2.sh.in"
 SUPERVISOR = LAUNCHER.parent / "egl_trial_supervisor.py"
+GUARDED_LAUNCH = LAUNCHER.parent / "egl_trial_guarded_launch.py"
 if os.name == "posix":
 	sys.path.insert(0, str(LAUNCHER.parent))
 	import egl_trial_guard as guard
@@ -208,19 +209,6 @@ class EglTrialLauncherTest(unittest.TestCase):
 		(data / "backdrop.mvi").touch()
 		events = self.root / "events"
 		shell = launcher_backdrop() + "\n" + launcher_function("run_enigma") + "\n(run_enigma)"
-		wrapper = (
-			"import subprocess,sys\n"
-			"sys.path.insert(0, sys.argv[1])\n"
-			"import egl_trial_guard as g\n"
-			"try:\n"
-			" with g.locked_guard(sys.argv[2]) as lock:\n"
-			"  lock.require_ready()\n"
-			"  lock.arm()\n"
-			"  sys.exit(subprocess.run(['sh', '-c', sys.argv[3]]).returncode)\n"
-			"except (OSError, ValueError, RuntimeError) as error:\n"
-			" print('blocked: ' + str(error), file=sys.stderr)\n"
-			" sys.exit(23)\n"
-		)
 		env = os.environ.copy()
 		env.update({
 			"bindir": str(self.bin), "sysconfdir": str(self.root), "datadir": str(data.parent),
@@ -232,7 +220,7 @@ class EglTrialLauncherTest(unittest.TestCase):
 			start_env = env.copy()
 			start_env["guard_state"] = str(path / "state")
 			return subprocess.run(
-				[sys.executable, "-c", wrapper, str(LAUNCHER.parent), str(path), shell],
+				[sys.executable, str(GUARDED_LAUNCH), str(path), "--", "sh", "-c", shell],
 				env=start_env, capture_output=True, text=True, timeout=5,
 			)
 
@@ -243,7 +231,7 @@ class EglTrialLauncherTest(unittest.TestCase):
 		self.assertEqual(events.read_text().splitlines(), ["backdrop", "enigma"])
 		events.unlink()
 		result = start(path)
-		self.assertEqual(result.returncode, 23, result.stderr)
+		self.assertEqual(result.returncode, 125, result.stderr)
 		self.assertIn("guard is armed", result.stderr)
 		self.assertFalse(events.exists())
 
@@ -260,8 +248,8 @@ class EglTrialLauncherTest(unittest.TestCase):
 						result = start(path)
 				else:
 					result = start(path)
-				self.assertEqual(result.returncode, 23, result.stderr)
-				self.assertIn("blocked:", result.stderr)
+				self.assertEqual(result.returncode, 125, result.stderr)
+				self.assertIn("[EGL guard wrapper] Cannot start or wait:", result.stderr)
 				self.assertFalse(events.exists())
 
 	def run_guarded_supervisor_loss(self, approved):
@@ -296,19 +284,6 @@ class EglTrialLauncherTest(unittest.TestCase):
 		functions = "\n".join(launcher_function(name) for name in ("prepare_egl_trial", "finish_egl_trial", "run_enigma"))
 		start = functions + "\nprepare_egl_trial; (run_enigma)"
 		trial = functions + "\nprepare_egl_trial; (run_enigma); RET=$?; echo supervisor_status=$RET; finish_egl_trial; echo result=$RET"
-		wrapper = (
-			"import subprocess,sys\n"
-			"sys.path.insert(0, sys.argv[1])\n"
-			"import egl_trial_guard as g\n"
-			"try:\n"
-			" with g.locked_guard(sys.argv[2]) as lock:\n"
-			"  lock.require_ready()\n"
-			"  lock.arm()\n"
-			"  sys.exit(subprocess.run(['sh', '-c', sys.argv[3]]).returncode)\n"
-			"except RuntimeError as error:\n"
-			" print(error, file=sys.stderr)\n"
-			" sys.exit(23)\n"
-		)
 		env = os.environ.copy()
 		env.update({
 			"bindir": str(self.bin), "sysconfdir": str(self.root),
@@ -317,15 +292,15 @@ class EglTrialLauncherTest(unittest.TestCase):
 			"DEBUG_LVL": "3", "DEBUG_TIME": "2", "TRIAL_TEST_PYTHON": sys.executable,
 			"TRIAL_TEST_SUPERVISOR": str(SUPERVISOR),
 		})
-		command = [sys.executable, "-c", wrapper, str(LAUNCHER.parent), str(path), start]
-		normal_command = [sys.executable, "-c", wrapper, str(LAUNCHER.parent), str(normal_path), start]
+		command = [sys.executable, str(GUARDED_LAUNCH), str(path), "--", "sh", "-c", start]
+		normal_command = [sys.executable, str(GUARDED_LAUNCH), str(normal_path), "--", "sh", "-c", start]
 		framebuffer = self.root / "framebuffer-started"
 		result = subprocess.run(normal_command, env=env, capture_output=True, text=True, timeout=5)
 		self.assertEqual(result.returncode, 0, result.stderr)
 		self.assertTrue(framebuffer.exists())
 		framebuffer.unlink()
 		result = subprocess.run(normal_command, env=env, capture_output=True, text=True, timeout=5)
-		self.assertEqual(result.returncode, 23, result.stderr)
+		self.assertEqual(result.returncode, 125, result.stderr)
 		self.assertIn("guard is armed", result.stderr)
 		self.assertFalse(framebuffer.exists())
 		self.request.touch()
@@ -367,7 +342,7 @@ class EglTrialLauncherTest(unittest.TestCase):
 					self.assertLess(time.monotonic(), deadline, "orphaned child did not respond")
 					time.sleep(0.01)
 				result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=5)
-				self.assertEqual(result.returncode, 23, result.stderr)
+				self.assertEqual(result.returncode, 125, result.stderr)
 				self.assertIn("guard is armed", result.stderr)
 				self.assertFalse(framebuffer.exists())
 				log.seek(0)
