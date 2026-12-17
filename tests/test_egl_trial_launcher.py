@@ -41,6 +41,15 @@ def launcher_loop_entry():
 	return match.group()[:-len("\t# Hook")]
 
 
+def launcher_micom_entry():
+	source = LAUNCHER.read_text(encoding="utf-8")
+	match = re.search(r'^\t\t44\)\n.*?(?=^\t\t\t"@libdir@/enigma2/python/Plugins/SystemPlugins/MICOMUpgrade/bin/fbclear")',
+		source, re.MULTILINE | re.DOTALL)
+	if not match:
+		raise ValueError("launcher MICOM case entry not found")
+	return match.group()
+
+
 @unittest.skipUnless(os.name == "posix", "requires POSIX shell")
 class EglTrialLauncherTest(unittest.TestCase):
 	def setUp(self):
@@ -223,6 +232,19 @@ class EglTrialLauncherTest(unittest.TestCase):
 		result = subprocess.run(["sh", "-c", shell], capture_output=True, text=True, timeout=5)
 		self.assertEqual(result.returncode, 0, result.stderr)
 		self.assertEqual(result.stdout.splitlines(), ["iteration", "iteration"])
+
+	def test_guarded_micom_graphics_blocked_before_case_actions(self):
+		shell = 'case 44 in\n' + launcher_micom_entry() + 'echo simulated-micom-graphics\n;;\nesac'
+		env = os.environ.copy()
+		env["E2EGL_GUARDED_SINGLE_PASS"] = "1"
+		result = subprocess.run(["sh", "-c", shell], env=env, capture_output=True, text=True, timeout=5)
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("cannot start MICOM upgrade graphics", result.stderr)
+		self.assertNotIn("simulated-micom-graphics", result.stdout)
+		env.pop("E2EGL_GUARDED_SINGLE_PASS")
+		result = subprocess.run(["sh", "-c", shell], env=env, capture_output=True, text=True, timeout=5)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertIn("simulated-micom-graphics", result.stdout)
 
 	def test_guarded_wrapper_blocks_backdrop_and_gui_before_start(self):
 		self.make_executable(

@@ -252,6 +252,9 @@ stop surviving children, verify screen release or handle SysV recovery. Neither
 the wrapper nor the guard is installed or integrated with the real launcher.
 For simulation the wrapper sets `E2EGL_GUARDED_SINGLE_PASS=1`; the launcher
 honours it by refusing a second loop iteration before the pre-start hooks. A
+guarded session also refuses exit code 44's MICOM upgrade actions before
+`fbclear` or `showiframe` can run. Other post-exit actions and external display
+users remain outside the scope of this experimental protection. A
 subsequent guarded invocation still encounters the armed state. The flag is
 not proof that the wrapper is present and does not protect arbitrary commands;
 normal launcher behaviour is unchanged when it is absent. This is not a

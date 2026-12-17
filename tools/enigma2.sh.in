@@ -434,6 +434,10 @@ while : ; do
 			break
 			;;
 		44)
+			if [ "${E2EGL_GUARDED_SINGLE_PASS:-0}" = "1" ]; then
+				echo "[enigma2.sh] Guarded experimental session cannot start MICOM upgrade graphics" >&2
+				exit 125
+			fi
 			"@libdir@/enigma2/python/Plugins/SystemPlugins/MICOMUpgrade/bin/fbclear"
 			"@bindir@/showiframe" "@libdir@/enigma2/python/Plugins/SystemPlugins/MICOMUpgrade/wait.mvi"
 			echo "fpupload" >/proc/vfd && sleep 3 && dd bs=256k if=/tmp/micom.bin of=/dev/mcu
