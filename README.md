@@ -445,6 +445,16 @@ descendant first creates a new session and continues responding afterward.
 The guard stays armed and blocks another wrapped start in both cases. This
 does not establish that real display processes remain in a group, that signals
 stop all users, or that hardware resources have been released.
+The operator's read-only Vu+ Duo 4K SE snapshot reports kernel `4.1.45-1.17`,
+lists `cgroup` but not `cgroup2` in `/proc/filesystems`, and shows no controller
+rows in `/proc/cgroups`, no cgroup mounts in `/proc/self/mountinfo`, and an
+empty `/proc/1/cgroup`. The queried cgroup v2 files were absent, and the running
+kernel configuration was unavailable through the checked paths. The separately
+inspected build-source defconfig enables `CONFIG_CGROUPS` but disables
+`CONFIG_CGROUP_FREEZER`; it does not prove the running configuration. This
+snapshot does not provide an existing cgroup containment mechanism for the
+trial. It does not rule out other kernel capabilities or a separately designed
+configuration, and no cgroup was mounted, created or tested on the receiver.
 Replacing
 or rolling back the init configuration, boot scripts, selection and guard can
 bypass all checks; preventing that requires an independently enforced
