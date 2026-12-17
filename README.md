@@ -438,6 +438,13 @@ the supervisor escalates to SIGKILL, but its simulated display descendant
 continues responding. The guard stays armed and blocks another wrapped start.
 The test does not connect S70 or the coordinator to cancellation, stop all
 descendants, prove hardware release or enable automatic framebuffer recovery.
+A further process test runs the real guard wrapper in an isolated session and
+sends SIGTERM to its verified test process group. A cooperating simulated
+descendant remaining in that group receives the signal and exits; another
+descendant first creates a new session and continues responding afterward.
+The guard stays armed and blocks another wrapped start in both cases. This
+does not establish that real display processes remain in a group, that signals
+stop all users, or that hardware resources have been released.
 Replacing
 or rolling back the init configuration, boot scripts, selection and guard can
 bypass all checks; preventing that requires an independently enforced

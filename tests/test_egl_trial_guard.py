@@ -996,6 +996,122 @@ class EglTrialGuardTest(unittest.TestCase):
 								except ProcessLookupError:
 									pass
 
+	def test_simulated_process_group_does_not_contain_new_session(self):
+		root = Path(self.temp.name)
+		descendant_code = (
+			"from pathlib import Path\n"
+			"import os,signal,sys,time\n"
+			"root, mode = Path(sys.argv[1]), sys.argv[2]\n"
+			"if mode == 'escaped': os.setsid()\n"
+			"def terminated(signum, frame):\n"
+			" (root / 'descendant-terminated').touch()\n"
+			" raise SystemExit(0)\n"
+			"signal.signal(signal.SIGTERM, terminated)\n"
+			"(root / 'descendant-pid').write_text(str(os.getpid()))\n"
+			"(root / 'descendant-started').touch()\n"
+			"try:\n"
+			" deadline = time.monotonic() + 30\n"
+			" while root.exists() and not (root / 'stop-descendant').exists() and time.monotonic() < deadline:\n"
+			"  if (root / 'probe').exists(): (root / 'active').write_text((root / 'probe').read_text())\n"
+			"  time.sleep(0.01)\n"
+			"finally:\n"
+			" if root.exists(): (root / 'descendant-ended').touch()\n"
+		)
+		gui_code = (
+			"from pathlib import Path\n"
+			"import os,subprocess,sys,time\n"
+			"root, mode, descendant = Path(sys.argv[1]), sys.argv[2], sys.argv[3]\n"
+			"(root / 'gui-pid').write_text(str(os.getpid()))\n"
+			"subprocess.Popen([sys.executable, '-c', descendant, str(root), mode], stdin=subprocess.DEVNULL, "
+			"stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+			"time.sleep(30)\n"
+		)
+
+		def wait_for(path):
+			deadline = time.monotonic() + 8
+			while not path.exists():
+				self.assertLess(time.monotonic(), deadline, "timed out waiting for " + path.name)
+				time.sleep(0.01)
+
+		def probe(directory, token):
+			(directory / "probe").write_text(token)
+			deadline = time.monotonic() + 5
+			while not (directory / "active").exists() or (directory / "active").read_text() != token:
+				self.assertLess(time.monotonic(), deadline, "simulated descendant did not respond")
+				time.sleep(0.01)
+
+		for mode in ("group", "escaped"):
+			with self.subTest(mode=mode):
+				directory = root / ("containment-" + mode)
+				directory.mkdir()
+				path = directory / "guard"
+				guard.provision(path)
+				with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as log:
+					process = subprocess.Popen(
+						[sys.executable, str(WRAPPER), str(path), "--", sys.executable, "-c",
+							gui_code, str(directory), mode, descendant_code],
+						stdout=log, stderr=log, start_new_session=True,
+					)
+					try:
+						wait_for(directory / "descendant-started")
+						gui_pid = int((directory / "gui-pid").read_text())
+						descendant_pid = int((directory / "descendant-pid").read_text())
+						self.assertEqual(os.getpgid(process.pid), process.pid)
+						self.assertEqual(os.getsid(process.pid), process.pid)
+						self.assertEqual(os.getpgid(gui_pid), process.pid)
+						expected_group = process.pid if mode == "group" else descendant_pid
+						self.assertEqual(os.getpgid(descendant_pid), expected_group)
+						self.assertEqual(os.getsid(descendant_pid), expected_group)
+						probe(directory, "before-group-signal")
+
+						os.killpg(process.pid, signal.SIGTERM)
+						self.assertEqual(process.wait(timeout=5), -signal.SIGTERM)
+						if mode == "group":
+							wait_for(directory / "descendant-terminated")
+							wait_for(directory / "descendant-ended")
+						else:
+							probe(directory, "after-group-signal")
+							self.assertFalse((directory / "descendant-terminated").exists())
+						with guard.locked_guard(path) as lock:
+							self.assertTrue(lock.is_armed())
+						retry_event = directory / "retry-gui"
+						retry = subprocess.run(
+							[sys.executable, str(WRAPPER), str(path), "--", sys.executable, "-c",
+								"from pathlib import Path; import sys; Path(sys.argv[1]).touch()", str(retry_event)],
+							capture_output=True, text=True, timeout=5,
+						)
+						self.assertEqual(retry.returncode, 125, retry.stderr)
+						self.assertIn("guard is armed", retry.stderr)
+						self.assertFalse(retry_event.exists())
+						if mode == "escaped":
+							probe(directory, "after-retry")
+					finally:
+						(directory / "stop-descendant").touch()
+						if process.poll() is None:
+							try:
+								if os.getpgid(process.pid) == process.pid and os.getsid(process.pid) == process.pid:
+									os.killpg(process.pid, signal.SIGKILL)
+							except ProcessLookupError:
+								pass
+							process.wait(timeout=5)
+						if process.returncode not in (-signal.SIGTERM, -signal.SIGKILL):
+							log.seek(0)
+							print(log.read(), file=sys.stderr)
+						if (directory / "descendant-pid").exists():
+							deadline = time.monotonic() + 5
+							while not (directory / "descendant-ended").exists() and time.monotonic() < deadline:
+								time.sleep(0.01)
+						for pid_file, escaped in ((directory / "gui-pid", False),
+							(directory / "descendant-pid", mode == "escaped")):
+							if pid_file.exists():
+								pid = int(pid_file.read_text())
+								expected_group = pid if escaped else process.pid
+								try:
+									if os.getpgid(pid) == expected_group and os.getsid(pid) == expected_group:
+										os.kill(pid, signal.SIGKILL)
+								except ProcessLookupError:
+									pass
+
 	def test_lost_trial_selector_can_bypass_armed_guard(self):
 		root = Path(self.temp.name)
 		selector = root / "trial-selected"
