@@ -363,6 +363,32 @@ despite the guard remaining ARMED. In the same model, a separately fixed
 experimental selection blocks graphics with an armed or missing guard even
 when the marker is absent. This does not implement that fixed selection or
 prove that it survives reboot, updates or restoration of an older image.
+For a future experimental image, a candidate fixed selection must cover both
+independent boot entries, without selecting normal mode when a marker is lost:
+
+* The S70 bootlogo entry itself must check the experimental policy before any
+  console, video or bootlogo action. A missing helper or failed check must not
+  invoke the original bootlogo as a fallback.
+* The init entry for every GUI respawn must invoke the protected experimental
+  startup, not the unguarded launcher. It must not fall back if that entry or
+  its helpers are unavailable. A failed S70 check must also prevent the GUI
+  entry from starting graphics for that boot; a per-boot success indication
+  would need to be initialized, bound to the current boot and checked safely.
+* Package installation and updates would have to preserve both entries and
+  their dependencies together, while a separately built normal image retains
+  its existing behavior. An armed, absent, invalid or uncertain guard must not
+  be automatically recreated as READY during installation, update or recovery.
+
+The inspected build source supplies an `inittab` that respawns
+`/usr/bin/enigma2.sh`, and the separately supplied Vu+ bootlogo recipe registers
+S70. These are build-source observations, not proof of the installed init
+configuration or of how its boot-script runner handles errors. This candidate
+does not yet define a safe update transaction or per-boot indication. Replacing
+or rolling back the init configuration, boot scripts, selection and guard can
+bypass all checks; preventing that requires an independently enforced
+mechanism or operational restriction, which has not been established. S65,
+other display users, storage identity and non-graphical recovery also remain
+unverified. Nothing in this proposal is installed or sufficient to enable EGL.
 The existing one-shot request in `/run` must not be used as that safety
 policy. A negative simulation uses the actual launcher functions: once they
 consume the request, an incorrectly designed bootlogo decision based only on
