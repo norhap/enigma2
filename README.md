@@ -282,6 +282,11 @@ kill the wrapper first, confirm that the guard remains armed and blocks another
 wrapper, then kill the surviving supervisor. The orphaned simulated launcher
 still refuses an internal restart while its simulated child remains responsive.
 These tests do not establish recovery or protect non-cooperating display users.
+Further simulations start a fresh unguarded launcher after the wrapper and
+supervisor die, before and after approval. Although the guard remains armed and
+the orphaned child responds, the actual backdrop block and launcher functions
+start simulated backdrop and framebuffer processes. This models a bypass of the
+wrapper, not an actual SysV respawn: the full launcher and receiver are not run.
 The wrapper alone
 is therefore not a safe integration. The wrapper also arms
 the guard before starting a simulated framebuffer session, leaving it armed

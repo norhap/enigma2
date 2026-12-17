@@ -229,6 +229,12 @@ class EglTrialLauncherTest(unittest.TestCase):
 	def test_wrapper_death_keeps_single_pass_after_approval(self):
 		self.run_guarded_supervisor_loss(approved=True, internal_restart=True, single_pass=True, wrapper_loss=True)
 
+	def test_unguarded_respawn_bypasses_armed_guard_before_approval(self):
+		self.run_guarded_supervisor_loss(approved=False, internal_restart=True, single_pass=True, wrapper_loss=True, unguarded_respawn=True)
+
+	def test_unguarded_respawn_bypasses_armed_guard_after_approval(self):
+		self.run_guarded_supervisor_loss(approved=True, internal_restart=True, single_pass=True, wrapper_loss=True, unguarded_respawn=True)
+
 	def test_normal_launcher_loop_allows_multiple_iterations(self):
 		shell = (
 			"unset E2EGL_GUARDED_SINGLE_PASS\n" + launcher_function("egl_guard_allow_iteration") + "\n"
@@ -307,7 +313,7 @@ class EglTrialLauncherTest(unittest.TestCase):
 				self.assertIn("[EGL guard wrapper] Cannot start or wait:", result.stderr)
 				self.assertFalse(events.exists())
 
-	def run_guarded_supervisor_loss(self, approved, internal_restart=False, single_pass=False, wrapper_loss=False):
+	def run_guarded_supervisor_loss(self, approved, internal_restart=False, single_pass=False, wrapper_loss=False, unguarded_respawn=False):
 		self.make_executable(
 			"egl_trial_supervisor.py",
 			'#!/bin/sh\nprintf "%s\\n" "$$" > "$sysconfdir/supervisor-pid"\n'
@@ -330,6 +336,13 @@ class EglTrialLauncherTest(unittest.TestCase):
 			"  time.sleep(0.01)\n"
 			" if root.exists(): (root / 'child-ended').touch()\n"
 			"else:\n"
+			" if os.environ.get('RESPAWN_PROBE') == '1':\n"
+			"  active = root / 'child-active'\n"
+			"  active.unlink()\n"
+			"  deadline = time.monotonic() + 5\n"
+			"  while not active.exists():\n"
+			"   if time.monotonic() >= deadline: raise RuntimeError('orphan did not respond')\n"
+			"   time.sleep(0.01)\n"
 			" (root / 'framebuffer-started').touch()\n",
 		)
 		path = self.root / "guard"
@@ -444,6 +457,35 @@ class EglTrialLauncherTest(unittest.TestCase):
 				self.assertEqual(result.returncode, 125, result.stderr)
 				self.assertIn("guard is armed", result.stderr)
 				self.assertFalse(framebuffer.exists())
+				if unguarded_respawn:
+					self.assertFalse(self.request.exists())
+					(self.root / "child-active").unlink()
+					deadline = time.monotonic() + 5
+					while not (self.root / "child-active").exists():
+						self.assertLess(time.monotonic(), deadline, "orphaned child stopped responding")
+						time.sleep(0.01)
+					self.make_executable("showiframe", '#!/bin/sh\n: > "$sysconfdir/backdrop-started"\n')
+					data = self.root / "share" / "enigma2"
+					data.mkdir(parents=True)
+					(data / "backdrop.mvi").touch()
+					respawn_env = env.copy()
+					respawn_env.pop("E2EGL_GUARDED_SINGLE_PASS", None)
+					respawn_env["datadir"] = str(data.parent)
+					respawn_env["RESPAWN_PROBE"] = "1"
+					respawn = (
+						launcher_backdrop() + "\n" + launcher_function("egl_guard_allow_iteration") + "\n" + functions + "\n"
+						+ launcher_loop_entry() + 'prepare_egl_trial; (run_enigma) || exit $?; break; done'
+					)
+					result = subprocess.run(["sh", "-c", respawn], env=respawn_env, capture_output=True, text=True, timeout=8)
+					self.assertEqual(result.returncode, 0, result.stderr)
+					self.assertTrue((self.root / "backdrop-started").exists())
+					self.assertTrue(framebuffer.exists(), "unguarded simulated respawn did not start framebuffer")
+					(self.root / "child-active").unlink()
+					deadline = time.monotonic() + 5
+					while not (self.root / "child-active").exists():
+						self.assertLess(time.monotonic(), deadline, "orphaned child stopped responding after respawn")
+						time.sleep(0.01)
+					self.assertEqual((path / "state").read_bytes(), b"ARMED\n")
 				log.seek(0)
 				output = log.read()
 				self.assertIn("supervisor_status=137", output)
