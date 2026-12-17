@@ -381,9 +381,13 @@ independent boot entries, without selecting normal mode when a marker is lost:
 
 The inspected build source supplies an `inittab` that respawns
 `/usr/bin/enigma2.sh`, and the separately supplied Vu+ bootlogo recipe registers
-S70. These are build-source observations, not proof of the installed init
-configuration or of how its boot-script runner handles errors. This candidate
-does not yet define a safe update transaction or per-boot indication. Replacing
+S70. The operator's read-only output from the Vu+ also shows that respawn entry:
+its `/etc/init.d/rcS` executes `/etc/init.d/rc S`, whose startup loop does not
+explicitly check each script's exit status before continuing. The runner sources
+`/etc/default/rcS`, whose contents were not inspected. A failing S70 alone is
+therefore not a demonstrated barrier to a later GUI respawn; the GUI entry must
+independently enforce the per-boot outcome. This candidate does not yet define
+a safe update transaction or per-boot indication. Replacing
 or rolling back the init configuration, boot scripts, selection and guard can
 bypass all checks; preventing that requires an independently enforced
 mechanism or operational restriction, which has not been established. S65,
