@@ -393,7 +393,12 @@ pending or previous-boot confirmation before invoking the experimental startup.
 The test also keeps the GUI blocked after an S70 policy failure even when a
 later policy check succeeds, and rejects another S70 attempt in that boot; after
 a valid confirmation on a different boot, the existing guard still blocks a
-second GUI. The boot IDs and confirmation file are test fixtures,
+second GUI. A separate negative process test pauses a simulated GUI entry
+after it reads a valid confirmation; a simulated repeated S70 attempt then
+sets it to pending. A fresh entry is blocked, but the paused entry continues
+through the actual experimental startup and launches its simulated GUI.
+The existing guard does not recheck that confirmation, so the sequential model
+does not protect this check-to-start race. The boot IDs and confirmation file are test fixtures,
 not a safe implementation: identity, storage, permissions, atomicity, ordering
 and concurrent or interrupted checks are not established. This candidate does
 not yet define a safe update transaction or per-boot indication. Replacing

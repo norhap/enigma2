@@ -360,6 +360,77 @@ class EglTrialGuardTest(unittest.TestCase):
 		self.assertIn("guard is armed", result.stderr)
 		self.assertEqual(events.read_text(), "gui\n")
 
+	def test_simulated_confirmation_can_change_after_gui_check(self):
+		root = Path(self.temp.name)
+		confirmation = root / "race-confirmation"
+		checked = root / "race-checked"
+		resume = root / "race-resume"
+		events = root / "race-gui-events"
+		confirmation.write_text("boot-a\nOMIT_BOOTLOGO\n")
+		gui_entry_code = (
+			"from pathlib import Path\n"
+			"import subprocess,sys,time\n"
+			"confirmation, checked, resume, startup, guard, events = sys.argv[1:]\n"
+			"if Path(confirmation).read_text() != 'boot-a\\nOMIT_BOOTLOGO\\n':\n"
+			" print('[test GUI entry] No confirmation for this boot', file=sys.stderr)\n"
+			" sys.exit(125)\n"
+			"Path(checked).touch()\n"
+			"deadline = time.monotonic() + 10\n"
+			"while not Path(resume).exists():\n"
+			" if time.monotonic() >= deadline: sys.exit(124)\n"
+			" time.sleep(0.01)\n"
+			"gui = \"from pathlib import Path; import sys; Path(sys.argv[1]).write_text('gui\\\\n')\"\n"
+			"sys.exit(subprocess.run([sys.executable, startup, guard, '--', sys.executable, "
+			"'-c', gui, events]).returncode)\n"
+		)
+		s70_retry_code = (
+			"from pathlib import Path\n"
+			"import sys\n"
+			"state = Path(sys.argv[1])\n"
+			"assert state.read_text() == 'boot-a\\nOMIT_BOOTLOGO\\n'\n"
+			"state.write_text('boot-a\\nPENDING\\n')\n"
+			"print('[test S70] Already attempted in this boot', file=sys.stderr)\n"
+			"sys.exit(125)\n"
+		)
+		command = [
+			sys.executable, "-c", gui_entry_code, str(confirmation), str(checked), str(resume),
+			str(EXPERIMENTAL_START), str(self.path), str(events),
+		]
+		with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as log:
+			process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+			try:
+				deadline = time.monotonic() + 5
+				while not checked.exists():
+					self.assertIsNone(process.poll(), "GUI entry exited before checking confirmation")
+					self.assertLess(time.monotonic(), deadline, "GUI entry did not check confirmation")
+					time.sleep(0.01)
+				self.assertEqual((self.path / "state").read_bytes(), b"READY\n")
+
+				result = subprocess.run(
+					[sys.executable, "-c", s70_retry_code, str(confirmation)],
+					capture_output=True, text=True, timeout=5,
+				)
+				self.assertEqual(result.returncode, 125, result.stderr)
+				self.assertIn("Already attempted", result.stderr)
+				self.assertEqual(confirmation.read_text(), "boot-a\nPENDING\n")
+
+				result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+				self.assertEqual(result.returncode, 125, result.stderr)
+				self.assertIn("No confirmation for this boot", result.stderr)
+				self.assertFalse(events.exists())
+
+				resume.touch()
+				exit_status = process.wait(timeout=10)
+				log.seek(0)
+				self.assertEqual(exit_status, 0, log.read())
+				self.assertEqual(events.read_text(), "gui\n")
+				self.assertEqual(confirmation.read_text(), "boot-a\nPENDING\n")
+				self.assertEqual((self.path / "state").read_bytes(), b"ARMED\n")
+			finally:
+				if process.poll() is None:
+					process.kill()
+					process.wait(timeout=5)
+
 	def test_lost_trial_selector_can_bypass_armed_guard(self):
 		root = Path(self.temp.name)
 		selector = root / "trial-selected"
