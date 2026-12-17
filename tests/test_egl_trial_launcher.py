@@ -155,6 +155,42 @@ class EglTrialLauncherTest(unittest.TestCase):
 		self.assertIn("supervisor is unavailable", result.stderr)
 		self.assertFalse(self.request.exists())
 
+	def test_consumed_request_cannot_be_bootlogo_safety_policy(self):
+		self.make_executable(
+			"egl_trial_supervisor.py",
+			'#!/bin/sh\n: > "$sysconfdir/trial-started"\n: > "$E2EGL_SUPERVISOR_STATE_DIR/confirmed"\n',
+		)
+		path = self.root / "guard"
+		guard.provision(path)
+		self.request.touch()
+		env = os.environ.copy()
+		env.update({
+			"bindir": str(self.bin), "sysconfdir": str(self.root),
+			"EGL_TRIAL_RUNTIME": str(self.root), "EGL_TRIAL_REQUEST": str(self.request),
+			"COREDUMP_ENABLED": "0", "GST_DIAGNOSTICS": "0", "FILE": "", "LIBS": "",
+			"DEBUG_LVL": "3", "DEBUG_TIME": "2",
+		})
+		boot = 'if [ -f "$EGL_TRIAL_REQUEST" ]; then echo bootlogo-skipped; else : > "$sysconfdir/bootlogo-started"; fi'
+		functions = "\n".join(launcher_function(name) for name in ("prepare_egl_trial", "finish_egl_trial", "run_enigma"))
+		session = functions + "\nprepare_egl_trial; (run_enigma); RET=$?; finish_egl_trial; exit \"$RET\""
+		command = [sys.executable, str(GUARDED_LAUNCH), str(path), "--", "sh", "-c", session]
+
+		result = subprocess.run(["sh", "-c", boot], env=env, capture_output=True, text=True, timeout=5)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertIn("bootlogo-skipped", result.stdout)
+		result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=5)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertTrue((self.root / "trial-started").exists())
+		self.assertFalse(self.request.exists())
+		self.assertEqual((path / "state").read_bytes(), b"ARMED\n")
+
+		result = subprocess.run(["sh", "-c", boot], env=env, capture_output=True, text=True, timeout=5)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertTrue((self.root / "bootlogo-started").exists())
+		result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=5)
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("guard is armed", result.stderr)
+
 	@unittest.skipUnless(os.name == "posix", "requires POSIX descriptor passing")
 	def test_real_supervisor_confirms_one_session(self):
 		self.make_executable("egl_trial_supervisor.py", '#!/bin/sh\nexec "$TRIAL_TEST_PYTHON" "$TRIAL_TEST_SUPERVISOR" "$@"\n')

@@ -355,6 +355,14 @@ selected normal policy retains the simulated bootlogo and GUI. The test supplies
 the policy on each run: it does not implement or prove trustworthy policy
 selection across reboot, execute the real scripts, or establish that S65 and
 other display users are safe.
+The existing one-shot request in `/run` must not be used as that safety
+policy. A negative simulation uses the actual launcher functions: once they
+consume the request, an incorrectly designed bootlogo decision based only on
+its presence permits simulated boot graphics, even while the persistent guard
+is armed and blocks the next wrapped GUI. This models a second boot decision,
+not an actual reboot or the installed boot script. The real launcher also runs
+its backdrop block before consuming the request; this remains a separate
+display entry point to protect.
 The wrapper alone
 is therefore not a safe integration. The wrapper also arms
 the guard before starting a simulated framebuffer session, leaving it armed
