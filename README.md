@@ -357,6 +357,12 @@ selected normal policy retains the simulated bootlogo and GUI. The test supplies
 the policy on each run: it does not implement or prove trustworthy policy
 selection across reboot, execute the real scripts, or establish that S65 and
 other display users are safe.
+A negative selection simulation shows that if disappearance of a trial marker
+selects an unguarded normal path, simulated boot graphics and GUI can start
+despite the guard remaining ARMED. In the same model, a separately fixed
+experimental selection blocks graphics with an armed or missing guard even
+when the marker is absent. This does not implement that fixed selection or
+prove that it survives reboot, updates or restoration of an older image.
 The existing one-shot request in `/run` must not be used as that safety
 policy. A negative simulation uses the actual launcher functions: once they
 consume the request, an incorrectly designed bootlogo decision based only on

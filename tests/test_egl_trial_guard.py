@@ -253,6 +253,55 @@ class EglTrialGuardTest(unittest.TestCase):
 		self.assertIn("unknown simulated boot policy", result.stderr)
 		self.assertFalse(events.exists())
 
+	def test_lost_trial_selector_can_bypass_armed_guard(self):
+		root = Path(self.temp.name)
+		selector = root / "trial-selected"
+		events = root / "selector-events"
+		init_code = (
+			"from pathlib import Path\n"
+			"import subprocess,sys\n"
+			"selection, marker, policy, startup, guard, events = sys.argv[1:]\n"
+			"trial = selection == 'fixed' or Path(marker).exists()\n"
+			"gui = \"from pathlib import Path; import sys; \""
+			" + \"f=Path(sys.argv[1]).open('a'); f.write('gui\\\\n'); f.close()\"\n"
+			"if trial:\n"
+			" decision = subprocess.run([sys.executable, policy, guard], capture_output=True, text=True)\n"
+			" if decision.returncode != 0 or decision.stdout != 'OMIT_BOOTLOGO\\n':\n"
+			"  sys.stderr.write(decision.stderr)\n"
+			"  sys.exit(125)\n"
+			" sys.exit(subprocess.run([sys.executable, startup, guard, '--', sys.executable, "
+			"'-c', gui, events]).returncode)\n"
+			"with Path(events).open('a') as f: f.write('console\\nvideo\\nbootlogo\\ngui\\n')\n"
+		)
+
+		def start(selection, path):
+			return subprocess.run(
+				[sys.executable, "-c", init_code, selection, str(selector), str(BOOT_POLICY),
+					str(EXPERIMENTAL_START), str(path), str(events)],
+				capture_output=True, text=True, timeout=8,
+			)
+
+		selector.touch()
+		result = start("marker", self.path)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertEqual(events.read_text().splitlines(), ["gui"])
+		self.assertEqual((self.path / "state").read_bytes(), b"ARMED\n")
+
+		selector.unlink()
+		result = start("marker", self.path)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertEqual(events.read_text().splitlines(), ["gui", "console", "video", "bootlogo", "gui"])
+		self.assertEqual((self.path / "state").read_bytes(), b"ARMED\n")
+
+		result = start("fixed", self.path)
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("guard is armed", result.stderr)
+		self.assertEqual(events.read_text().splitlines(), ["gui", "console", "video", "bootlogo", "gui"])
+		result = start("fixed", root / "missing-guard")
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("[EGL boot policy]", result.stderr)
+		self.assertEqual(events.read_text().splitlines(), ["gui", "console", "video", "bootlogo", "gui"])
+
 	def test_experimental_boot_policy_omits_for_ready_and_armed(self):
 		request = Path(self.temp.name) / "one-shot-request"
 		request.touch()
