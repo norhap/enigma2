@@ -219,6 +219,14 @@ the launcher; blocking one child alone cannot establish exclusive screen ownersh
 A candidate parent such as `/var/lib` requires verification on each installed
 image, including its resolved mount, ownership and permissions, as well as the
 filesystem and storage durability guarantees. Temporary mounts are unsuitable.
+On the operator's reported Vu+ Duo 4K SE, `/var` and `/var/lib` currently
+resolve to ordinary root-owned mode-0755 directories; the current mount
+information places them on the read-write ext4 root, while `/run` and
+`/var/volatile` are tmpfs. The reported S-runlevel configuration starts
+`mountall` at S03 and volatile setup at S37, before the bootlogo at S70.
+This current snapshot and configured order do not prove that the same mount was
+available or writable at S70, or that writes survive power loss. A future
+guard must fail closed if its expected storage is unavailable or substituted.
 Updates, reflashing or restoring an older image can remove or revert guard state;
 they must not silently recreate a READY state or bypass recovery.
 Reaping the direct child or receiving a supervisor status does not establish
@@ -313,6 +321,12 @@ launching `showiframe` in the background and can also invoke `displayvfd` for
 the front panel. The receiver reports `showiframe` package version `1.4-r4`; this alone
 does not prove that its binary matches the generic source above, or that its
 video and front-panel operations share the EGL display resources.
+The installed S65 Vu+ platform script precedes that bootlogo. If `/dev/brcm0`
+is absent it loads modules and starts `dvb_server` and `init_client` in the
+background; it then waits for `/dev/fb0`. Device initialization is not proof
+that a process drew to the screen or released it, and the behavior of those
+components remains unverified. Disabling S65 blindly could also prevent
+graphics device initialization.
 
 For a future integrated design, the boot path must fail closed before its
 display-affecting actions as well as before the GUI, including when the guard
