@@ -261,10 +261,10 @@ its simulated launcher and confirms the child remains responsive. Independent
 simulated respawns then refuse to start framebuffer, including after the child
 announces its exit; the guard remains armed. This is not a test of the actual
 launcher, SysV init or physical framebuffer recovery.
-Other tests run actual launcher functions and the supervisor under a test-held
-guard, then kill the supervisor before or after approval while a simulated child
-remains alive. The launcher requests a restart, but the independent experimental
-wrapper blocks it. The wrapper also arms the guard before starting a simulated
+Other tests run actual launcher functions and the supervisor under the
+independent experimental wrapper, then kill the supervisor before or after
+approval while a simulated child remains alive. The launcher requests a restart,
+but another wrapper invocation blocks it. The wrapper also arms the guard before starting a simulated
 framebuffer session, leaving it armed after that session ends. The crash leaves
 the supervisor's cancellation FIFO behind and, before approval, its approval FIFO
 too, so the launcher cannot remove its temporary session directory. The wrapper

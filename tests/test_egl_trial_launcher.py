@@ -307,35 +307,37 @@ class EglTrialLauncherTest(unittest.TestCase):
 		process = None
 		with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as log:
 			try:
-				with guard.locked_guard(path) as lock:
-					lock.require_ready()
-					lock.arm()
-					process = subprocess.Popen(
-						["sh", "-c", trial], env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
-					)
-					deadline = time.monotonic() + 8
-					while True:
-						directories = list(self.root.glob("enigma2-egl-trial.*"))
-						if len(directories) == 1 and (directories[0] / "approve").exists() and (self.root / "child-started").exists():
-							break
-						self.assertIsNone(process.poll(), "trial exited before approval")
-						self.assertLess(time.monotonic(), deadline, "trial did not reach readiness")
+				process = subprocess.Popen(
+					[sys.executable, str(GUARDED_LAUNCH), str(path), "--", "sh", "-c", trial],
+					env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+				)
+				deadline = time.monotonic() + 8
+				while True:
+					directories = list(self.root.glob("enigma2-egl-trial.*"))
+					if len(directories) == 1 and (directories[0] / "approve").exists() and (self.root / "child-started").exists():
+						break
+					self.assertIsNone(process.poll(), "trial exited before approval")
+					self.assertLess(time.monotonic(), deadline, "trial did not reach readiness")
+					time.sleep(0.01)
+				self.assertEqual((path / "state").read_bytes(), b"ARMED\n")
+				with self.assertRaises(BlockingIOError):
+					with guard.locked_guard(path):
+						pass
+				trial_dir = directories[0]
+				self.assertFalse((trial_dir / "confirmed").exists())
+				if approved:
+					fd = os.open(trial_dir / "approve", os.O_WRONLY | os.O_NONBLOCK)
+					try:
+						os.write(fd, b"\x01")
+					finally:
+						os.close(fd)
+					while not (trial_dir / "confirmed").exists():
+						self.assertIsNone(process.poll(), "trial exited before confirmation")
+						self.assertLess(time.monotonic(), deadline, "approval timed out")
 						time.sleep(0.01)
-					trial_dir = directories[0]
-					self.assertFalse((trial_dir / "confirmed").exists())
-					if approved:
-						fd = os.open(trial_dir / "approve", os.O_WRONLY | os.O_NONBLOCK)
-						try:
-							os.write(fd, b"\x01")
-						finally:
-							os.close(fd)
-						while not (trial_dir / "confirmed").exists():
-							self.assertIsNone(process.poll(), "trial exited before confirmation")
-							self.assertLess(time.monotonic(), deadline, "approval timed out")
-							time.sleep(0.01)
-					supervisor_pid = int((self.root / "supervisor-pid").read_text())
-					os.kill(supervisor_pid, signal.SIGKILL)
-					self.assertEqual(process.wait(timeout=8), 0)
+				supervisor_pid = int((self.root / "supervisor-pid").read_text())
+				os.kill(supervisor_pid, signal.SIGKILL)
+				self.assertEqual(process.wait(timeout=8), 0)
 				(self.root / "probe-child").touch()
 				deadline = time.monotonic() + 5
 				while not (self.root / "child-active").exists():
