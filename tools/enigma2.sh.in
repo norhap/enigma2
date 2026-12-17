@@ -167,7 +167,17 @@ run_enigma() {
 	LD_PRELOAD="${LIBS}" ENIGMA_DEBUG_LVL="${DEBUG_LVL}" ENIGMA_DEBUG_TIME="${DEBUG_TIME}" exec "@bindir@/enigma2"
 }
 
+egl_guard_allow_iteration() {
+	if [ "${E2EGL_GUARDED_SINGLE_PASS:-0}" = "1" ] && [ "${EGL_GUARDED_ITERATION}" = "1" ]; then
+		echo "[enigma2.sh] Guarded experimental session cannot restart internally" >&2
+		return 1
+	fi
+	EGL_GUARDED_ITERATION=1
+}
+
+EGL_GUARDED_ITERATION=0
 while : ; do
+	egl_guard_allow_iteration || exit 125
 	# Hook to execute scripts always before enigma2 start.
 	if [ -x "@bindir@/enigma2_pre_start.sh" ]; then
 		"@bindir@/enigma2_pre_start.sh"

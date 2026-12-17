@@ -33,6 +33,14 @@ def launcher_backdrop():
 	return match.group().replace("@bindir@", "$bindir").replace("@datadir@", "$datadir")
 
 
+def launcher_loop_entry():
+	source = LAUNCHER.read_text(encoding="utf-8")
+	match = re.search(r"^EGL_GUARDED_ITERATION=0\nwhile : ; do\n(.*?)\t# Hook", source, re.MULTILINE | re.DOTALL)
+	if not match or "egl_guard_allow_iteration || exit 125" not in match.group(1):
+		raise ValueError("guarded launcher loop entry not found")
+	return match.group()[:-len("\t# Hook")]
+
+
 @unittest.skipUnless(os.name == "posix", "requires POSIX shell")
 class EglTrialLauncherTest(unittest.TestCase):
 	def setUp(self):
@@ -200,6 +208,22 @@ class EglTrialLauncherTest(unittest.TestCase):
 	def test_guarded_wrapper_does_not_block_internal_launcher_restart(self):
 		self.run_guarded_supervisor_loss(approved=True, internal_restart=True)
 
+	def test_single_pass_blocks_internal_restart_after_approval(self):
+		self.run_guarded_supervisor_loss(approved=True, internal_restart=True, single_pass=True)
+
+	def test_single_pass_blocks_internal_restart_before_approval(self):
+		self.run_guarded_supervisor_loss(approved=False, internal_restart=True, single_pass=True)
+
+	def test_normal_launcher_loop_allows_multiple_iterations(self):
+		shell = (
+			"unset E2EGL_GUARDED_SINGLE_PASS\n" + launcher_function("egl_guard_allow_iteration") + "\n"
+			+ launcher_loop_entry() + 'echo iteration; [ "$EGL_GUARDED_ITERATION" = 1 ] || exit 1; '
+			'i=$((${i:-0} + 1)); [ "$i" -lt 2 ] || break; done'
+		)
+		result = subprocess.run(["sh", "-c", shell], capture_output=True, text=True, timeout=5)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertEqual(result.stdout.splitlines(), ["iteration", "iteration"])
+
 	def test_guarded_wrapper_blocks_backdrop_and_gui_before_start(self):
 		self.make_executable(
 			"showiframe",
@@ -255,7 +279,7 @@ class EglTrialLauncherTest(unittest.TestCase):
 				self.assertIn("[EGL guard wrapper] Cannot start or wait:", result.stderr)
 				self.assertFalse(events.exists())
 
-	def run_guarded_supervisor_loss(self, approved, internal_restart=False):
+	def run_guarded_supervisor_loss(self, approved, internal_restart=False, single_pass=False):
 		self.make_executable(
 			"egl_trial_supervisor.py",
 			'#!/bin/sh\nprintf "%s\\n" "$$" > "$sysconfdir/supervisor-pid"\n'
@@ -287,7 +311,14 @@ class EglTrialLauncherTest(unittest.TestCase):
 		functions = "\n".join(launcher_function(name) for name in ("prepare_egl_trial", "finish_egl_trial", "run_enigma"))
 		start = functions + "\nprepare_egl_trial; (run_enigma)"
 		trial = functions + "\nprepare_egl_trial; (run_enigma); RET=$?; echo supervisor_status=$RET; finish_egl_trial; echo result=$RET"
-		if internal_restart:
+		if single_pass:
+			trial = launcher_function("egl_guard_allow_iteration") + "\n" + functions + "\n" + launcher_loop_entry() + (
+				'prepare_egl_trial; (run_enigma); RET=$?; echo supervisor_status=$RET; finish_egl_trial; echo result=$RET; '
+				'if [ "$RET" -eq 3 ]; then : > "$sysconfdir/probe-child"; i=0; '
+				'while [ ! -f "$sysconfdir/child-active" ]; do '
+				'[ "$i" -lt 500 ] || exit 1; i=$((i + 1)); sleep 0.01; done; continue; fi; break; done'
+			)
+		elif internal_restart:
 			trial += (
 				'; if [ "$RET" -eq 3 ]; then '
 				': > "$sysconfdir/probe-child"; i=0; '
@@ -348,8 +379,11 @@ class EglTrialLauncherTest(unittest.TestCase):
 						time.sleep(0.01)
 				supervisor_pid = int((self.root / "supervisor-pid").read_text())
 				os.kill(supervisor_pid, signal.SIGKILL)
-				self.assertEqual(process.wait(timeout=8), 0)
-				if internal_restart:
+				self.assertEqual(process.wait(timeout=8), 125 if single_pass else 0)
+				if single_pass:
+					self.assertTrue((self.root / "child-active").exists())
+					self.assertFalse(framebuffer.exists(), "guarded internal restart started framebuffer")
+				elif internal_restart:
 					self.assertTrue((self.root / "child-active").exists())
 					self.assertTrue(framebuffer.exists(), "internal simulated framebuffer did not start")
 					framebuffer.unlink()
@@ -366,6 +400,8 @@ class EglTrialLauncherTest(unittest.TestCase):
 				output = log.read()
 				self.assertIn("supervisor_status=137", output)
 				self.assertIn("result=3", output)
+				if single_pass:
+					self.assertIn("Guarded experimental session cannot restart internally", output)
 				self.assertIn("Cannot remove EGL trial state", output)
 				self.assertIn("EGL trial exited unexpectedly" if approved else "EGL trial not confirmed", output)
 				self.assertTrue((trial_dir / "cancel").exists())

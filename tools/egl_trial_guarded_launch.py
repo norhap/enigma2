@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
+import os
 import subprocess
 import sys
 
@@ -17,7 +18,9 @@ def main():
 	try:
 		with locked_guard(args.guard) as guard:
 			guard.arm()
-			result = subprocess.run(args.command, check=False)
+			env = os.environ.copy()
+			env["E2EGL_GUARDED_SINGLE_PASS"] = "1"
+			result = subprocess.run(args.command, check=False, env=env)
 	except (OSError, ValueError, RuntimeError) as error:
 		print("[EGL guard wrapper] Cannot start or wait: %s" % error, file=sys.stderr)
 		return 125

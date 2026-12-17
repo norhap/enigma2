@@ -250,6 +250,12 @@ signal if signalled). A child can also exit with 125. Its status is not
 evidence that graphics are safe. It does not forward signals,
 stop surviving children, verify screen release or handle SysV recovery. Neither
 the wrapper nor the guard is installed or integrated with the real launcher.
+For simulation the wrapper sets `E2EGL_GUARDED_SINGLE_PASS=1`; the launcher
+honours it by refusing a second loop iteration before the pre-start hooks. A
+subsequent guarded invocation still encounters the armed state. The flag is
+not proof that the wrapper is present and does not protect arbitrary commands;
+normal launcher behaviour is unchanged when it is absent. This is not a
+hardware-ready integration or a recovery procedure.
 Another process test interrupts the owner after a partial state write or after
 arming. In both cases a simulated restart is blocked before starting graphics.
 This tests process termination, not power-loss or storage durability.
@@ -266,8 +272,10 @@ independent experimental wrapper, then kill the supervisor before or after
 approval while a simulated child remains alive. The launcher requests a restart,
 but another wrapper invocation blocks it. However, a separate simulated test
 confirms that an internal restart within the already wrapped launcher bypasses
-the wrapper: simulated framebuffer starts while the orphan remains responsive.
-The wrapper alone is therefore not a safe integration. The wrapper also arms
+the wrapper if the loop ignores the single-pass guard: simulated framebuffer
+starts while the orphan remains responsive. Tests using the actual guarded loop
+entry block that internal restart before and after approval. The wrapper alone
+is therefore not a safe integration. The wrapper also arms
 the guard before starting a simulated framebuffer session, leaving it armed
 after that session ends. The crash leaves
 the supervisor's cancellation FIFO behind and, before approval, its approval FIFO
