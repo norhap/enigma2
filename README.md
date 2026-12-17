@@ -412,7 +412,19 @@ experiment alone does not satisfy the proposed fail-closed requirement. The
 boot IDs and confirmation file are test fixtures,
 not a safe implementation: identity, storage, permissions, atomicity, ordering
 and concurrent or interrupted checks are not established. This candidate does
-not yet define a safe update transaction or per-boot indication. Replacing
+not yet define a safe update transaction or per-boot indication.
+A separate test-only coordinator orders simulated S70 and GUI requests over a
+local socket. A failure processed before authorization blocks the GUI; a
+failure processed afterward blocks another request but the first simulated GUI
+still responds. The test arms the actual guard before spawning the simulated
+GUI and keeps its lock while the coordinator lives. It also checks loss of the
+channel before authorization, loss of a reply after requesting startup, and
+coordinator death with a surviving GUI. A restarted coordinator starts pending
+and cannot start another GUI through the still-armed guard. Requests and boot
+success are supplied by the test, not the actual S70 or SysV; messages can be
+lost before the coordinator observes them. This is not a production protocol,
+does not prove timely fault delivery or stopping a surviving GUI, and does not
+establish physical display recovery. Replacing
 or rolling back the init configuration, boot scripts, selection and guard can
 bypass all checks; preventing that requires an independently enforced
 mechanism or operational restriction, which has not been established. S65,

@@ -3,6 +3,7 @@ from pathlib import Path
 import select
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -545,6 +546,179 @@ class EglTrialGuardTest(unittest.TestCase):
 				if process.poll() is None:
 					process.kill()
 					process.wait(timeout=5)
+
+	def test_simulated_coordinator_orders_failures_and_channel_loss(self):
+		root = Path(self.temp.name)
+		gui_code = (
+			"from pathlib import Path\n"
+			"import os,sys,time\n"
+			"root = Path(sys.argv[1])\n"
+			"(root / 'gui-pid').write_text(str(os.getpid()))\n"
+			"with (root / 'events').open('a') as events: events.write('gui\\n')\n"
+			"(root / 'gui-started').touch()\n"
+			"deadline = time.monotonic() + 30\n"
+			"while root.exists() and not (root / 'stop-gui').exists() and time.monotonic() < deadline:\n"
+			" if (root / 'probe').exists(): (root / 'active').write_text((root / 'probe').read_text())\n"
+			" time.sleep(0.01)\n"
+			"if root.exists(): (root / 'gui-ended').touch()\n"
+		)
+		coordinator_code = (
+			"from contextlib import ExitStack\n"
+			"from pathlib import Path\n"
+			"import socket,subprocess,sys\n"
+			"fd, tools, guard, root, gui = sys.argv[1:]\n"
+			"sys.path.insert(0, tools)\n"
+			"import egl_trial_guard as g\n"
+			"state = 'PENDING'\n"
+			"try:\n"
+			" with socket.socket(fileno=int(fd)) as channel, ExitStack() as stack:\n"
+			"  while True:\n"
+			"   request = channel.recv(1)\n"
+			"   if not request: break\n"
+			"   if request == b'S' and state == 'PENDING':\n"
+			"    state, reply = 'READY', b'R'\n"
+			"   elif request == b'F':\n"
+			"    state, reply = 'FAILED', b'F'\n"
+			"   elif request == b'A' and state == 'READY':\n"
+			"    try:\n"
+			"     lock = stack.enter_context(g.locked_guard(guard))\n"
+			"     lock.arm()\n"
+			"     subprocess.Popen([sys.executable, '-c', gui, root], stdin=subprocess.DEVNULL, "
+			"stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+			"     state, reply = 'STARTED', b'G'\n"
+			"    except (OSError, ValueError, RuntimeError) as error:\n"
+			"     print('[test coordinator] %s' % error, file=sys.stderr)\n"
+			"     state, reply = 'FAILED', b'X'\n"
+			"   else:\n"
+			"    reply = b'X'\n"
+			"   channel.sendall(reply)\n"
+			"except (BrokenPipeError, ConnectionResetError) as error:\n"
+			" print('[test coordinator] Channel lost: %s' % error, file=sys.stderr)\n"
+			" sys.exit(125)\n"
+		)
+		sessions = []
+		gui_roots = []
+
+		def start(name, path=None):
+			directory = root / name
+			directory.mkdir()
+			if path is None:
+				path = directory / "guard"
+				guard.provision(path)
+			client, server = socket.socketpair()
+			client.settimeout(5)
+			log = tempfile.TemporaryFile(mode="w+t", encoding="utf-8")
+			try:
+				process = subprocess.Popen(
+					[sys.executable, "-c", coordinator_code, str(server.fileno()), str(TOOLS),
+						str(path), str(directory), gui_code],
+					pass_fds=(server.fileno(),), start_new_session=True, stdout=log, stderr=log,
+				)
+			except OSError:
+				client.close()
+				log.close()
+				raise
+			finally:
+				server.close()
+			sessions.append((process, client, log))
+			gui_roots.append((directory, process))
+			return process, client, path, directory
+
+		def request(client, message):
+			client.sendall(message)
+			reply = client.recv(1)
+			self.assertTrue(reply, "coordinator closed before acknowledging the request")
+			return reply
+
+		def wait_for(path):
+			deadline = time.monotonic() + 5
+			while not path.exists():
+				self.assertLess(time.monotonic(), deadline, "timed out waiting for " + path.name)
+				time.sleep(0.01)
+
+		def probe(directory, token):
+			(directory / "probe").write_text(token)
+			deadline = time.monotonic() + 5
+			while not (directory / "active").exists() or (directory / "active").read_text() != token:
+				self.assertLess(time.monotonic(), deadline, "simulated GUI did not respond")
+				time.sleep(0.01)
+
+		try:
+			process, client, path, directory = start("failure-before")
+			self.assertEqual(request(client, b'A'), b'X')
+			self.assertEqual(request(client, b'S'), b'R')
+			self.assertEqual(request(client, b'F'), b'F')
+			self.assertEqual(request(client, b'S'), b'X')
+			self.assertEqual(request(client, b'A'), b'X')
+			self.assertFalse((directory / "events").exists())
+			self.assertEqual((path / "state").read_bytes(), b"READY\n")
+
+			process, client, path, directory = start("failure-after")
+			self.assertEqual(request(client, b'S'), b'R')
+			self.assertEqual(request(client, b'A'), b'G')
+			wait_for(directory / "gui-started")
+			gui_pid = int((directory / "gui-pid").read_text())
+			self.assertEqual(os.getpgid(gui_pid), process.pid)
+			self.assertEqual(request(client, b'F'), b'F')
+			self.assertEqual(request(client, b'A'), b'X')
+			probe(directory, "after-failure")
+			process.kill()
+			self.assertEqual(process.wait(timeout=5), -signal.SIGKILL)
+			probe(directory, "after-coordinator-death")
+			with guard.locked_guard(path) as lock:
+				self.assertTrue(lock.is_armed())
+			restarted, retry, _, retry_dir = start("after-death-retry", path)
+			self.assertEqual(request(retry, b'A'), b'X')
+			self.assertEqual(request(retry, b'S'), b'R')
+			self.assertEqual(request(retry, b'A'), b'X')
+			self.assertFalse((retry_dir / "events").exists())
+			self.assertEqual((directory / "events").read_text().splitlines(), ["gui"])
+			probe(directory, "after-retry")
+
+			process, client, path, directory = start("lost-before")
+			client.close()
+			self.assertEqual(process.wait(timeout=5), 0)
+			self.assertEqual((path / "state").read_bytes(), b"READY\n")
+			self.assertFalse((directory / "events").exists())
+			restarted, retry, _, retry_dir = start("lost-before-retry", path)
+			self.assertEqual(request(retry, b'A'), b'X')
+			self.assertFalse((retry_dir / "events").exists())
+
+			process, client, path, directory = start("lost-reply")
+			self.assertEqual(request(client, b'S'), b'R')
+			client.sendall(b'A')
+			client.close()
+			wait_for(directory / "gui-started")
+			self.assertIn(process.wait(timeout=5), (0, 125))
+			self.assertEqual((path / "state").read_bytes(), b"ARMED\n")
+			probe(directory, "lost-reply-alive")
+			restarted, retry, _, retry_dir = start("lost-reply-retry", path)
+			self.assertEqual(request(retry, b'S'), b'R')
+			self.assertEqual(request(retry, b'A'), b'X')
+			self.assertFalse((retry_dir / "events").exists())
+			self.assertEqual((directory / "events").read_text().splitlines(), ["gui"])
+		finally:
+			for process, client, log in sessions:
+				client.close()
+				try:
+					process.wait(timeout=5)
+				except subprocess.TimeoutExpired:
+					process.kill()
+					process.wait(timeout=5)
+				log.close()
+			for directory, process in gui_roots:
+				(directory / "stop-gui").touch()
+				if (directory / "gui-pid").exists():
+					deadline = time.monotonic() + 5
+					while not (directory / "gui-ended").exists() and time.monotonic() < deadline:
+						time.sleep(0.01)
+					if not (directory / "gui-ended").exists():
+						gui_pid = int((directory / "gui-pid").read_text())
+						try:
+							if os.getpgid(gui_pid) == process.pid:
+								os.kill(gui_pid, signal.SIGKILL)
+						except ProcessLookupError:
+							pass
 
 	def test_lost_trial_selector_can_bypass_armed_guard(self):
 		root = Path(self.temp.name)
