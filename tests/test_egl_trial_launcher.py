@@ -405,6 +405,72 @@ class EglTrialLauncherTest(unittest.TestCase):
 						except ProcessLookupError:
 							pass
 
+	def test_unguarded_boot_graphics_bypasses_protected_init(self):
+		path = self.root / "guard"
+		guard.provision(path)
+		with guard.locked_guard(path) as lock:
+			lock.arm()
+		boot = self.make_executable(
+			"boot-graphics",
+			"#!/usr/bin/env python3\n"
+			"from pathlib import Path\n"
+			"import os,time\n"
+			"root = Path(os.environ['sysconfdir'])\n"
+			"if os.fork(): os._exit(0)\n"
+			"(root / 'boot-child-pid').write_text(str(os.getpid()))\n"
+			"(root / 'boot-graphics-started').touch()\n"
+			"deadline = time.monotonic() + 20\n"
+			"while root.exists() and not (root / 'stop-boot-child').exists() and time.monotonic() < deadline:\n"
+			" if (root / 'probe-boot-child').exists(): (root / 'boot-child-active').touch()\n"
+			" time.sleep(0.01)\n"
+			"if root.exists(): (root / 'boot-child-ended').touch()\n",
+		)
+		env = os.environ.copy()
+		env["sysconfdir"] = str(self.root)
+		process = None
+		with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as log:
+			try:
+				process = subprocess.Popen([str(boot)], env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+				self.assertEqual(process.wait(timeout=5), 0)
+				deadline = time.monotonic() + 5
+				while not (self.root / "boot-graphics-started").exists():
+					self.assertLess(time.monotonic(), deadline, "simulated boot graphics did not start")
+					time.sleep(0.01)
+				(self.root / "probe-boot-child").touch()
+				deadline = time.monotonic() + 5
+				while not (self.root / "boot-child-active").exists():
+					self.assertLess(time.monotonic(), deadline, "simulated boot child did not respond")
+					time.sleep(0.01)
+				result = subprocess.run(
+					[sys.executable, str(GUARDED_LAUNCH), str(path), "--", "sh", "-c", ': > "$sysconfdir/gui-started"'],
+					env=env, capture_output=True, text=True, timeout=5,
+				)
+				self.assertEqual(result.returncode, 125, result.stderr)
+				self.assertIn("guard is armed", result.stderr)
+				self.assertFalse((self.root / "gui-started").exists())
+				self.assertEqual((path / "state").read_bytes(), b"ARMED\n")
+				(self.root / "boot-child-active").unlink()
+				deadline = time.monotonic() + 5
+				while not (self.root / "boot-child-active").exists():
+					self.assertLess(time.monotonic(), deadline, "boot child stopped responding after init was blocked")
+					time.sleep(0.01)
+			finally:
+				(self.root / "stop-boot-child").touch()
+				if process is not None and process.poll() is None:
+					os.killpg(process.pid, signal.SIGKILL)
+					process.wait(timeout=5)
+				if (self.root / "boot-graphics-started").exists():
+					deadline = time.monotonic() + 5
+					while not (self.root / "boot-child-ended").exists() and time.monotonic() < deadline:
+						time.sleep(0.01)
+					if not (self.root / "boot-child-ended").exists():
+						child_pid = int((self.root / "boot-child-pid").read_text())
+						try:
+							if os.getpgid(child_pid) == process.pid:
+								os.kill(child_pid, signal.SIGKILL)
+						except ProcessLookupError:
+							pass
+
 	def run_guarded_supervisor_loss(self, approved, internal_restart=False, single_pass=False, wrapper_loss=False, unguarded_respawn=False):
 		self.make_executable(
 			"egl_trial_supervisor.py",

@@ -294,6 +294,18 @@ simulated GUI is still responsive. A missing wrapper also fails rather than
 falling back to the unguarded launcher. The retry loop is bounded only for the
 test; it neither changes SysV nor establishes how a real system should report
 or rate-limit repeated failures.
+A further negative simulation runs a separate, unguarded boot graphics command
+with an already armed guard. Its simulated child remains responsive even though
+the protected GUI entry is blocked: protecting that entry alone cannot control
+an earlier or independent display user.
+In the separately inspected OpenPLi build source, the
+[bootlogo recipe](https://github.com/norhap/openpli-oe-core/blob/2875f36520013385b0e2be522e6405d89daacd03/meta-openpli/recipes-openpli/bootlogo/openpli-bootlogo.bb)
+registers an S-runlevel boot script which invokes `showiframe`. Its
+[generic implementation](https://github.com/norhap/openpli-oe-core/blob/2875f36520013385b0e2be522e6405d89daacd03/meta-openpli/recipes-multimedia/showiframe/showiframe/showiframe.c)
+opens the DVB video device and forks, so the caller's exit does not establish
+that the child has finished. The image's actual installed provider, startup
+order, other display users and hardware effects still need verification on the
+receiver. This simulation does not run that boot script or access video devices.
 The wrapper alone
 is therefore not a safe integration. The wrapper also arms
 the guard before starting a simulated framebuffer session, leaving it armed
