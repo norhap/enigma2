@@ -384,6 +384,11 @@ policy snapshot as permission. Separate process invocations test that an armed
 guard remains blocking without the one-shot request. The caller must select this
 entry every time; no SysV entry, boot script, update mechanism or receiver is
 changed, and persistence or exclusive display ownership is not established.
+A process test kills that entry while its wrapper and simulated GUI survive: a
+new entry is blocked by the busy guard. After the wrapper is also killed, the
+simulated GUI continues responding and another entry is blocked by the armed
+state. This does not stop surviving children, exercise real SysV respawn or
+prove that a physical display was released.
 The wrapper alone
 is therefore not a safe integration. The wrapper also arms
 the guard before starting a simulated framebuffer session, leaving it armed

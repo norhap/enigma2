@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 import select
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -372,6 +373,92 @@ class EglTrialGuardTest(unittest.TestCase):
 		self.assertEqual(result.returncode, 125, result.stderr)
 		self.assertIn("guard is armed", result.stderr)
 		self.assertFalse(events.exists())
+
+	def test_experimental_start_loss_keeps_respawns_blocked(self):
+		root = Path(self.temp.name)
+		gui = (
+			"from pathlib import Path\n"
+			"import os,sys,time\n"
+			"root = Path(sys.argv[1])\n"
+			"with (root / 'events').open('a') as events: events.write('gui\\n')\n"
+			"(root / 'gui-pid').write_text(str(os.getpid()))\n"
+			"(root / 'wrapper-pid').write_text(str(os.getppid()))\n"
+			"(root / 'gui-started').touch()\n"
+			"deadline = time.monotonic() + 25\n"
+			"while root.exists() and not (root / 'stop-gui').exists() and time.monotonic() < deadline:\n"
+			" if (root / 'probe').exists(): (root / 'active').write_text((root / 'probe').read_text())\n"
+			" time.sleep(0.01)\n"
+			"if root.exists(): (root / 'gui-ended').touch()\n"
+		)
+		command = [
+			sys.executable, str(EXPERIMENTAL_START), str(self.path), "--",
+			sys.executable, "-c", gui, str(root),
+		]
+
+		def probe(token):
+			(root / "probe").write_text(token)
+			deadline = time.monotonic() + 5
+			while not (root / "active").exists() or (root / "active").read_text() != token:
+				self.assertLess(time.monotonic(), deadline, "simulated GUI did not respond")
+				time.sleep(0.01)
+
+		process = None
+		with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as log:
+			try:
+				process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+				deadline = time.monotonic() + 8
+				while not (root / "gui-started").exists():
+					self.assertIsNone(process.poll(), "experimental startup exited before simulated GUI")
+					self.assertLess(time.monotonic(), deadline, "simulated GUI did not start")
+					time.sleep(0.01)
+				wrapper_pid = int((root / "wrapper-pid").read_text())
+				gui_pid = int((root / "gui-pid").read_text())
+				self.assertEqual(os.getpgid(wrapper_pid), process.pid)
+				self.assertEqual(os.getpgid(gui_pid), process.pid)
+				self.assertEqual((self.path / "state").read_bytes(), b"ARMED\n")
+
+				process.kill()
+				self.assertEqual(process.wait(timeout=5), -signal.SIGKILL)
+				probe("after-startup-loss")
+				result = subprocess.run(command, capture_output=True, text=True, timeout=8)
+				self.assertEqual(result.returncode, 125, result.stderr)
+				self.assertIn("Guard is busy", result.stderr)
+				self.assertEqual((root / "events").read_text().splitlines(), ["gui"])
+
+				self.assertEqual(os.getpgid(wrapper_pid), process.pid)
+				os.kill(wrapper_pid, signal.SIGKILL)
+				deadline = time.monotonic() + 5
+				while True:
+					try:
+						with guard.locked_guard(self.path) as lock:
+							self.assertTrue(lock.is_armed())
+						break
+					except BlockingIOError:
+						self.assertLess(time.monotonic(), deadline, "wrapper did not release its lock")
+						time.sleep(0.01)
+				probe("after-wrapper-loss")
+				result = subprocess.run(command, capture_output=True, text=True, timeout=8)
+				self.assertEqual(result.returncode, 125, result.stderr)
+				self.assertIn("guard is armed", result.stderr)
+				self.assertEqual((root / "events").read_text().splitlines(), ["gui"])
+				probe("after-retry")
+				self.assertEqual((self.path / "state").read_bytes(), b"ARMED\n")
+			finally:
+				(root / "stop-gui").touch()
+				if process is not None and process.poll() is None:
+					os.killpg(process.pid, signal.SIGKILL)
+					process.wait(timeout=5)
+				if (root / "gui-started").exists():
+					deadline = time.monotonic() + 5
+					while not (root / "gui-ended").exists() and time.monotonic() < deadline:
+						time.sleep(0.01)
+					if not (root / "gui-ended").exists():
+						gui_pid = int((root / "gui-pid").read_text())
+						try:
+							if os.getpgid(gui_pid) == process.pid:
+								os.kill(gui_pid, signal.SIGKILL)
+						except ProcessLookupError:
+							pass
 
 	def test_boot_check_cannot_track_forked_display_child(self):
 		root = Path(self.temp.name)
