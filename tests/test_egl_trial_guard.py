@@ -720,6 +720,143 @@ class EglTrialGuardTest(unittest.TestCase):
 						except ProcessLookupError:
 							pass
 
+	def test_simulated_coordinator_fault_can_arrive_after_last_check(self):
+		root = Path(self.temp.name)
+		gui_code = (
+			"from pathlib import Path\n"
+			"import os,sys,time\n"
+			"root = Path(sys.argv[1])\n"
+			"(root / 'gui-pid').write_text(str(os.getpid()))\n"
+			"(root / 'gui-started').touch()\n"
+			"deadline = time.monotonic() + 30\n"
+			"while root.exists() and not (root / 'stop-gui').exists() and time.monotonic() < deadline:\n"
+			" if (root / 'probe').exists(): (root / 'active').write_text((root / 'probe').read_text())\n"
+			" time.sleep(0.01)\n"
+			"if root.exists(): (root / 'gui-ended').touch()\n"
+		)
+		coordinator_code = (
+			"from pathlib import Path\n"
+			"import select,socket,subprocess,sys,time\n"
+			"boot_fd, gui_fd, tools, guard, root, child = sys.argv[1:]\n"
+			"root = Path(root)\n"
+			"sys.path.insert(0, tools)\n"
+			"import egl_trial_guard as g\n"
+			"def wait_for(name):\n"
+			" deadline = time.monotonic() + 10\n"
+			" while not (root / name).exists():\n"
+			"  if time.monotonic() >= deadline: raise TimeoutError(name)\n"
+			"  time.sleep(0.01)\n"
+			"with socket.socket(fileno=int(boot_fd)) as boot, socket.socket(fileno=int(gui_fd)) as gui:\n"
+			" if boot.recv(1) != b'S': raise ValueError('missing boot success')\n"
+			" boot.sendall(b'R')\n"
+			" if gui.recv(1) != b'A': raise ValueError('missing GUI request')\n"
+			" (root / 'before-drain').touch()\n"
+			" wait_for('release-drain')\n"
+			" readable, _, _ = select.select([boot], [], [], 0)\n"
+			" if readable:\n"
+			"  if boot.recv(1) != b'F': raise ValueError('unexpected boot message')\n"
+			"  boot.sendall(b'F')\n"
+			"  gui.sendall(b'X')\n"
+			"  sys.exit(0)\n"
+			" (root / 'drained').touch()\n"
+			" wait_for('release-start')\n"
+			" with g.locked_guard(guard) as lock:\n"
+			"  lock.arm()\n"
+			"  subprocess.Popen([sys.executable, '-c', child, str(root)], stdin=subprocess.DEVNULL, "
+			"stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+			"  gui.sendall(b'G')\n"
+			"  if boot.recv(1) != b'F': raise ValueError('missing boot failure')\n"
+			"  boot.sendall(b'F')\n"
+			"  if gui.recv(1) != b'A': raise ValueError('missing GUI retry')\n"
+			"  gui.sendall(b'X')\n"
+		)
+
+		def wait_for(path):
+			deadline = time.monotonic() + 5
+			while not path.exists():
+				self.assertLess(time.monotonic(), deadline, "timed out waiting for " + path.name)
+				time.sleep(0.01)
+
+		for timing in ("before", "after"):
+			with self.subTest(timing=timing):
+				directory = root / ("fault-" + timing)
+				directory.mkdir()
+				path = directory / "guard"
+				guard.provision(path)
+				boot_client, boot_server = socket.socketpair()
+				gui_client, gui_server = socket.socketpair()
+				boot_client.settimeout(5)
+				gui_client.settimeout(5)
+				with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as log:
+					try:
+						process = subprocess.Popen(
+							[sys.executable, "-c", coordinator_code, str(boot_server.fileno()),
+								str(gui_server.fileno()), str(TOOLS), str(path), str(directory), gui_code],
+							pass_fds=(boot_server.fileno(), gui_server.fileno()), start_new_session=True,
+							stdout=log, stderr=log,
+						)
+					except OSError:
+						boot_client.close()
+						gui_client.close()
+						raise
+					finally:
+						boot_server.close()
+						gui_server.close()
+					try:
+						boot_client.sendall(b'S')
+						self.assertEqual(boot_client.recv(1), b'R')
+						gui_client.sendall(b'A')
+						wait_for(directory / "before-drain")
+						if timing == "before":
+							boot_client.sendall(b'F')
+							(directory / "release-drain").touch()
+							self.assertEqual(boot_client.recv(1), b'F')
+							self.assertEqual(gui_client.recv(1), b'X')
+							self.assertEqual(process.wait(timeout=5), 0)
+							self.assertEqual((path / "state").read_bytes(), b"READY\n")
+							self.assertFalse((directory / "gui-started").exists())
+						else:
+							(directory / "release-drain").touch()
+							wait_for(directory / "drained")
+							boot_client.sendall(b'F')
+							self.assertFalse(select.select([boot_client], [], [], 0)[0])
+							self.assertFalse((directory / "gui-started").exists())
+							self.assertEqual((path / "state").read_bytes(), b"READY\n")
+							(directory / "release-start").touch()
+							self.assertEqual(gui_client.recv(1), b'G')
+							self.assertEqual(boot_client.recv(1), b'F')
+							wait_for(directory / "gui-started")
+							(directory / "probe").write_text("after-fault")
+							deadline = time.monotonic() + 5
+							while not (directory / "active").exists() or (directory / "active").read_text() != "after-fault":
+								self.assertLess(time.monotonic(), deadline, "simulated GUI did not respond")
+								time.sleep(0.01)
+							gui_client.sendall(b'A')
+							self.assertEqual(gui_client.recv(1), b'X')
+							self.assertEqual(process.wait(timeout=5), 0)
+							self.assertEqual((path / "state").read_bytes(), b"ARMED\n")
+					finally:
+						boot_client.close()
+						gui_client.close()
+						if process.poll() is None:
+							process.kill()
+							process.wait(timeout=5)
+						if process.returncode not in (0, -signal.SIGKILL):
+							log.seek(0)
+							print(log.read(), file=sys.stderr)
+						(directory / "stop-gui").touch()
+						if (directory / "gui-pid").exists():
+							deadline = time.monotonic() + 5
+							while not (directory / "gui-ended").exists() and time.monotonic() < deadline:
+								time.sleep(0.01)
+							if not (directory / "gui-ended").exists():
+								gui_pid = int((directory / "gui-pid").read_text())
+								try:
+									if os.getpgid(gui_pid) == process.pid:
+										os.kill(gui_pid, signal.SIGKILL)
+								except ProcessLookupError:
+									pass
+
 	def test_lost_trial_selector_can_bypass_armed_guard(self):
 		root = Path(self.temp.name)
 		selector = root / "trial-selected"

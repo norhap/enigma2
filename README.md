@@ -424,7 +424,13 @@ and cannot start another GUI through the still-armed guard. Requests and boot
 success are supplied by the test, not the actual S70 or SysV; messages can be
 lost before the coordinator observes them. This is not a production protocol,
 does not prove timely fault delivery or stopping a surviving GUI, and does not
-establish physical display recovery. Replacing
+establish physical display recovery. A further two-channel simulation tests a
+nonblocking check for pending S70 faults immediately before GUI startup. A
+fault queued before that check is processed and blocks startup, but a fault
+queued after the check can remain unacknowledged until after the simulated GUI
+starts. The coordinator then blocks a further request while the first GUI
+continues responding. These controlled interleavings do not test real S70 or
+prove that a final channel check closes the race. Replacing
 or rolling back the init configuration, boot scripts, selection and guard can
 bypass all checks; preventing that requires an independently enforced
 mechanism or operational restriction, which has not been established. S65,
