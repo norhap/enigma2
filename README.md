@@ -264,8 +264,12 @@ launcher, SysV init or physical framebuffer recovery.
 Other tests run actual launcher functions and the supervisor under the
 independent experimental wrapper, then kill the supervisor before or after
 approval while a simulated child remains alive. The launcher requests a restart,
-but another wrapper invocation blocks it. The wrapper also arms the guard before starting a simulated
-framebuffer session, leaving it armed after that session ends. The crash leaves
+but another wrapper invocation blocks it. However, a separate simulated test
+confirms that an internal restart within the already wrapped launcher bypasses
+the wrapper: simulated framebuffer starts while the orphan remains responsive.
+The wrapper alone is therefore not a safe integration. The wrapper also arms
+the guard before starting a simulated framebuffer session, leaving it armed
+after that session ends. The crash leaves
 the supervisor's cancellation FIFO behind and, before approval, its approval FIFO
 too, so the launcher cannot remove its temporary session directory. The wrapper
 is test-only; the actual launcher still has no guard and the tests do not

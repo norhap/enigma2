@@ -197,6 +197,9 @@ class EglTrialLauncherTest(unittest.TestCase):
 	def test_guarded_wrapper_blocks_restart_before_manual_approval(self):
 		self.run_guarded_supervisor_loss(approved=False)
 
+	def test_guarded_wrapper_does_not_block_internal_launcher_restart(self):
+		self.run_guarded_supervisor_loss(approved=True, internal_restart=True)
+
 	def test_guarded_wrapper_blocks_backdrop_and_gui_before_start(self):
 		self.make_executable(
 			"showiframe",
@@ -252,7 +255,7 @@ class EglTrialLauncherTest(unittest.TestCase):
 				self.assertIn("[EGL guard wrapper] Cannot start or wait:", result.stderr)
 				self.assertFalse(events.exists())
 
-	def run_guarded_supervisor_loss(self, approved):
+	def run_guarded_supervisor_loss(self, approved, internal_restart=False):
 		self.make_executable(
 			"egl_trial_supervisor.py",
 			'#!/bin/sh\nprintf "%s\\n" "$$" > "$sysconfdir/supervisor-pid"\n'
@@ -284,6 +287,14 @@ class EglTrialLauncherTest(unittest.TestCase):
 		functions = "\n".join(launcher_function(name) for name in ("prepare_egl_trial", "finish_egl_trial", "run_enigma"))
 		start = functions + "\nprepare_egl_trial; (run_enigma)"
 		trial = functions + "\nprepare_egl_trial; (run_enigma); RET=$?; echo supervisor_status=$RET; finish_egl_trial; echo result=$RET"
+		if internal_restart:
+			trial += (
+				'; if [ "$RET" -eq 3 ]; then '
+				': > "$sysconfdir/probe-child"; i=0; '
+				'while [ ! -f "$sysconfdir/child-active" ]; do '
+				'[ "$i" -lt 500 ] || exit 1; i=$((i + 1)); sleep 0.01; done; '
+				'prepare_egl_trial; (run_enigma); fi'
+			)
 		env = os.environ.copy()
 		env.update({
 			"bindir": str(self.bin), "sysconfdir": str(self.root),
@@ -338,6 +349,10 @@ class EglTrialLauncherTest(unittest.TestCase):
 				supervisor_pid = int((self.root / "supervisor-pid").read_text())
 				os.kill(supervisor_pid, signal.SIGKILL)
 				self.assertEqual(process.wait(timeout=8), 0)
+				if internal_restart:
+					self.assertTrue((self.root / "child-active").exists())
+					self.assertTrue(framebuffer.exists(), "internal simulated framebuffer did not start")
+					framebuffer.unlink()
 				(self.root / "probe-child").touch()
 				deadline = time.monotonic() + 5
 				while not (self.root / "child-active").exists():
