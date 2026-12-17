@@ -430,7 +430,15 @@ fault queued before that check is processed and blocks startup, but a fault
 queued after the check can remain unacknowledged until after the simulated GUI
 starts. The coordinator then blocks a further request while the first GUI
 continues responding. These controlled interleavings do not test real S70 or
-prove that a final channel check closes the race. Replacing
+prove that a final channel check closes the race.
+A separate test represents a post-approval fault by sending the existing
+manual cancellation signal to the actual trial supervisor under the guard
+wrapper. The direct simulated GUI stops, including when it ignores SIGTERM and
+the supervisor escalates to SIGKILL, but its simulated display descendant
+continues responding. The guard stays armed and blocks another wrapped start.
+The test does not connect S70 or the coordinator to cancellation, stop all
+descendants, prove hardware release or enable automatic framebuffer recovery.
+Replacing
 or rolling back the init configuration, boot scripts, selection and guard can
 bypass all checks; preventing that requires an independently enforced
 mechanism or operational restriction, which has not been established. S65,

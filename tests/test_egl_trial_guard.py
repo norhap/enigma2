@@ -1,3 +1,4 @@
+import errno
 import os
 from pathlib import Path
 import select
@@ -16,6 +17,7 @@ TOOLS = Path(__file__).resolve().parents[1] / "tools"
 WRAPPER = TOOLS / "egl_trial_guarded_launch.py"
 BOOT_POLICY = TOOLS / "egl_trial_boot_policy.py"
 EXPERIMENTAL_START = TOOLS / "egl_trial_experimental_start.py"
+SUPERVISOR = TOOLS / "egl_trial_supervisor.py"
 if os.name == "posix":
 	sys.path.insert(0, str(TOOLS))
 	import egl_trial_guard as guard
@@ -854,6 +856,143 @@ class EglTrialGuardTest(unittest.TestCase):
 								try:
 									if os.getpgid(gui_pid) == process.pid:
 										os.kill(gui_pid, signal.SIGKILL)
+								except ProcessLookupError:
+									pass
+
+	def test_simulated_post_approval_fault_cancels_direct_child_but_not_descendant(self):
+		root = Path(self.temp.name)
+		descendant_code = (
+			"from pathlib import Path\n"
+			"import os,sys,time\n"
+			"root = Path(sys.argv[1])\n"
+			"(root / 'descendant-pid').write_text(str(os.getpid()))\n"
+			"(root / 'descendant-started').touch()\n"
+			"deadline = time.monotonic() + 30\n"
+			"while root.exists() and not (root / 'stop-descendant').exists() and time.monotonic() < deadline:\n"
+			" if (root / 'probe').exists(): (root / 'active').write_text((root / 'probe').read_text())\n"
+			" time.sleep(0.01)\n"
+			"if root.exists(): (root / 'descendant-ended').touch()\n"
+		)
+		gui_code = (
+			"from pathlib import Path\n"
+			"import os,signal,subprocess,sys,time\n"
+			"root, mode, descendant = sys.argv[1:]\n"
+			"root = Path(root)\n"
+			"if mode == 'ignore': signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+			"(root / 'gui-pid').write_text(str(os.getpid()))\n"
+			"subprocess.Popen([sys.executable, '-c', descendant, str(root)], stdin=subprocess.DEVNULL, "
+			"stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+			"fd = int(os.environ['E2EGL_CONFIRM_FD'])\n"
+			"os.write(fd, b'\\x01')\n"
+			"assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'\n"
+			"(root / 'gui-ready').touch()\n"
+			"time.sleep(30)\n"
+		)
+
+		def wait_for(path):
+			deadline = time.monotonic() + 8
+			while not path.exists():
+				self.assertLess(time.monotonic(), deadline, "timed out waiting for " + path.name)
+				time.sleep(0.01)
+
+		def write_fifo(path):
+			deadline = time.monotonic() + 5
+			while True:
+				try:
+					fd = os.open(path, os.O_WRONLY | os.O_NONBLOCK)
+					break
+				except OSError as error:
+					if error.errno != errno.ENXIO or time.monotonic() >= deadline:
+						raise
+					time.sleep(0.01)
+			try:
+				self.assertEqual(os.write(fd, b"\x01"), 1)
+			finally:
+				os.close(fd)
+
+		def probe(directory, token):
+			(directory / "probe").write_text(token)
+			deadline = time.monotonic() + 5
+			while not (directory / "active").exists() or (directory / "active").read_text() != token:
+				self.assertLess(time.monotonic(), deadline, "simulated descendant did not respond")
+				time.sleep(0.01)
+
+		for mode in ("cooperative", "ignore"):
+			with self.subTest(mode=mode):
+				directory = root / ("revocation-" + mode)
+				directory.mkdir()
+				state = directory / "supervisor-state"
+				state.mkdir(mode=0o700)
+				path = directory / "guard"
+				guard.provision(path)
+				env = os.environ.copy()
+				env["E2EGL_SUPERVISOR_STATE_DIR"] = str(state)
+				with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as log:
+					process = subprocess.Popen(
+						[sys.executable, str(WRAPPER), str(path), "--", sys.executable, str(SUPERVISOR),
+							"--manual-confirm", "10", sys.executable, "-c", gui_code,
+							str(directory), mode, descendant_code],
+						stdout=log, stderr=log, env=env, start_new_session=True,
+					)
+					try:
+						wait_for(directory / "gui-ready")
+						wait_for(directory / "descendant-started")
+						wait_for(state / "approve")
+						gui_pid = int((directory / "gui-pid").read_text())
+						descendant_pid = int((directory / "descendant-pid").read_text())
+						self.assertEqual(os.getpgid(gui_pid), process.pid)
+						self.assertEqual(os.getpgid(descendant_pid), process.pid)
+						write_fifo(state / "approve")
+						wait_for(state / "confirmed")
+						probe(directory, "before-fault")
+
+						write_fifo(state / "cancel")
+						status = process.wait(timeout=8)
+						log.seek(0)
+						output = log.read()
+						self.assertEqual(status, 124, output)
+						self.assertIn("Manual cancellation requested", output)
+						if mode == "ignore":
+							self.assertIn("Child did not stop after SIGTERM; sending SIGKILL", output)
+						else:
+							self.assertNotIn("Child did not stop after SIGTERM", output)
+						with self.assertRaises(ProcessLookupError):
+							os.kill(gui_pid, 0)
+						probe(directory, "after-fault")
+						with guard.locked_guard(path) as lock:
+							self.assertTrue(lock.is_armed())
+						retry_event = directory / "retry-gui"
+						retry = subprocess.run(
+							[sys.executable, str(WRAPPER), str(path), "--", sys.executable, "-c",
+								"from pathlib import Path; import sys; Path(sys.argv[1]).touch()", str(retry_event)],
+							capture_output=True, text=True, timeout=5,
+						)
+						self.assertEqual(retry.returncode, 125, retry.stderr)
+						self.assertIn("guard is armed", retry.stderr)
+						self.assertFalse(retry_event.exists())
+						probe(directory, "after-retry")
+					finally:
+						(directory / "stop-descendant").touch()
+						if process.poll() is None:
+							try:
+								if os.getpgid(process.pid) == process.pid:
+									os.killpg(process.pid, signal.SIGKILL)
+							except ProcessLookupError:
+								pass
+							process.wait(timeout=5)
+						if process.returncode not in (124, -signal.SIGKILL):
+							log.seek(0)
+							print(log.read(), file=sys.stderr)
+						if (directory / "descendant-pid").exists():
+							deadline = time.monotonic() + 5
+							while not (directory / "descendant-ended").exists() and time.monotonic() < deadline:
+								time.sleep(0.01)
+						for pid_file in (directory / "gui-pid", directory / "descendant-pid"):
+							if pid_file.exists():
+								pid = int(pid_file.read_text())
+								try:
+									if os.getpgid(pid) == process.pid:
+										os.kill(pid, signal.SIGKILL)
 								except ProcessLookupError:
 									pass
 
