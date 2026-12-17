@@ -19,6 +19,11 @@ FONT = None
 
 
 class EglTrialGraphicsTest(unittest.TestCase):
+	def fail_with_trial_output(self, error, log):
+		size = os.fstat(log.fileno()).st_size
+		output = os.pread(log.fileno(), min(size, 65536), max(0, size - 65536))
+		self.fail("%s\nTrial output (last 65536 bytes):\n%s" % (error, output.decode("utf-8", errors="replace")))
+
 	def wait_for(self, path, process, timeout=25):
 		deadline = time.monotonic() + timeout
 		while not path.exists():
@@ -41,6 +46,22 @@ class EglTrialGraphicsTest(unittest.TestCase):
 			os.write(fd, b"\x01")
 		finally:
 			os.close(fd)
+
+	@unittest.skipUnless(os.name == "posix", "requires POSIX pread")
+	def test_early_exit_reports_trial_output(self):
+		with tempfile.TemporaryDirectory() as state, tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as log:
+			process = subprocess.Popen(
+				[sys.executable, "-c", "import sys; print('simulated graphics failure', flush=True); sys.exit(42)"],
+				stdout=log, stderr=subprocess.STDOUT,
+			)
+			process.wait(timeout=5)
+			with self.assertRaises(AssertionError) as failure:
+				try:
+					self.wait_for(Path(state) / "approve", process)
+				except AssertionError as error:
+					self.fail_with_trial_output(error, log)
+			self.assertIn("graphics test exited before approve", str(failure.exception))
+			self.assertIn("simulated graphics failure", str(failure.exception))
 
 	def test_stop_signal_exit_policy(self):
 		if EXECUTABLE is None:
@@ -108,7 +129,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 		for scenario in ("approve", "revoke", "resolution", "approved-resolution", "approved-closed", "approved-present-failure", "approved-stop-failure",
 			"approved-local-stop-succeeded", "approved-local-stop-failed", "approved-local-stop-timeout",
 			"cancel-ready", "approved-cancel"):
-			with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as state, tempfile.TemporaryFile(mode="w+t") as log:
+			with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as state, tempfile.TemporaryFile(mode="w+t", encoding="utf-8", errors="replace") as log:
 				root = Path(state)
 				env = os.environ.copy()
 				env["E2EGL_SUPERVISOR_STATE_DIR"] = state
@@ -181,6 +202,8 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					self.assertIn(expected[scenario], output)
 					self.assertEqual((root / "confirmed").exists(), approved)
 					self.assertFalse((root / "cancel").exists())
+				except (AssertionError, subprocess.TimeoutExpired) as error:
+					self.fail_with_trial_output(error, log)
 				finally:
 					if process.poll() is None:
 						process.terminate()
