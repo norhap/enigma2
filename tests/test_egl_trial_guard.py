@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 import select
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,7 @@ from unittest import mock
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 WRAPPER = TOOLS / "egl_trial_guarded_launch.py"
 BOOT_POLICY = TOOLS / "egl_trial_boot_policy.py"
+EXPERIMENTAL_START = TOOLS / "egl_trial_experimental_start.py"
 if os.name == "posix":
 	sys.path.insert(0, str(TOOLS))
 	import egl_trial_guard as guard
@@ -288,6 +290,88 @@ class EglTrialGuardTest(unittest.TestCase):
 				self.assertEqual(result.returncode, 125, result.stderr)
 				self.assertIn("[EGL boot policy]", result.stderr)
 				self.assertEqual(result.stdout, "")
+
+	def test_experimental_start_remains_guarded_without_one_shot_request(self):
+		root = Path(self.temp.name)
+		request = root / "one-shot-request"
+		request.touch()
+		events = root / "events"
+		gui = (
+			"from pathlib import Path\n"
+			"import os,sys\n"
+			"assert os.environ.get('E2EGL_GUARDED_SINGLE_PASS') == '1'\n"
+			"assert Path(sys.argv[1]).read_bytes() == b'ARMED\\n'\n"
+			"with Path(sys.argv[2]).open('a') as events: events.write('gui\\n')\n"
+		)
+		command = [
+			sys.executable, str(EXPERIMENTAL_START), str(self.path), "--",
+			sys.executable, "-c", gui, str(self.path / "state"), str(events),
+		]
+		env = os.environ.copy()
+		env["EGL_TRIAL_REQUEST"] = str(request)
+		result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=8)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertEqual(events.read_text().splitlines(), ["gui"])
+		request.unlink()
+		env.pop("EGL_TRIAL_REQUEST")
+		result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=8)
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("guard is armed", result.stderr)
+		self.assertEqual(events.read_text().splitlines(), ["gui"])
+		self.assertEqual((self.path / "state").read_bytes(), b"ARMED\n")
+
+	def test_experimental_start_does_not_fallback_when_helpers_fail(self):
+		root = Path(self.temp.name)
+		tools = root / "isolated-tools"
+		tools.mkdir()
+		shutil.copy2(EXPERIMENTAL_START, tools / EXPERIMENTAL_START.name)
+		events = root / "events"
+		gui = "from pathlib import Path; import sys; Path(sys.argv[1]).touch()"
+		command = [
+			sys.executable, str(tools / EXPERIMENTAL_START.name), str(self.path), "--",
+			sys.executable, "-c", gui, str(events),
+		]
+		result = subprocess.run(command, capture_output=True, text=True, timeout=8)
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("Boot policy failed", result.stderr)
+		self.assertFalse(events.exists())
+
+		(tools / BOOT_POLICY.name).write_text("print('ALLOW_BOOTLOGO')\n", encoding="utf-8")
+		result = subprocess.run(command, capture_output=True, text=True, timeout=8)
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("Invalid boot policy decision", result.stderr)
+		self.assertFalse(events.exists())
+
+		shutil.copy2(BOOT_POLICY, tools / BOOT_POLICY.name)
+		shutil.copy2(TOOLS / "egl_trial_guard.py", tools / "egl_trial_guard.py")
+		result = subprocess.run(command, capture_output=True, text=True, timeout=8)
+		self.assertNotEqual(result.returncode, 0, result.stderr)
+		self.assertIn("egl_trial_guarded_launch.py", result.stderr)
+		self.assertFalse(events.exists())
+		self.assertEqual((self.path / "state").read_bytes(), b"READY\n")
+
+	def test_experimental_start_rechecks_guard_after_policy(self):
+		root = Path(self.temp.name)
+		tools = root / "race-tools"
+		tools.mkdir()
+		for source in (EXPERIMENTAL_START, WRAPPER, TOOLS / "egl_trial_guard.py"):
+			shutil.copy2(source, tools / source.name)
+		(tools / BOOT_POLICY.name).write_text(
+			"import sys\nimport egl_trial_guard as g\n"
+			"with g.locked_guard(sys.argv[1]) as lock: lock.arm()\n"
+			"print('OMIT_BOOTLOGO')\n",
+			encoding="utf-8",
+		)
+		events = root / "race-events"
+		gui = "from pathlib import Path; import sys; Path(sys.argv[1]).touch()"
+		result = subprocess.run(
+			[sys.executable, str(tools / EXPERIMENTAL_START.name), str(self.path), "--",
+				sys.executable, "-c", gui, str(events)],
+			capture_output=True, text=True, timeout=8,
+		)
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("guard is armed", result.stderr)
+		self.assertFalse(events.exists())
 
 	def test_boot_check_cannot_track_forked_display_child(self):
 		root = Path(self.temp.name)

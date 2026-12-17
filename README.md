@@ -374,6 +374,16 @@ be selected independently of the request and fail closed on any error or missing
 policy tool; normal boot remains a separate, unchanged path. The output is
 never permission to start graphics, and this prototype does not enforce the
 decision, establish persistent policy selection or validate receiver storage.
+`tools/egl_trial_experimental_start.py` is another non-installed,
+simulation-only prototype. It requires the exact `OMIT_BOOTLOGO` decision from
+the adjacent policy tool before starting a simulated command through the
+adjacent guarded wrapper. A policy error, missing policy or unexpected decision
+blocks the command; a missing wrapper also cannot fall back to an unguarded
+command. The wrapper rechecks and arms the guard rather than treating the
+policy snapshot as permission. Separate process invocations test that an armed
+guard remains blocking without the one-shot request. The caller must select this
+entry every time; no SysV entry, boot script, update mechanism or receiver is
+changed, and persistence or exclusive display ownership is not established.
 The wrapper alone
 is therefore not a safe integration. The wrapper also arms
 the guard before starting a simulated framebuffer session, leaving it armed
