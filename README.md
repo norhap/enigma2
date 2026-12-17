@@ -287,6 +287,13 @@ supervisor die, before and after approval. Although the guard remains armed and
 the orphaned child responds, the actual backdrop block and launcher functions
 start simulated backdrop and framebuffer processes. This models a bypass of the
 wrapper, not an actual SysV respawn: the full launcher and receiver are not run.
+A separate test-only init simulation always invokes the protected wrapper and
+retries twice after it is killed. Both retries encounter the armed guard before
+the actual backdrop block or simulated GUI can start again, while the first
+simulated GUI is still responsive. A missing wrapper also fails rather than
+falling back to the unguarded launcher. The retry loop is bounded only for the
+test; it neither changes SysV nor establishes how a real system should report
+or rate-limit repeated failures.
 The wrapper alone
 is therefore not a safe integration. The wrapper also arms
 the guard before starting a simulated framebuffer session, leaving it armed

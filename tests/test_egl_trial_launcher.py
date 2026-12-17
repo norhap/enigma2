@@ -313,6 +313,98 @@ class EglTrialLauncherTest(unittest.TestCase):
 				self.assertIn("[EGL guard wrapper] Cannot start or wait:", result.stderr)
 				self.assertFalse(events.exists())
 
+	def test_simulated_init_always_retries_protected_entry(self):
+		self.make_executable("showiframe", '#!/bin/sh\nprintf "backdrop\\n" >> "$sysconfdir/events"\n')
+		self.make_executable(
+			"enigma2",
+			"#!/usr/bin/env python3\n"
+			"from pathlib import Path\n"
+			"import os,time\n"
+			"root = Path(os.environ['sysconfdir'])\n"
+			"with (root / 'events').open('a') as events: events.write('gui\\n')\n"
+			"(root / 'child-pid').write_text(str(os.getpid()))\n"
+			"(root / 'child-started').touch()\n"
+			"deadline = time.monotonic() + 30\n"
+			"while root.exists() and not (root / 'stop-child').exists() and time.monotonic() < deadline:\n"
+			" if (root / 'probe-child').exists(): (root / 'child-active').touch()\n"
+			" time.sleep(0.01)\n"
+			"if root.exists(): (root / 'child-ended').touch()\n",
+		)
+		data = self.root / "share" / "enigma2"
+		data.mkdir(parents=True)
+		(data / "backdrop.mvi").touch()
+		path = self.root / "guard"
+		guard.provision(path)
+		launcher = launcher_backdrop() + "\n" + launcher_function("run_enigma") + "\n(run_enigma)"
+		init = (
+			'i=0; while [ "$i" -lt 3 ]; do '
+			'"$TRIAL_TEST_PYTHON" "$TRIAL_TEST_WRAPPER" "$TRIAL_TEST_GUARD" -- sh -c "$TRIAL_TEST_LAUNCHER" & '
+			'pid=$!; if [ "$i" -eq 0 ]; then printf "%s\\n" "$pid" > "$SIM_FIRST_PID"; fi; '
+			'wait "$pid"; status=$?; printf "%s\\n" "$status" >> "$SIM_STATUS"; '
+			'i=$((i + 1)); done; exit "$status"'
+		)
+		env = os.environ.copy()
+		env.update({
+			"bindir": str(self.bin), "sysconfdir": str(self.root), "datadir": str(data.parent),
+			"EGL_TRIAL_DIR": "", "COREDUMP_ENABLED": "0", "GST_DIAGNOSTICS": "0",
+			"FILE": "", "LIBS": "", "DEBUG_LVL": "3", "DEBUG_TIME": "2",
+			"TRIAL_TEST_PYTHON": sys.executable, "TRIAL_TEST_WRAPPER": str(GUARDED_LAUNCH),
+			"TRIAL_TEST_GUARD": str(path), "TRIAL_TEST_LAUNCHER": launcher,
+			"SIM_FIRST_PID": str(self.root / "wrapper-pid"), "SIM_STATUS": str(self.root / "statuses"),
+		})
+		process = None
+		with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as log:
+			try:
+				process = subprocess.Popen(
+					["sh", "-c", init], env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+				)
+				deadline = time.monotonic() + 8
+				pid_file = self.root / "wrapper-pid"
+				while not (self.root / "child-started").exists() or not pid_file.exists() or not pid_file.read_text().strip():
+					self.assertIsNone(process.poll(), "simulated init exited before graphics started")
+					self.assertLess(time.monotonic(), deadline, "simulated graphics did not start")
+					time.sleep(0.01)
+				wrapper_pid = int(pid_file.read_text())
+				self.assertEqual(os.getpgid(wrapper_pid), process.pid)
+				os.kill(wrapper_pid, signal.SIGKILL)
+				self.assertEqual(process.wait(timeout=8), 125)
+				self.assertEqual((self.root / "statuses").read_text().splitlines(), ["137", "125", "125"])
+				(self.root / "probe-child").touch()
+				deadline = time.monotonic() + 5
+				while not (self.root / "child-active").exists():
+					self.assertLess(time.monotonic(), deadline, "orphaned child did not respond")
+					time.sleep(0.01)
+				self.assertEqual((self.root / "events").read_text().splitlines(), ["backdrop", "gui"])
+				self.assertEqual((path / "state").read_bytes(), b"ARMED\n")
+				log.seek(0)
+				self.assertEqual(log.read().count("guard is armed"), 2)
+
+				missing_env = env.copy()
+				missing_env["TRIAL_TEST_WRAPPER"] = str(self.root / "missing-wrapper.py")
+				missing_env["SIM_FIRST_PID"] = str(self.root / "missing-pid")
+				missing_env["SIM_STATUS"] = str(self.root / "missing-statuses")
+				result = subprocess.run(["sh", "-c", init], env=missing_env, capture_output=True, text=True, timeout=8)
+				self.assertEqual(result.returncode, 2, result.stderr)
+				self.assertEqual((self.root / "missing-statuses").read_text().splitlines(), ["2", "2", "2"])
+				self.assertIn("missing-wrapper.py", result.stderr)
+				self.assertEqual((self.root / "events").read_text().splitlines(), ["backdrop", "gui"])
+			finally:
+				(self.root / "stop-child").touch()
+				if process is not None and process.poll() is None:
+					os.killpg(process.pid, signal.SIGKILL)
+					process.wait(timeout=5)
+				if (self.root / "child-started").exists():
+					deadline = time.monotonic() + 5
+					while not (self.root / "child-ended").exists() and time.monotonic() < deadline:
+						time.sleep(0.01)
+					if not (self.root / "child-ended").exists():
+						child_pid = int((self.root / "child-pid").read_text())
+						try:
+							if os.getpgid(child_pid) == process.pid:
+								os.kill(child_pid, signal.SIGKILL)
+						except ProcessLookupError:
+							pass
+
 	def run_guarded_supervisor_loss(self, approved, internal_restart=False, single_pass=False, wrapper_loss=False, unguarded_respawn=False):
 		self.make_executable(
 			"egl_trial_supervisor.py",
