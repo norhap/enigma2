@@ -1112,6 +1112,75 @@ class EglTrialGuardTest(unittest.TestCase):
 								except ProcessLookupError:
 									pass
 
+	def test_simulated_cgroup_snapshot_misses_late_member_and_migration(self):
+		process_code = (
+			"import sys\n"
+			"print('ready', flush=True)\n"
+			"for line in sys.stdin:\n"
+			" print(line.strip(), flush=True)\n"
+		)
+
+		def receive(process, expected):
+			readable, _, _ = select.select([process.stdout], [], [], 5)
+			self.assertTrue(readable, "simulated process did not respond")
+			self.assertEqual(process.stdout.readline().strip(), expected)
+
+		def start(processes):
+			process = subprocess.Popen(
+				[sys.executable, "-u", "-c", process_code],
+				stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+			)
+			processes.append(process)
+			receive(process, "ready")
+			return process
+
+		def probe(process):
+			process.stdin.write("alive\n")
+			process.stdin.flush()
+			receive(process, "alive")
+
+		for mode in ("late-member", "migration"):
+			with self.subTest(mode=mode):
+				path = Path(self.temp.name) / ("snapshot-" + mode)
+				guard.provision(path)
+				with guard.locked_guard(path) as lock:
+					lock.arm()
+				processes = []
+				try:
+					gui = start(processes)
+					members = {gui.pid: gui}
+					if mode == "late-member":
+						snapshot = list(members.values())
+						survivor = start(processes)
+						members[survivor.pid] = survivor
+					else:
+						survivor = members.pop(gui.pid)
+						snapshot = list(members.values())
+
+					for process in snapshot:
+						process.terminate()
+						process.wait(timeout=5)
+						members.pop(process.pid)
+					self.assertEqual(members, {survivor.pid: survivor} if mode == "late-member" else {})
+					probe(survivor)
+					with guard.locked_guard(path) as lock:
+						self.assertTrue(lock.is_armed())
+					retry_event = Path(self.temp.name) / ("snapshot-retry-" + mode)
+					retry = subprocess.run(
+						[sys.executable, str(WRAPPER), str(path), "--", sys.executable, "-c",
+							"from pathlib import Path; import sys; Path(sys.argv[1]).touch()", str(retry_event)],
+						capture_output=True, text=True, timeout=5,
+					)
+					self.assertEqual(retry.returncode, 125, retry.stderr)
+					self.assertIn("guard is armed", retry.stderr)
+					self.assertFalse(retry_event.exists())
+					probe(survivor)
+				finally:
+					for process in processes:
+						if process.poll() is None:
+							process.kill()
+						process.communicate(timeout=5)
+
 	def test_lost_trial_selector_can_bypass_armed_guard(self):
 		root = Path(self.temp.name)
 		selector = root / "trial-selected"

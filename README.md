@@ -495,6 +495,14 @@ yet as a complete containment or recovery solution. Any future experiment must
 first establish target support and permissions, handle launch and cleanup races,
 and protect all graphics entry points. It must not automatically disarm the
 guard or restart framebuffer merely because the group appears empty.
+An additional test models membership in memory, using real harmless subprocesses
+but no cgroup mount. It takes a cleanup snapshot before adding a modeled late
+member, or after removing a modeled migrated process. It checks that signaling
+only the snapshot leaves a responding process, even when modeled membership is
+empty, and that the actual armed guard blocks a wrapped retry. The processes
+are independent test children: fork inheritance, cgroup migration, kernel
+enumeration and PID reuse are not exercised. This controlled model demonstrates
+neither a kernel behavior test nor a safe cleanup algorithm.
 Replacing
 or rolling back the init configuration, boot scripts, selection and guard can
 bypass all checks; preventing that requires an independently enforced
