@@ -503,6 +503,15 @@ empty, and that the actual armed guard blocks a wrapped retry. The processes
 are independent test children: fork inheritance, cgroup migration, kernel
 enumeration and PID reuse are not exercised. This controlled model demonstrates
 neither a kernel behavior test nor a safe cleanup algorithm.
+Another test models PID reuse with a synthetic process registry and a mocked
+signal operation: an unchanged identity reaches the intended target, and a
+replacement after the original exits and is reaped but before the identity
+check is rejected. If replacement instead
+occurs after the check but before the simulated signal, the signal reaches the
+unrelated replacement. The actual guard stays armed and blocks wrapped retries
+in all three cases. No operating-system PID is reused or signaled by that
+model; it shows the check-to-signal race, not a measured kernel occurrence or
+a safe method for signaling processes.
 Replacing
 or rolling back the init configuration, boot scripts, selection and guard can
 bypass all checks; preventing that requires an independently enforced

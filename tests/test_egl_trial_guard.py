@@ -1181,6 +1181,44 @@ class EglTrialGuardTest(unittest.TestCase):
 							process.kill()
 						process.communicate(timeout=5)
 
+	def test_simulated_pid_reuse_after_identity_check_targets_wrong_process(self):
+		for timing, expected in (("no-reuse", "graphics"), ("before-check", None), ("after-check", "unrelated")):
+			with self.subTest(timing=timing):
+				path = Path(self.temp.name) / ("pid-reuse-" + timing)
+				guard.provision(path)
+				with guard.locked_guard(path) as lock:
+					lock.arm()
+
+				pid = 401
+				registry = {pid: "graphics"}
+				snapshot_identity = registry[pid]
+				signal_by_pid = mock.Mock(side_effect=registry.pop)
+				if timing == "before-check":
+					registry[pid] = "unrelated"
+				identity_matches = registry.get(pid) == snapshot_identity
+				if timing == "after-check":
+					registry[pid] = "unrelated"
+				stopped = signal_by_pid(pid) if identity_matches else None
+
+				self.assertEqual(stopped, expected)
+				if timing == "before-check":
+					signal_by_pid.assert_not_called()
+					self.assertEqual(registry[pid], "unrelated")
+				else:
+					signal_by_pid.assert_called_once_with(pid)
+					self.assertNotIn(pid, registry)
+				with guard.locked_guard(path) as lock:
+					self.assertTrue(lock.is_armed())
+				retry_event = Path(self.temp.name) / ("pid-reuse-retry-" + timing)
+				retry = subprocess.run(
+					[sys.executable, str(WRAPPER), str(path), "--", sys.executable, "-c",
+						"from pathlib import Path; import sys; Path(sys.argv[1]).touch()", str(retry_event)],
+					capture_output=True, text=True, timeout=5,
+				)
+				self.assertEqual(retry.returncode, 125, retry.stderr)
+				self.assertIn("guard is armed", retry.stderr)
+				self.assertFalse(retry_event.exists())
+
 	def test_lost_trial_selector_can_bypass_armed_guard(self):
 		root = Path(self.temp.name)
 		selector = root / "trial-selected"
