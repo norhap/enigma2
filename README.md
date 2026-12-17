@@ -455,6 +455,46 @@ inspected build-source defconfig enables `CONFIG_CGROUPS` but disables
 snapshot does not provide an existing cgroup containment mechanism for the
 trial. It does not rule out other kernel capabilities or a separately designed
 configuration, and no cgroup was mounted, created or tested on the receiver.
+
+The Duo 4K SE build recipe points to the Vu+ `stblinux-4.1-1.17` source
+[archive](https://downloads.openpli.org/archive/vuplus/stblinux-4.1-1.17.tar.bz2)
+(SHA-256 `18ecc79522f6b975c96cca7975eb31db93d2e8cfea6755451bba0a1a28feb0bd`).
+Inspection of that verified archive gives the following source-level evidence,
+not proof that the installed kernel was built from it or behaves identically:
+
+- `linux/kernel/cgroup.c` (`parse_cgroupfs_options` and `cgroup_mount`) accepts
+  an explicitly empty, named legacy hierarchy: `none` selects no controllers
+  and `name=` supplies the required name. Thus an empty `/proc/cgroups` does
+  not by itself rule out such a hierarchy. Successful mounting on the receiver
+  and its operational prerequisites remain untested.
+- `linux/Documentation/cgroups/cgroups.txt` sections 1.3 and 2.2 describe
+  inherited membership at fork and migration using `tasks` or `cgroup.procs`;
+  `linux/kernel/fork.c` and `cgroup_post_fork` in `cgroup.c` implement the fork
+  integration. Starting a launcher inside the group before it creates graphics
+  descendants could track descendants that call `setsid()`, provided they
+  remain in that cgroup. Group membership is distinct from a process group.
+- The same documentation and `__cgroup_procs_write` in `cgroup.c` show that
+  migration is possible with appropriate filesystem and task permissions. A
+  privileged participant able to write to another cgroup can move out;
+  membership alone is not a security boundary. Attaching an already running
+  process is also not a substitute for placing it before descendants start.
+- The legacy core files listed in `cgroup_legacy_base_files` include `tasks`,
+  `cgroup.procs`, `notify_on_release` and `release_agent`, but no atomic
+  `cgroup.kill` operation. Enumerating PIDs and signalling them separately
+  requires its own race-safe design, including concurrent forks, PID reuse,
+  possible child cgroups and migration. A release notification can follow
+  migration as well as exit and is not proof that graphics users died.
+- The inspected build defconfig disables `CONFIG_CGROUP_FREEZER`, while
+  `linux/init/Kconfig` describes it as a separate controller for freezing
+  tasks. Neither that source defconfig nor the source alone establishes the
+  installed configuration. A freezer, even if available, would not by itself
+  prove process termination or release of display hardware.
+
+Therefore a named hierarchy is worth investigating as process accounting, not
+yet as a complete containment or recovery solution. Any future experiment must
+first establish target support and permissions, handle launch and cleanup races,
+and protect all graphics entry points. It must not automatically disarm the
+guard or restart framebuffer merely because the group appears empty.
 Replacing
 or rolling back the init configuration, boot scripts, selection and guard can
 bypass all checks; preventing that requires an independently enforced
