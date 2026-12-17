@@ -340,6 +340,13 @@ that all relevant users have stopped and the hardware has released the display.
 Until such evidence and a durable recovery transition are defined and tested,
 an armed or uncertain state must remain blocked; neither process exit nor reboot
 alone is treated here as proof of hardware recovery.
+Test-only boot checks show that holding the guard and requiring READY before
+simulated console, video and bootlogo actions blocks them when the guard is
+armed, invalid, missing or busy. However, another simulation shows why this is
+not yet a safe handoff: a boot command can fork a responsive child and exit;
+after the check releases its lock, the experimental EGL wrapper can arm the
+guard and start while that child is still active. These tests do not execute
+S65 or S70, establish physical display ownership, or implement a boot gate.
 The wrapper alone
 is therefore not a safe integration. The wrapper also arms
 the guard before starting a simulated framebuffer session, leaving it armed

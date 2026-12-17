@@ -114,6 +114,123 @@ class EglTrialGuardTest(unittest.TestCase):
 						process.kill()
 						process.wait()
 
+	def test_simulated_boot_check_blocks_before_display_actions(self):
+		root = Path(self.temp.name)
+		gate_code = (
+			"import subprocess,sys\n"
+			"sys.path.insert(0, sys.argv[1])\n"
+			"import egl_trial_guard as g\n"
+			"try:\n"
+			" with g.locked_guard(sys.argv[2]) as lock:\n"
+			"  lock.require_ready()\n"
+			"  subprocess.run([sys.executable, '-c', sys.argv[3], sys.argv[4]], check=True)\n"
+			"except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:\n"
+			" print('[test boot gate] %s' % error, file=sys.stderr)\n"
+			" sys.exit(125)\n"
+		)
+		boot_code = "from pathlib import Path; import sys; Path(sys.argv[1]).write_text('console\\nvideo\\nbootlogo\\n')"
+
+		def start(path, events):
+			return subprocess.run(
+				[sys.executable, "-c", gate_code, str(TOOLS), str(path), boot_code, str(events)],
+				capture_output=True, text=True, timeout=5,
+			)
+
+		events = root / "boot-ready"
+		result = start(self.path, events)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertEqual(events.read_text().splitlines(), ["console", "video", "bootlogo"])
+		with guard.locked_guard(self.path) as lock:
+			self.assertFalse(lock.is_armed())
+
+		for state in ("armed", "invalid", "missing", "busy"):
+			with self.subTest(state=state):
+				path = root / ("boot-guard-" + state)
+				events = root / ("boot-events-" + state)
+				if state != "missing":
+					guard.provision(path)
+				if state == "armed":
+					with guard.locked_guard(path) as lock:
+						lock.arm()
+				elif state == "invalid":
+					(path / "state").write_text("invalid\n", encoding="ascii")
+				if state == "busy":
+					with guard.locked_guard(path):
+						result = start(path, events)
+				else:
+					result = start(path, events)
+				self.assertEqual(result.returncode, 125, result.stderr)
+				self.assertIn("[test boot gate]", result.stderr)
+				self.assertFalse(events.exists())
+
+	def test_boot_check_cannot_track_forked_display_child(self):
+		root = Path(self.temp.name)
+		boot_code = (
+			"from pathlib import Path\n"
+			"import os,select,sys,time\n"
+			"root = Path(sys.argv[1])\n"
+			"if os.fork(): os._exit(0)\n"
+			"(root / 'boot-child-started').touch()\n"
+			"deadline = time.monotonic() + 20\n"
+			"while root.exists() and time.monotonic() < deadline:\n"
+			" if select.select([int(sys.argv[2])], [], [], 0.01)[0]: break\n"
+			" if (root / 'probe-boot').exists(): (root / 'boot-child-active').touch()\n"
+			"if root.exists(): (root / 'boot-child-ended').touch()\n"
+		)
+		trial_code = (
+			"from pathlib import Path\n"
+			"import sys,time\n"
+			"root = Path(sys.argv[1])\n"
+			"(root / 'probe-boot').touch()\n"
+			"deadline = time.monotonic() + 5\n"
+			"while not (root / 'boot-child-active').exists():\n"
+			" if time.monotonic() >= deadline: raise RuntimeError('boot child did not respond')\n"
+			" time.sleep(0.01)\n"
+			"(root / 'trial-started').touch()\n"
+		)
+		command = [sys.executable, str(WRAPPER), str(self.path), "--", sys.executable, "-c", trial_code, str(root)]
+		stop_read, stop_write = os.pipe()
+		process = None
+		try:
+			with guard.locked_guard(self.path) as lock:
+				lock.require_ready()
+				process = subprocess.Popen(
+					[sys.executable, "-c", boot_code, str(root), str(stop_read)],
+					stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, pass_fds=(stop_read,),
+				)
+				os.close(stop_read)
+				stop_read = -1
+				self.assertEqual(process.wait(timeout=5), 0)
+				deadline = time.monotonic() + 5
+				while not (root / "boot-child-started").exists():
+					self.assertLess(time.monotonic(), deadline, "forked boot child did not start")
+					time.sleep(0.01)
+				result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+				self.assertEqual(result.returncode, 125, result.stderr)
+				self.assertFalse((root / "trial-started").exists())
+			result = subprocess.run(command, capture_output=True, text=True, timeout=8)
+			self.assertEqual(result.returncode, 0, result.stderr)
+			self.assertTrue((root / "trial-started").exists())
+			self.assertTrue((root / "boot-child-active").exists())
+			(root / "boot-child-active").unlink()
+			deadline = time.monotonic() + 5
+			while not (root / "boot-child-active").exists():
+				self.assertLess(time.monotonic(), deadline, "boot child stopped responding after trial startup")
+				time.sleep(0.01)
+			with guard.locked_guard(self.path) as lock:
+				self.assertTrue(lock.is_armed())
+		finally:
+			if stop_read >= 0:
+				os.close(stop_read)
+			os.close(stop_write)
+			if process is not None and process.poll() is None:
+				process.kill()
+				process.wait()
+			if (root / "boot-child-started").exists():
+				deadline = time.monotonic() + 5
+				while not (root / "boot-child-ended").exists() and time.monotonic() < deadline:
+					time.sleep(0.01)
+
 	def test_simulated_respawns_stay_blocked_with_orphaned_child(self):
 		root = Path(self.temp.name)
 		child_code = (
