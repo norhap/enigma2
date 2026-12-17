@@ -386,8 +386,17 @@ its `/etc/init.d/rcS` executes `/etc/init.d/rc S`, whose startup loop does not
 explicitly check each script's exit status before continuing. The runner sources
 `/etc/default/rcS`, whose contents were not inspected. A failing S70 alone is
 therefore not a demonstrated barrier to a later GUI respawn; the GUI entry must
-independently enforce the per-boot outcome. This candidate does not yet define
-a safe update transaction or per-boot indication. Replacing
+independently enforce the per-boot outcome. A test-only model supplies boot IDs
+and lets a simulated S70 record success only after the actual policy prototype
+returns `OMIT_BOOTLOGO`. Its separate simulated GUI entry refuses missing,
+pending or previous-boot confirmation before invoking the experimental startup.
+The test also keeps the GUI blocked after an S70 policy failure even when a
+later policy check succeeds, and rejects another S70 attempt in that boot; after
+a valid confirmation on a different boot, the existing guard still blocks a
+second GUI. The boot IDs and confirmation file are test fixtures,
+not a safe implementation: identity, storage, permissions, atomicity, ordering
+and concurrent or interrupted checks are not established. This candidate does
+not yet define a safe update transaction or per-boot indication. Replacing
 or rolling back the init configuration, boot scripts, selection and guard can
 bypass all checks; preventing that requires an independently enforced
 mechanism or operational restriction, which has not been established. S65,

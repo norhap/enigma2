@@ -253,6 +253,113 @@ class EglTrialGuardTest(unittest.TestCase):
 		self.assertIn("unknown simulated boot policy", result.stderr)
 		self.assertFalse(events.exists())
 
+	def test_simulated_gui_requires_current_boot_confirmation(self):
+		root = Path(self.temp.name)
+		confirmation = root / "boot-confirmation"
+		events = root / "confirmed-boot-events"
+		s70_code = (
+			"from pathlib import Path\n"
+			"import subprocess,sys\n"
+			"boot, confirmation, policy, guard = sys.argv[1:]\n"
+			"state = Path(confirmation)\n"
+			"if state.exists() and state.read_text().splitlines()[:1] == [boot]:\n"
+			" state.write_text(boot + '\\nPENDING\\n')\n"
+			" print('[test S70] Already attempted in this boot', file=sys.stderr)\n"
+			" sys.exit(125)\n"
+			"state.write_text(boot + '\\nPENDING\\n')\n"
+			"result = subprocess.run([sys.executable, policy, guard], capture_output=True, text=True)\n"
+			"if result.returncode != 0 or result.stdout != 'OMIT_BOOTLOGO\\n':\n"
+			" sys.stderr.write(result.stderr)\n"
+			" sys.exit(125)\n"
+			"Path(confirmation).write_text(boot + '\\nOMIT_BOOTLOGO\\n')\n"
+		)
+		gui_entry_code = (
+			"from pathlib import Path\n"
+			"import subprocess,sys\n"
+			"boot, confirmation, startup, guard, events = sys.argv[1:]\n"
+			"try:\n"
+			" result = Path(confirmation).read_text()\n"
+			"except OSError as error:\n"
+			" print('[test GUI entry] Cannot read confirmation: %s' % error, file=sys.stderr)\n"
+			" sys.exit(125)\n"
+			"if result != boot + '\\nOMIT_BOOTLOGO\\n':\n"
+			" print('[test GUI entry] No confirmation for this boot', file=sys.stderr)\n"
+			" sys.exit(125)\n"
+			"gui = \"from pathlib import Path; import sys; Path(sys.argv[1]).write_text('gui\\\\n')\"\n"
+			"sys.exit(subprocess.run([sys.executable, startup, guard, '--', sys.executable, "
+			"'-c', gui, events]).returncode)\n"
+		)
+
+		def s70(boot, policy=BOOT_POLICY):
+			return subprocess.run(
+				[sys.executable, "-c", s70_code, boot, str(confirmation), str(policy), str(self.path)],
+				capture_output=True, text=True, timeout=8,
+			)
+
+		def gui_entry(boot):
+			return subprocess.run(
+				[sys.executable, "-c", gui_entry_code, boot, str(confirmation),
+					str(EXPERIMENTAL_START), str(self.path), str(events)],
+				capture_output=True, text=True, timeout=8,
+			)
+
+		result = gui_entry("boot-a")
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("Cannot read confirmation", result.stderr)
+		self.assertFalse(events.exists())
+
+		result = s70("boot-a")
+		self.assertEqual(result.returncode, 0, result.stderr)
+		result = gui_entry("boot-b")
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("No confirmation for this boot", result.stderr)
+		self.assertFalse(events.exists())
+		result = s70("boot-a")
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("Already attempted", result.stderr)
+		result = gui_entry("boot-a")
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("No confirmation for this boot", result.stderr)
+		self.assertFalse(events.exists())
+
+		result = s70("boot-b", root / "missing-policy.py")
+		self.assertEqual(result.returncode, 125, result.stderr)
+		result = gui_entry("boot-b")
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("No confirmation for this boot", result.stderr)
+		self.assertFalse(events.exists())
+		result = s70("boot-b")
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("Already attempted", result.stderr)
+		self.assertEqual(gui_entry("boot-b").returncode, 125)
+		self.assertFalse(events.exists())
+
+		with guard.locked_guard(self.path):
+			result = s70("boot-c")
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("Guard is busy", result.stderr)
+		result = subprocess.run(
+			[sys.executable, str(BOOT_POLICY), str(self.path)], capture_output=True, text=True, timeout=5,
+		)
+		self.assertEqual(result.stdout, "OMIT_BOOTLOGO\n")
+		self.assertEqual(result.returncode, 0, result.stderr)
+		result = gui_entry("boot-c")
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("No confirmation for this boot", result.stderr)
+		self.assertFalse(events.exists())
+		self.assertEqual((self.path / "state").read_bytes(), b"READY\n")
+
+		result = s70("boot-d")
+		self.assertEqual(result.returncode, 0, result.stderr)
+		result = gui_entry("boot-d")
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertEqual(events.read_text(), "gui\n")
+		self.assertEqual((self.path / "state").read_bytes(), b"ARMED\n")
+		result = gui_entry("boot-d")
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("guard is armed", result.stderr)
+		self.assertEqual(events.read_text(), "gui\n")
+
 	def test_lost_trial_selector_can_bypass_armed_guard(self):
 		root = Path(self.temp.name)
 		selector = root / "trial-selected"
