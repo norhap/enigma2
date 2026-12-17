@@ -163,6 +163,73 @@ class EglTrialGuardTest(unittest.TestCase):
 				self.assertIn("[test boot gate]", result.stderr)
 				self.assertFalse(events.exists())
 
+	def test_simulated_trial_boot_omits_bootlogo_and_fails_closed(self):
+		root = Path(self.temp.name)
+		init_code = (
+			"from pathlib import Path\n"
+			"import subprocess,sys\n"
+			"mode, wrapper, guard, events = sys.argv[1:]\n"
+			"if mode not in ('normal', 'trial'):\n"
+			" print('unknown simulated boot policy', file=sys.stderr)\n"
+			" sys.exit(64)\n"
+			"s65 = \"from pathlib import Path; import sys; f=Path(sys.argv[1]).open('a'); f.write('s65\\\\n'); f.close()\"\n"
+			"boot = \"from pathlib import Path; import sys; f=Path(sys.argv[1]).open('a'); f.write('console\\\\nvideo\\\\nbootlogo\\\\n'); f.close()\"\n"
+			"gui = \"from pathlib import Path; import sys; f=Path(sys.argv[-1]).open('a'); f.write('gui\\\\n'); f.close()\"\n"
+			"trial_gui = \"from pathlib import Path; import sys; assert Path(sys.argv[1]).read_bytes() == b'ARMED\\\\n'; \" + gui\n"
+			"subprocess.run([sys.executable, '-c', s65, events], check=True)\n"
+			"if mode == 'normal':\n"
+			" subprocess.run([sys.executable, '-c', boot, events], check=True)\n"
+			" subprocess.run([sys.executable, '-c', gui, events], check=True)\n"
+			"else:\n"
+			" sys.exit(subprocess.run([sys.executable, wrapper, guard, '--', sys.executable, '-c', trial_gui, "
+			"str(Path(guard) / 'state'), events]).returncode)\n"
+		)
+
+		def start(mode, path, events):
+			return subprocess.run(
+				[sys.executable, "-c", init_code, mode, str(WRAPPER), str(path), str(events)],
+				capture_output=True, text=True, timeout=8,
+			)
+
+		events = root / "normal-events"
+		result = start("normal", root / "unused-guard", events)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertEqual(events.read_text().splitlines(), ["s65", "console", "video", "bootlogo", "gui"])
+
+		events = root / "trial-events"
+		result = start("trial", self.path, events)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertEqual(events.read_text().splitlines(), ["s65", "gui"])
+		with guard.locked_guard(self.path) as lock:
+			self.assertTrue(lock.is_armed())
+		result = start("trial", self.path, events)
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("guard is armed", result.stderr)
+		self.assertEqual(events.read_text().splitlines(), ["s65", "gui", "s65"])
+
+		for state in ("invalid", "missing", "busy"):
+			with self.subTest(state=state):
+				path = root / ("trial-guard-" + state)
+				events = root / ("trial-events-" + state)
+				if state != "missing":
+					guard.provision(path)
+				if state == "invalid":
+					(path / "state").write_text("invalid\n", encoding="ascii")
+				if state == "busy":
+					with guard.locked_guard(path):
+						result = start("trial", path, events)
+				else:
+					result = start("trial", path, events)
+				self.assertEqual(result.returncode, 125, result.stderr)
+				self.assertIn("[EGL guard wrapper] Cannot start or wait:", result.stderr)
+				self.assertEqual(events.read_text().splitlines(), ["s65"])
+
+		events = root / "unknown-events"
+		result = start("unknown", self.path, events)
+		self.assertEqual(result.returncode, 64, result.stderr)
+		self.assertIn("unknown simulated boot policy", result.stderr)
+		self.assertFalse(events.exists())
+
 	def test_boot_check_cannot_track_forked_display_child(self):
 		root = Path(self.temp.name)
 		boot_code = (

@@ -347,6 +347,14 @@ not yet a safe handoff: a boot command can fork a responsive child and exit;
 after the check releases its lock, the experimental EGL wrapper can arm the
 guard and start while that child is still active. These tests do not execute
 S65 or S70, establish physical display ownership, or implement a boot gate.
+Another test-only boot model explicitly selects a trial policy that skips the
+simulated S70 display actions but retains simulated S65, then starts the GUI
+through the existing wrapper. An armed, missing, invalid or busy guard blocks
+the simulated GUI, including on a second trial-policy boot. A separately
+selected normal policy retains the simulated bootlogo and GUI. The test supplies
+the policy on each run: it does not implement or prove trustworthy policy
+selection across reboot, execute the real scripts, or establish that S65 and
+other display users are safe.
 The wrapper alone
 is therefore not a safe integration. The wrapper also arms
 the guard before starting a simulated framebuffer session, leaving it armed
