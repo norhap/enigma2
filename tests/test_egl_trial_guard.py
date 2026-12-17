@@ -11,6 +11,7 @@ from unittest import mock
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 WRAPPER = TOOLS / "egl_trial_guarded_launch.py"
+BOOT_POLICY = TOOLS / "egl_trial_boot_policy.py"
 if os.name == "posix":
 	sys.path.insert(0, str(TOOLS))
 	import egl_trial_guard as guard
@@ -168,7 +169,7 @@ class EglTrialGuardTest(unittest.TestCase):
 		init_code = (
 			"from pathlib import Path\n"
 			"import subprocess,sys\n"
-			"mode, wrapper, guard, events = sys.argv[1:]\n"
+			"mode, wrapper, policy, guard, events = sys.argv[1:]\n"
 			"if mode not in ('normal', 'trial'):\n"
 			" print('unknown simulated boot policy', file=sys.stderr)\n"
 			" sys.exit(64)\n"
@@ -181,13 +182,18 @@ class EglTrialGuardTest(unittest.TestCase):
 			" subprocess.run([sys.executable, '-c', boot, events], check=True)\n"
 			" subprocess.run([sys.executable, '-c', gui, events], check=True)\n"
 			"else:\n"
+			" decision = subprocess.run([sys.executable, policy, guard], capture_output=True, text=True)\n"
+			" if decision.returncode != 0 or decision.stdout != 'OMIT_BOOTLOGO\\n':\n"
+			"  print('[test boot] invalid or unavailable policy', file=sys.stderr)\n"
+			"  sys.stderr.write(decision.stderr)\n"
+			"  sys.exit(125)\n"
 			" sys.exit(subprocess.run([sys.executable, wrapper, guard, '--', sys.executable, '-c', trial_gui, "
 			"str(Path(guard) / 'state'), events]).returncode)\n"
 		)
 
-		def start(mode, path, events):
+		def start(mode, path, events, policy=BOOT_POLICY):
 			return subprocess.run(
-				[sys.executable, "-c", init_code, mode, str(WRAPPER), str(path), str(events)],
+				[sys.executable, "-c", init_code, mode, str(WRAPPER), str(policy), str(path), str(events)],
 				capture_output=True, text=True, timeout=8,
 			)
 
@@ -221,14 +227,67 @@ class EglTrialGuardTest(unittest.TestCase):
 				else:
 					result = start("trial", path, events)
 				self.assertEqual(result.returncode, 125, result.stderr)
-				self.assertIn("[EGL guard wrapper] Cannot start or wait:", result.stderr)
+				self.assertIn("[EGL boot policy]", result.stderr)
 				self.assertEqual(events.read_text().splitlines(), ["s65"])
+
+		events = root / "missing-policy-events"
+		result = start("trial", self.path, events, root / "missing-policy.py")
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("[test boot] invalid or unavailable policy", result.stderr)
+		self.assertEqual(events.read_text().splitlines(), ["s65"])
+
+		bad_policy = root / "bad-policy.py"
+		bad_policy.write_text("print('ALLOW_BOOTLOGO')\n", encoding="utf-8")
+		events = root / "bad-policy-events"
+		result = start("trial", self.path, events, bad_policy)
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("[test boot] invalid or unavailable policy", result.stderr)
+		self.assertEqual(events.read_text().splitlines(), ["s65"])
 
 		events = root / "unknown-events"
 		result = start("unknown", self.path, events)
 		self.assertEqual(result.returncode, 64, result.stderr)
 		self.assertIn("unknown simulated boot policy", result.stderr)
 		self.assertFalse(events.exists())
+
+	def test_experimental_boot_policy_omits_for_ready_and_armed(self):
+		request = Path(self.temp.name) / "one-shot-request"
+		request.touch()
+		env = os.environ.copy()
+		env["EGL_TRIAL_REQUEST"] = str(request)
+		command = [sys.executable, str(BOOT_POLICY), str(self.path)]
+		result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=5)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertEqual(result.stdout.strip(), "OMIT_BOOTLOGO")
+		self.assertEqual((self.path / "state").read_bytes(), b"READY\n")
+
+		with guard.locked_guard(self.path) as lock:
+			lock.arm()
+		request.unlink()
+		env.pop("EGL_TRIAL_REQUEST")
+		result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=5)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertEqual(result.stdout.strip(), "OMIT_BOOTLOGO")
+		self.assertEqual((self.path / "state").read_bytes(), b"ARMED\n")
+
+	def test_experimental_boot_policy_refuses_uncertain_guard(self):
+		root = Path(self.temp.name)
+		for state in ("missing", "invalid", "busy"):
+			with self.subTest(state=state):
+				path = root / ("policy-guard-" + state)
+				if state != "missing":
+					guard.provision(path)
+				if state == "invalid":
+					(path / "state").write_text("invalid\n", encoding="ascii")
+				command = [sys.executable, str(BOOT_POLICY), str(path)]
+				if state == "busy":
+					with guard.locked_guard(path):
+						result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+				else:
+					result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+				self.assertEqual(result.returncode, 125, result.stderr)
+				self.assertIn("[EGL boot policy]", result.stderr)
+				self.assertEqual(result.stdout, "")
 
 	def test_boot_check_cannot_track_forked_display_child(self):
 		root = Path(self.temp.name)

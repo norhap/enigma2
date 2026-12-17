@@ -348,9 +348,11 @@ after the check releases its lock, the experimental EGL wrapper can arm the
 guard and start while that child is still active. These tests do not execute
 S65 or S70, establish physical display ownership, or implement a boot gate.
 Another test-only boot model explicitly selects a trial policy that skips the
-simulated S70 display actions but retains simulated S65, then starts the GUI
-through the existing wrapper. An armed, missing, invalid or busy guard blocks
-the simulated GUI, including on a second trial-policy boot. A separately
+simulated S70 display actions but retains simulated S65, checks the policy
+prototype and then starts the GUI through the existing wrapper. An armed,
+missing, invalid or busy guard blocks the simulated GUI, including on a second
+trial-policy boot. A missing policy tool or unexpected decision also blocks it.
+A separately
 selected normal policy retains the simulated bootlogo and GUI. The test supplies
 the policy on each run: it does not implement or prove trustworthy policy
 selection across reboot, execute the real scripts, or establish that S65 and
@@ -363,6 +365,15 @@ is armed and blocks the next wrapped GUI. This models a second boot decision,
 not an actual reboot or the installed boot script. The real launcher also runs
 its backdrop block before consuming the request; this remains a separate
 display entry point to protect.
+An independent prototype, `tools/egl_trial_boot_policy.py <guard-directory>`,
+is for simulation only and is not installed. For either valid guard state it
+prints `OMIT_BOOTLOGO` and exits 0, without changing the state or consulting
+the one-shot request. Missing, invalid or busy guards produce an error and
+status 125 without a decision. A future experimental boot entry would have to
+be selected independently of the request and fail closed on any error or missing
+policy tool; normal boot remains a separate, unchanged path. The output is
+never permission to start graphics, and this prototype does not enforce the
+decision, establish persistent policy selection or validate receiver storage.
 The wrapper alone
 is therefore not a safe integration. The wrapper also arms
 the guard before starting a simulated framebuffer session, leaving it armed
