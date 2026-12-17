@@ -223,6 +223,12 @@ class EglTrialLauncherTest(unittest.TestCase):
 	def test_single_pass_blocks_internal_restart_before_approval(self):
 		self.run_guarded_supervisor_loss(approved=False, internal_restart=True, single_pass=True)
 
+	def test_wrapper_death_keeps_single_pass_before_approval(self):
+		self.run_guarded_supervisor_loss(approved=False, internal_restart=True, single_pass=True, wrapper_loss=True)
+
+	def test_wrapper_death_keeps_single_pass_after_approval(self):
+		self.run_guarded_supervisor_loss(approved=True, internal_restart=True, single_pass=True, wrapper_loss=True)
+
 	def test_normal_launcher_loop_allows_multiple_iterations(self):
 		shell = (
 			"unset E2EGL_GUARDED_SINGLE_PASS\n" + launcher_function("egl_guard_allow_iteration") + "\n"
@@ -301,7 +307,7 @@ class EglTrialLauncherTest(unittest.TestCase):
 				self.assertIn("[EGL guard wrapper] Cannot start or wait:", result.stderr)
 				self.assertFalse(events.exists())
 
-	def run_guarded_supervisor_loss(self, approved, internal_restart=False, single_pass=False):
+	def run_guarded_supervisor_loss(self, approved, internal_restart=False, single_pass=False, wrapper_loss=False):
 		self.make_executable(
 			"egl_trial_supervisor.py",
 			'#!/bin/sh\nprintf "%s\\n" "$$" > "$sysconfdir/supervisor-pid"\n'
@@ -340,6 +346,8 @@ class EglTrialLauncherTest(unittest.TestCase):
 				'while [ ! -f "$sysconfdir/child-active" ]; do '
 				'[ "$i" -lt 500 ] || exit 1; i=$((i + 1)); sleep 0.01; done; continue; fi; break; done'
 			)
+			if wrapper_loss:
+				trial = 'trap \'printf "%s\\n" "$?" > "$sysconfdir/launcher-exit"\' EXIT\n' + trial
 		elif internal_restart:
 			trial += (
 				'; if [ "$RET" -eq 3 ]; then '
@@ -400,8 +408,26 @@ class EglTrialLauncherTest(unittest.TestCase):
 						self.assertLess(time.monotonic(), deadline, "approval timed out")
 						time.sleep(0.01)
 				supervisor_pid = int((self.root / "supervisor-pid").read_text())
+				if wrapper_loss:
+					process.kill()
+					self.assertEqual(process.wait(timeout=5), -signal.SIGKILL)
+					os.kill(supervisor_pid, 0)
+					with guard.locked_guard(path) as lock:
+						self.assertTrue(lock.is_armed())
+					result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=5)
+					self.assertEqual(result.returncode, 125, result.stderr)
+					self.assertIn("guard is armed", result.stderr)
+					self.assertFalse(framebuffer.exists())
 				os.kill(supervisor_pid, signal.SIGKILL)
-				self.assertEqual(process.wait(timeout=8), 125 if single_pass else 0)
+				if wrapper_loss:
+					launcher_exit = self.root / "launcher-exit"
+					deadline = time.monotonic() + 8
+					while not launcher_exit.exists() or not launcher_exit.read_text().strip():
+						self.assertLess(time.monotonic(), deadline, "orphaned launcher did not exit")
+						time.sleep(0.01)
+					self.assertEqual(launcher_exit.read_text().strip(), "125")
+				else:
+					self.assertEqual(process.wait(timeout=8), 125 if single_pass else 0)
 				if single_pass:
 					self.assertTrue((self.root / "child-active").exists())
 					self.assertFalse(framebuffer.exists(), "guarded internal restart started framebuffer")
@@ -433,6 +459,11 @@ class EglTrialLauncherTest(unittest.TestCase):
 				if process is not None and process.poll() is None:
 					os.killpg(process.pid, signal.SIGKILL)
 					process.wait(timeout=5)
+				elif wrapper_loss and process is not None and not (self.root / "launcher-exit").exists():
+					try:
+						os.killpg(process.pid, signal.SIGKILL)
+					except ProcessLookupError:
+						pass
 				if (self.root / "child-started").exists():
 					deadline = time.monotonic() + 5
 					while not (self.root / "child-ended").exists() and time.monotonic() < deadline:

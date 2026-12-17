@@ -277,7 +277,12 @@ but another wrapper invocation blocks it. However, a separate simulated test
 confirms that an internal restart within the already wrapped launcher bypasses
 the wrapper if the loop ignores the single-pass guard: simulated framebuffer
 starts while the orphan remains responsive. Tests using the actual guarded loop
-entry block that internal restart before and after approval. The wrapper alone
+entry block that internal restart before and after approval. Additional tests
+kill the wrapper first, confirm that the guard remains armed and blocks another
+wrapper, then kill the surviving supervisor. The orphaned simulated launcher
+still refuses an internal restart while its simulated child remains responsive.
+These tests do not establish recovery or protect non-cooperating display users.
+The wrapper alone
 is therefore not a safe integration. The wrapper also arms
 the guard before starting a simulated framebuffer session, leaving it armed
 after that session ends. The crash leaves
