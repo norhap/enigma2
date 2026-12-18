@@ -534,6 +534,21 @@ responding, while the actual guard remains armed and blocks a wrapped retry.
 The descendant is then stopped cooperatively. This does not modify the real
 trial supervisor or establish safety on the receiver.
 
+The verified Vu+ source also contains `PR_SET_PDEATHSIG` in `linux/kernel/sys.c`;
+`linux/kernel/fork.c` clears the setting in newly forked children. A Linux test
+uses a cooperative, `setsid()` child of a test-only parent under the guard
+wrapper. When the child installs a SIGTERM parent-death handler before the
+parent is killed, it receives the signal and exits. When installation is
+delayed until after the parent dies, the child sees a different parent, gets
+no past signal and remains responsive. The actual guard remains armed and
+blocks a wrapped retry in both cases. This tests the CI host, not the receiver,
+and does not implement a production watchdog. The
+[interface](https://man7.org/linux/man-pages/man2/PR_SET_PDEATHSIG.2const.html)
+requires cooperation, is cleared for new forked children and under certain
+credential changes, and has thread-parent and signal-handling caveats. A
+parent check can help detect an early death but does not stop noncooperating
+descendants or prove graphics hardware release.
+
 The source's ARM syscall header does not expose `pidfd_open` or
 `pidfd_send_signal`, and a textual search of kernel, include and ARM C/header
 sources found no `pidfd` references. These upstream interfaces appeared in Linux

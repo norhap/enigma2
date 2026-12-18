@@ -1352,6 +1352,117 @@ class EglTrialGuardTest(unittest.TestCase):
 				if (root / "adopted").exists():
 					wait_for(root / "ended")
 
+	@unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux parent-death signals")
+	def test_parent_death_signal_depends_on_installation_before_death(self):
+		child_code = (
+			"from pathlib import Path\n"
+			"import ctypes,os,signal,sys,time\n"
+			"root, mode = Path(sys.argv[1]), sys.argv[2]\n"
+			"os.setsid()\n"
+			"def on_death(signum, frame):\n"
+			" (root / 'death-signal').touch()\n"
+			" raise SystemExit(0)\n"
+			"signal.signal(signal.SIGTERM, on_death)\n"
+			"try:\n"
+			" (root / 'started').touch()\n"
+			" deadline = time.monotonic() + 30\n"
+			" if mode == 'late':\n"
+			"  while not (root / 'arm').exists() and time.monotonic() < deadline: time.sleep(0.01)\n"
+			"  if not (root / 'arm').exists(): raise TimeoutError('no arm request')\n"
+			" libc = ctypes.CDLL(None, use_errno=True)\n"
+			" if libc.prctl(1, signal.SIGTERM, 0, 0, 0) != 0:\n"
+			"  raise OSError(ctypes.get_errno(), 'PR_SET_PDEATHSIG failed')\n"
+			" (root / 'parent-at-arm').write_text(str(os.getppid()))\n"
+			" (root / 'armed').touch()\n"
+			" while root.exists() and not (root / 'stop').exists() and time.monotonic() < deadline:\n"
+			"  if (root / 'probe').exists():\n"
+			"   token = (root / 'probe').read_text()\n"
+			"   if token: (root / 'active').write_text(token)\n"
+			"  time.sleep(0.01)\n"
+			"finally:\n"
+			" if root.exists(): (root / 'ended').touch()\n"
+		)
+		parent_code = (
+			"from pathlib import Path\n"
+			"import os,signal,subprocess,sys,time\n"
+			"root, mode, child = Path(sys.argv[1]), sys.argv[2], sys.argv[3]\n"
+			"(root / 'parent-pid').write_text(str(os.getpid()))\n"
+			"subprocess.Popen([sys.executable, '-c', child, str(root), mode], stdin=subprocess.DEVNULL)\n"
+			"deadline = time.monotonic() + 30\n"
+			"while not (root / 'crash').exists() and time.monotonic() < deadline: time.sleep(0.01)\n"
+			"if not (root / 'crash').exists(): raise TimeoutError('no crash request')\n"
+			"os.kill(os.getpid(), signal.SIGKILL)\n"
+		)
+
+		def wait_for(path):
+			deadline = time.monotonic() + 8
+			while not path.exists():
+				self.assertLess(time.monotonic(), deadline, "timed out waiting for " + path.name)
+				time.sleep(0.01)
+
+		def probe(root, token):
+			(root / "probe").write_text(token)
+			deadline = time.monotonic() + 5
+			while time.monotonic() < deadline:
+				if (root / "active").exists() and (root / "active").read_text() == token:
+					return
+				time.sleep(0.01)
+			self.fail("simulated child did not respond to " + token)
+
+		for mode in ("early", "late"):
+			with self.subTest(mode=mode):
+				root = Path(self.temp.name) / ("parent-death-" + mode)
+				root.mkdir()
+				path = root / "guard"
+				guard.provision(path)
+				with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as log:
+					process = subprocess.Popen(
+						[sys.executable, str(WRAPPER), str(path), "--", sys.executable, "-c",
+							parent_code, str(root), mode, child_code],
+						stdout=log, stderr=log,
+					)
+					try:
+						wait_for(root / ("armed" if mode == "early" else "started"))
+						parent = int((root / "parent-pid").read_text())
+						if mode == "early":
+							self.assertEqual(int((root / "parent-at-arm").read_text()), parent)
+						self.assertFalse((root / "death-signal").exists())
+						(root / "crash").touch()
+						status = process.wait(timeout=8)
+						log.seek(0)
+						self.assertEqual(status, 128 + signal.SIGKILL, log.read())
+						if mode == "early":
+							wait_for(root / "death-signal")
+							wait_for(root / "ended")
+						else:
+							(root / "arm").touch()
+							wait_for(root / "armed")
+							self.assertNotEqual(int((root / "parent-at-arm").read_text()), parent)
+							probe(root, "after-late-arm")
+							self.assertFalse((root / "death-signal").exists())
+						with guard.locked_guard(path) as lock:
+							self.assertTrue(lock.is_armed())
+						retry_event = root / "retry"
+						retry = subprocess.run(
+							[sys.executable, str(WRAPPER), str(path), "--", sys.executable, "-c",
+								"from pathlib import Path; import sys; Path(sys.argv[1]).touch()", str(retry_event)],
+							capture_output=True, text=True, timeout=5,
+						)
+						self.assertEqual(retry.returncode, 125, retry.stderr)
+						self.assertIn("guard is armed", retry.stderr)
+						self.assertFalse(retry_event.exists())
+						if mode == "late":
+							probe(root, "after-retry")
+					finally:
+						(root / "stop").touch()
+						(root / "arm").touch()
+						(root / "crash").touch()
+						if process.poll() is None:
+							process.kill()
+							process.wait(timeout=5)
+						if (root / "started").exists():
+							wait_for(root / "ended")
+
 	def test_lost_trial_selector_can_bypass_armed_guard(self):
 		root = Path(self.temp.name)
 		selector = root / "trial-selected"
