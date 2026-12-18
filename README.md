@@ -427,7 +427,8 @@ The inspected build source supplies an `inittab` that respawns
 S70. The operator's read-only output from the Vu+ also shows that respawn entry:
 its `/etc/init.d/rcS` executes `/etc/init.d/rc S`, whose startup loop does not
 explicitly check each script's exit status before continuing. The runner sources
-`/etc/default/rcS`, whose contents were not inspected. A failing S70 alone is
+`/etc/default/rcS`; selected settings were subsequently reported above, but
+its full contents were not inspected. A failing S70 alone is
 therefore not a demonstrated barrier to a later GUI respawn; the GUI entry must
 independently enforce the per-boot outcome. A test-only model supplies boot IDs
 and lets a simulated S70 record success only after the actual policy prototype
@@ -456,6 +457,18 @@ boot IDs and confirmation file are test fixtures,
 not a safe implementation: identity, storage, permissions, atomicity, ordering
 and concurrent or interrupted checks are not established. This candidate does
 not yet define a safe update transaction or per-boot indication.
+The verified Vu+ kernel source provides `/proc/sys/kernel/random/boot_id`:
+`linux/kernel/sysctl.c` registers the random sysctls and
+`linux/drivers/char/random.c` lazily generates and retains a UUID for that
+kernel instance. The separately inspected build defconfig enables `CONFIG_SYSCTL`,
+`CONFIG_PROC_FS` and `CONFIG_PROC_SYSCTL`, but does not establish the running
+configuration. On the receiver, the operator reported two successful reads with
+valid UUID format and identical values, without sharing the identifier. This
+is evidence for the current boot only: early-boot availability, change across
+reboots, uniqueness, trustworthy storage and behavior after restoring images
+have not been verified. A boot ID can help reject stale confirmation; it does
+not serialize a check with launch, preserve an S70 failure, authenticate state,
+or resolve the races and surviving graphics processes described here.
 A separate test-only coordinator orders simulated S70 and GUI requests over a
 local socket. A failure processed before authorization blocks the GUI; a
 failure processed afterward blocks another request but the first simulated GUI
