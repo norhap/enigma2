@@ -249,6 +249,9 @@ Another read-only `netstat` query identified Dropbear as the process listening
 on port 22, despite the earlier `ps` search returning no match. The reason for
 that discrepancy is unknown; listening alone does not establish that the
 operator can authenticate or recover from a failed boot over SSH.
+The operator subsequently reported a successful SSH login during normal
+operation. The authentication method was not established, and this result
+does not demonstrate that SSH would be available during a blocked boot.
 
 If a new S70 check waits indefinitely before the system reaches the later
 runlevel, networking and Dropbear that have not already started will not be
