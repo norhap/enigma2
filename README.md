@@ -644,7 +644,14 @@ job means those observations were obtained; it does not mean Qt dependencies
 were fixed or the image built. A direct `bitbake -e -b` inspection in this
 setup did not include the expected append and was not used for these results.
 Actual plugin selection and receiver behavior remain unverified. No build
-metadata or receiver files were changed.
+metadata or receiver files were changed by that diagnostic.
+
+An isolated build-repository branch, `egl-qt-metadata-456575cb`, corrects
+the dependency names and the Vu+ Qt EGLFS integration selection. Its
+[BitBake CI](https://github.com/norhap/openpli-oe-core/actions/runs/50369032848)
+resolved `qtbase` without artificial providers for Duo 4K SE and Ultimo 4K,
+and checked Duo 4K SE with `vu-eglfs` removed. This is not a Qt compile,
+image build, merge into the normal build branch or receiver test.
 
 The checksum-verified vendor cube example
 (`libvupl-example-cube-0.2.1.r1.tar.gz`, SHA-256
