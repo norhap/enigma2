@@ -245,6 +245,10 @@ The reported `inittab` has `rcS` as `sysinit`, level 3 as the default,
 `rc 3` as a wait action and the GUI as a level-3 respawn. Thus neither the
 current Telnet session nor a listening port proves that either service would
 be available if an earlier boot phase failed or blocked.
+Another read-only `netstat` query identified Dropbear as the process listening
+on port 22, despite the earlier `ps` search returning no match. The reason for
+that discrepancy is unknown; listening alone does not establish that the
+operator can authenticate or recover from a failed boot over SSH.
 
 If a new S70 check waits indefinitely before the system reaches the later
 runlevel, networking and Dropbear that have not already started will not be
