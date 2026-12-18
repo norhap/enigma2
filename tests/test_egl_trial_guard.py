@@ -170,6 +170,73 @@ class EglTrialGuardTest(unittest.TestCase):
 				self.assertIn("[test boot gate]", result.stderr)
 				self.assertFalse(events.exists())
 
+	def test_simulated_runlevel_continues_after_s70_refusal(self):
+		init_code = (
+			"from pathlib import Path\n"
+			"import subprocess,sys\n"
+			"policy, startup, guard, events = sys.argv[1:]\n"
+			"events = Path(events)\n"
+			"def record(event):\n"
+			" with events.open('a') as f: f.write(event + '\\n')\n"
+			"decision = subprocess.run([sys.executable, policy, guard], capture_output=True, text=True, timeout=5)\n"
+			"print('s70=%d' % decision.returncode)\n"
+			"if decision.returncode == 0 and decision.stdout == 'OMIT_BOOTLOGO\\n':\n"
+			" record('s70-omitted')\n"
+			"else:\n"
+			" record('s70-refused')\n"
+			" sys.stderr.write(decision.stderr)\n"
+			" print('[simulated S70] policy failed; display actions omitted', file=sys.stderr)\n"
+			"record('s95-local')\n"
+			"record('networking')\n"
+			"record('dropbear')\n"
+			"record('inetd')\n"
+			"gui = \"from pathlib import Path; import sys; f=Path(sys.argv[1]).open('a'); f.write('gui\\\\n'); f.close()\"\n"
+			"for attempt in range(3):\n"
+			" result = subprocess.run([sys.executable, startup, guard, '--', sys.executable, '-c', gui, str(events)], "
+			"capture_output=True, text=True, timeout=5)\n"
+			" print('gui=%d' % result.returncode)\n"
+			" if result.stderr: sys.stderr.write(result.stderr)\n"
+		)
+		root = Path(self.temp.name)
+		for state in ("ready", "armed", "invalid", "missing", "busy", "s70-helper-missing"):
+			with self.subTest(state=state):
+				path = root / ("runlevel-" + state)
+				events = root / ("runlevel-events-" + state)
+				if state != "missing":
+					guard.provision(path)
+				if state == "armed":
+					with guard.locked_guard(path) as lock:
+						lock.arm()
+				elif state == "invalid":
+					(path / "state").write_text("invalid\n", encoding="ascii")
+				policy = root / "missing-s70-helper.py" if state == "s70-helper-missing" else BOOT_POLICY
+				command = [sys.executable, "-c", init_code, str(policy), str(EXPERIMENTAL_START), str(path), str(events)]
+				if state == "busy":
+					with guard.locked_guard(path):
+						result = subprocess.run(command, capture_output=True, text=True, timeout=20)
+				else:
+					result = subprocess.run(command, capture_output=True, text=True, timeout=20)
+				self.assertEqual(result.returncode, 0, result.stderr)
+				output = result.stdout.splitlines()
+				expected_s70 = "s70=0" if state in ("ready", "armed") else None
+				if expected_s70 is not None:
+					self.assertEqual(output[0], expected_s70)
+				else:
+					self.assertNotEqual(output[0], "s70=0")
+					self.assertIn("[simulated S70] policy failed", result.stderr)
+				can_start = state in ("ready", "s70-helper-missing")
+				self.assertEqual(output[1:], ["gui=0", "gui=125", "gui=125"] if can_start else ["gui=125"] * 3)
+				expected_events = [
+					"s70-omitted" if expected_s70 is not None else "s70-refused",
+					"s95-local", "networking", "dropbear", "inetd",
+				]
+				if can_start:
+					expected_events.append("gui")
+				self.assertEqual(events.read_text().splitlines(), expected_events)
+				if can_start:
+					with guard.locked_guard(path) as lock:
+						self.assertTrue(lock.is_armed())
+
 	def test_simulated_trial_boot_omits_bootlogo_and_fails_closed(self):
 		root = Path(self.temp.name)
 		init_code = (

@@ -260,6 +260,16 @@ itself: the previously inspected SysV runner does not explicitly stop on each
 script's failure. Neither continued SSH access nor a recovery route independent
 of graphics has been demonstrated. A safe design must block graphics without
 assuming that a frozen boot phase provides remote recovery.
+One test-only runlevel model invokes the actual boot policy, omits simulated
+S70 display actions even on refusal, and then records simulated S95, networking,
+Dropbear and inetd events before three protected GUI attempts. An armed,
+invalid, missing or busy guard blocks all three attempts; a ready guard permits
+one simulated GUI and blocks the next two. The model also forces only the S70
+policy invocation to fail while the GUI's own policy remains available: the
+later GUI starts, showing that merely continuing without retaining the earlier
+failure is insufficient. These are ordered event markers, not real services,
+SysV scripts or display operations. They do not prove bounded filesystem I/O,
+SSH availability, S65 safety or a safe handoff after an S70 failure.
 Updates, reflashing or restoring an older image can remove or revert guard state;
 they must not silently recreate a READY state or bypass recovery.
 Reaping the direct child or receiving a supervisor status does not establish
