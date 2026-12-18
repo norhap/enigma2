@@ -237,6 +237,15 @@ the operator reported `S70bootlogo` and `S95local` in `rcS.d`, followed by
 Dropbear or sshd process. This does not establish whether another access method
 works or why no SSH process appeared.
 
+The operator confirmed the current console is accessed through Telnet. A
+subsequent read-only snapshot showed TCP ports 22 and 23 listening; it did not
+identify their owners or establish that SSH authentication works. `rc2.d` and
+`rc3.d` both list `S01networking`, `S10dropbear` and `S20inetd.busybox`.
+The reported `inittab` has `rcS` as `sysinit`, level 3 as the default,
+`rc 3` as a wait action and the GUI as a level-3 respawn. Thus neither the
+current Telnet session nor a listening port proves that either service would
+be available if an earlier boot phase failed or blocked.
+
 If a new S70 check waits indefinitely before the system reaches the later
 runlevel, networking and Dropbear that have not already started will not be
 started by those later scripts. A nonblocking refusal is also insufficient by
