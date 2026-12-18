@@ -624,16 +624,27 @@ constructs a browser command with an EGLFS size for Vu+. These are build
 and source paths, not evidence that the packages are installed, that this
 integration is selected or running, or that its teardown releases the display.
 
-The Qt bbappend deserves validation in an isolated Linux build before relying
-on it. It assigns `SET_QT_QPA_EGLFS_INTEGRATION` several times with `=`;
-the final assignment tests `gb-eglfs` rather than `vu-eglfs`, so absent other
-metadata the earlier Vu+ assignment is overwritten. Its conditional
-`DEPENDS:append` and `RDEPENDS:${PN}:append` values also have no leading
-separator, which can concatenate with an existing final dependency. These are
-static observations, not verified effective BitBake values or confirmed build
-failures. Layer overrides, expanded variables and the runtime Qt plugin
-selection need separate inspection; this checkout cannot establish the
-installed receiver's configuration.
+The Qt bbappend assigns `SET_QT_QPA_EGLFS_INTEGRATION` several times with
+`=`; the final assignment tests `gb-eglfs` rather than `vu-eglfs`. Its
+conditional `DEPENDS:append` and `RDEPENDS:${PN}:append` also lack a leading
+separator. An isolated Ubuntu CI run against that exact build revision and
+`MACHINE=vuduo4kse` confirmed that ordinary `bitbake -e qtbase` fails:
+BitBake cannot find a provider for the concatenated name `zstdlibvupl`, and
+cannot find a build or runtime provider named `libgles` for this machine.
+These are metadata-resolution failures, not a Qt compile or receiver test.
+
+The [diagnostic CI run](https://github.com/norhap/enigma2/actions/runs/50367045637)
+then temporarily marked those two build names as assumed and removed
+`libgles` from Qt's runtime dependencies **in its disposable configuration
+only**. Under that altered configuration the expanded Qt metadata still
+contains `zstdlibvupl libgles`, selects the Vu+ EGLFS patch and shows
+`SET_QT_QPA_EGLFS_INTEGRATION=""`. Its displayed `RDEPENDS` is deliberately
+modified and must not be treated as the original value. A green diagnostic
+job means those observations were obtained; it does not mean Qt dependencies
+were fixed or the image built. A direct `bitbake -e -b` inspection in this
+setup did not include the expected append and was not used for these results.
+Actual plugin selection and receiver behavior remain unverified. No build
+metadata or receiver files were changed.
 
 The checksum-verified vendor cube example
 (`libvupl-example-cube-0.2.1.r1.tar.gz`, SHA-256
