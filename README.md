@@ -257,8 +257,9 @@ A later read-only receiver snapshot listed `ttyS0` as a kernel console in
 `/proc/consoles`; no `console=` token appeared in `/proc/cmdline`. The filtered
 installed `inittab` showed `sulogin` entries for runlevels S and 6, but no
 active entry whose command contains `getty`. This identifies neither an
-accessible physical connector nor an operational serial login or recovery route, and the inittab
-filter does not rule out login mechanisms configured elsewhere. In particular,
+accessible physical connector nor an operational serial login or recovery
+route, and the inittab filter does not rule out login mechanisms configured
+elsewhere. In particular,
 a registered kernel console is not by itself proof of an interactive shell
 or access while `rcS` is blocked. No serial connection or boot failure was
 tested.
@@ -270,6 +271,25 @@ itself: the previously inspected SysV runner does not explicitly stop on each
 script's failure. Neither continued SSH access nor a recovery route independent
 of graphics has been demonstrated. A safe design must block graphics without
 assuming that a frozen boot phase provides remote recovery.
+
+The inspected OpenPLi networking init script at build revision
+`2875f36520013385b0e2be522e6405d89daacd03` attempts `ifdown`, a flush of
+global-scope addresses and `ifup` for each selected `auto` interface at start. The
+Dropbear init script in OpenEmbedded revision
+`1dc4b90903b014a610c753ce0cc65b343a17796b` checks configuration and daemon
+availability, may generate a host key if absent, and starts the daemon using a
+PID file. The operator's subsequent read-only receiver hashes match the
+original Git blob bytes of both inspected scripts: networking SHA-256
+`19775bfc6c76b04d2f5d44f24a93e40e3769a3a2052965eaa9ae24adde20d6c0`,
+Dropbear SHA-256
+`b95c48d8e9c66a50e9a113501f3d2ea94168a81c0b5e315eb56d3ebfcc14dffb`.
+This does not establish the installed scripts' provenance, effective
+configuration or successful execution during a blocked boot. Running
+networking early and then again at the existing runlevel could disrupt a
+recovery connection; moving or duplicating these scripts also leaves network,
+authentication, storage and boot-order prerequisites unproven. No script
+was run or changed as part of this investigation.
+
 One test-only runlevel model invokes the actual boot policy, omits simulated
 S70 display actions even on refusal, and then records simulated S95, networking,
 Dropbear and inetd events before three protected GUI attempts. An armed,
