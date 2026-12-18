@@ -375,13 +375,24 @@ explicit, independently verified recovery procedure. This guard is a design
 only: no provision, enforcement or recovery mechanism has been integrated.
 An isolated prototype can explicitly provision and arm a private persistent
 state file while holding a nonblocking exclusive lock. It refuses missing,
-invalid or replaced state, reports write/sync errors and has no disarm method.
+invalid or replaced state files, reports write/sync errors and has no disarm method.
 The prototype requires a trusted parent path and exclusive, explicit
 provisioning; all participants must preserve the directory and state file, check
 the state and hold the advisory lock across the protected graphics transition.
 It is not installed or called by the
 launcher, does not identify surviving children or verify screen ownership, and
 does not provide recovery or establish reboot durability on the receiver.
+Source inspection identifies a separate directory-identity limitation: the
+prototype checks the state name relative to an already open directory descriptor,
+but does not compare that directory with the path on subsequent checks. If a
+write-capable actor renames the entire directory and explicitly provisions a
+new READY guard at its former path, a later caller would open a different state
+file and lock. The original owner could still hold its old lock. This scenario
+violates the prototype's trusted-parent and directory-preservation assumptions;
+it has not been run as a process test, and it does not imply that ordinary
+launches automatically reprovision state. A path check alone would leave a
+check-to-use race; safe state identity across replacement, updates and rollback
+remains an integration requirement.
 The prototype also has a read-only diagnostic:
 `python3 tools/egl_trial_guard.py <guard-directory>`. It reports READY, ARMED or an unknown state on error or
 lock contention. It exits with 0 for READY, 1 for ARMED and 2 for an inspection
