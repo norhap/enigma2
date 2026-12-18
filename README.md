@@ -446,6 +446,22 @@ presence of `/dev/nexus` proves whether they draw, conflict with EGL or
 release the hardware. Their role must be understood before altering S65 or
 assuming that skipping bootlogo makes a hardware trial safe.
 
+A later read-only `/proc/<pid>/maps` snapshot showed `/dev/nexus` mapped by
+both `dvb_server` and `init_client`. A name-filtered search of the same
+processes and the running Enigma2 found no mapped library names matching
+NEXUS, NxClient, Vupl, VUGLES, EGL, GLES, BCM or BRCM; the filter is not a
+complete library inventory and says nothing about statically linked code,
+indirect access or other moments. In particular, `/dev/nexus` is a mapped
+device in this observation, not an identified shared library. The process
+snapshot is from normal operation, not an EGL trial.
+
+The experimental Vupl provider calls Vu+ platform initialization, display
+registration and native-window creation; the separate NXPL provider calls
+`NxClient_Join` and NXPL registration. These source-level calls and the
+vendor binary strings establish relevant interfaces to investigate, not a
+proven dependency, conflict or safe coexistence with the running S65
+processes. No process was stopped, and no display transition was tested.
+
 For a future integrated design, the boot path must fail closed before its
 display-affecting actions as well as before the GUI, including when the guard
 or its persistent storage is missing, invalid or busy. Every other display
