@@ -389,10 +389,15 @@ write-capable actor renames the entire directory and explicitly provisions a
 new READY guard at its former path, a later caller would open a different state
 file and lock. The original owner could still hold its old lock. This scenario
 violates the prototype's trusted-parent and directory-preservation assumptions;
-it has not been run as a process test, and it does not imply that ordinary
-launches automatically reprovision state. A path check alone would leave a
-check-to-use race; safe state identity across replacement, updates and rollback
-remains an integration requirement.
+it does not imply that ordinary launches automatically reprovision state. A
+Linux CI test holds the original armed lock, confirms a wrapped simulated
+command is blocked before replacement and while the path is missing, then
+explicitly provisions a replacement and observes that the simulated command
+starts while the original lock remains held. Both state files end armed. The
+test does not execute graphics, change the receiver or reproduce an update or
+rollback. A path check alone would leave a check-to-use race; safe state
+identity across replacement, updates and rollback remains an integration
+requirement.
 The prototype also has a read-only diagnostic:
 `python3 tools/egl_trial_guard.py <guard-directory>`. It reports READY, ARMED or an unknown state on error or
 lock contention. It exits with 0 for READY, 1 for ARMED and 2 for an inspection
