@@ -290,6 +290,35 @@ recovery connection; moving or duplicating these scripts also leaves network,
 authentication, storage and boot-order prerequisites unproven. No script
 was run or changed as part of this investigation.
 
+A possible recovery design for a separately selected experimental image would
+start a supervised, non-graphical recovery service before S65 without waiting
+indefinitely for network initialization. It would retain the existing
+authentication and host-key checks, rather than introducing an unauthenticated
+rescue endpoint. Starting the service is not the same as proving that an
+operator can reach and authenticate to it.
+
+Such a design would need a single, coordinated owner for network initialization
+across early boot and the later runlevel. In particular:
+
+* A later runlevel must not blindly run the current networking script while an
+  early attempt is active or might have established a recovery connection.
+  A marker or stale PID alone cannot prove that initialization has completed.
+* If early setup fails, hangs or its owner dies, graphics remain blocked; the
+  system must not infer that networking is safe to restart or that recovery
+  is available. The response to uncertain network state still needs a design.
+* If `rcS` itself blocks at S65, the recovery service must remain independently
+  schedulable and reachable without waiting for later runlevel scripts. If the
+  machine or storage is stalled, software supervision may also be unable to
+  act; no recovery guarantee follows.
+* Successful SSH authentication from an independent client, using the expected
+  host identity and without resetting the connection during the runlevel
+  transition, would be necessary evidence for that tested scenario. It would
+  not prove graphics release, recovery from other failures or durability.
+
+This is a set of design constraints, not an implemented service or a device
+test. The required coordination, failures before the service starts, and the
+existing graphics-guard and S65 limitations remain unresolved.
+
 One test-only runlevel model invokes the actual boot policy, omits simulated
 S70 display actions even on refusal, and then records simulated S95, networking,
 Dropbear and inetd events before three protected GUI attempts. An armed,
