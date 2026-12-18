@@ -46,15 +46,22 @@ jobs:
           bitbake -e -b ../meta-qt5/recipes-qt/qt5/qtbase_git.bb > "$RUNNER_TEMP/qtbase.env"
           metadata="$RUNNER_TEMP/qtbase.env"
           grep '^MACHINE_FEATURES=' "$metadata"
-          grep '^SET_QT_QPA_EGLFS_INTEGRATION=' "$metadata"
           grep '^DEPENDS=' "$metadata"
           grep '^PACKAGECONFIG=' "$metadata"
-          if ! grep -E '^RDEPENDS(:qtbase)?=' "$metadata"; then
-            echo 'No RDEPENDS or RDEPENDS:qtbase assignment found in bitbake -e output'
-            exit 1
+          missing=0
+          if ! grep -E '^(export )?SET_QT_QPA_EGLFS_INTEGRATION=' "$metadata"; then
+            echo 'No effective SET_QT_QPA_EGLFS_INTEGRATION assignment found'
+            grep -F 'SET_QT_QPA_EGLFS_INTEGRATION' "$metadata" | head -n 20 || true
+            missing=1
           fi
+          if ! grep -E '^(export )?RDEPENDS(:qtbase)?=' "$metadata"; then
+            echo 'No RDEPENDS or RDEPENDS:qtbase assignment found in bitbake -e output'
+            missing=1
+          fi
+          grep -E '^[[:space:]]*(EGLFS_DEVICE_INTEGRATION|QT_QPA_EGLFS_INTEGRATION) =' "$metadata" || true
           src_uri=$(grep '^SRC_URI=' "$metadata")
           case "$src_uri" in
             *0001-Add-eglfs-libvupl-support-for-INTEGRITY.patch*) echo 'Vu+ EGLFS patch selected' ;;
-            *) echo 'Vu+ EGLFS patch not selected'; exit 1 ;;
+            *) echo 'Vu+ EGLFS patch not selected'; missing=1 ;;
           esac
+          test "$missing" -eq 0
