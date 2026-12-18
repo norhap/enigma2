@@ -227,6 +227,23 @@ information places them on the read-write ext4 root, while `/run` and
 This current snapshot and configured order do not prove that the same mount was
 available or writable at S70, or that writes survive power loss. A future
 guard must fail closed if its expected storage is unavailable or substituted.
+The inspected OpenPLi build metadata also lists `/var/volatile` as tmpfs and
+includes Dropbear in the image; that is build metadata, not proof of the
+installed image or of recovery access. In a later read-only receiver snapshot,
+the operator reported `S70bootlogo` and `S95local` in `rcS.d`, followed by
+`S01networking` and `S10dropbear` in both `rc2.d` and `rc3.d`.
+`/etc/default/rcS` reported `SULOGIN=no`, `DELAYLOGIN=no`, `VERBOSE=no` and
+`FSCKFIX=yes`. Dropbear was present, but the reported `ps` search showed no
+Dropbear or sshd process. This does not establish whether another access method
+works or why no SSH process appeared.
+
+If a new S70 check waits indefinitely before the system reaches the later
+runlevel, networking and Dropbear that have not already started will not be
+started by those later scripts. A nonblocking refusal is also insufficient by
+itself: the previously inspected SysV runner does not explicitly stop on each
+script's failure. Neither continued SSH access nor a recovery route independent
+of graphics has been demonstrated. A safe design must block graphics without
+assuming that a frozen boot phase provides remote recovery.
 Updates, reflashing or restoring an older image can remove or revert guard state;
 they must not silently recreate a READY state or bypass recovery.
 Reaping the direct child or receiving a supervisor status does not establish
