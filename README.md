@@ -485,6 +485,23 @@ data, or coexist safely with an EGL client. The path names alone do not
 establish the libraries' contents or prove how any symbol resolves. No EGL
 trial or display transition was performed.
 
+The build metadata at revision `2875f36520013385b0e2be522e6405d89daacd03`
+selects `libgles-vuduo4kse-17.1-20210527.r0.tar.gz` (SHA-256
+`b20224f50c25ac4c6710b3de490667143017ca3306c7d13d4fa476113feff1e9`).
+The archive checksum was verified before hashing its two library files. A
+later read-only receiver check found the same SHA-256 values for the files
+currently at the mapped path names:
+
+| Library | SHA-256 |
+| --- | --- |
+| `libdvb_base.so` | `1ec428ad85c240dc0c91a4fb1d376f20c12f2c3bfd3e54013b58b08c7e4a37c8` |
+| `libdvb_client.so` | `1f504e429eddb4a44e925693cee557600afae9aa70e73d0462ca05fe66cbdca3` |
+
+This identifies the bytes currently on disk with those in that archive; it
+does not establish the installed package's provenance or version metadata,
+prove that the mappings still refer to those same file instances, or establish
+runtime behavior or safe EGL coexistence.
+
 The checksum-verified vendor cube example
 (`libvupl-example-cube-0.2.1.r1.tar.gz`, SHA-256
 `eeda739794d85a79e0beaafd836136367ff50d85a7adf8bba5b40874c3377c9f`)
