@@ -502,6 +502,26 @@ does not establish the installed package's provenance or version metadata,
 prove that the mappings still refer to those same file instances, or establish
 runtime behavior or safe EGL coexistence.
 
+Further static inspection of those verified archives found that
+`libdvb_client.so` defines the dynamic symbols `NxClient_Join`,
+`NxClient_Uninit`, `NxClient_GetDisplaySettings` and
+`NxClient_SetDisplaySettings`. `libdvb_base.so` defines
+`NEXUS_SurfaceClient_Acquire`, `NEXUS_Display_Open` and the display-setting
+symbols referenced above. These definitions are compatible symbol-name
+candidates for the previously observed undefined references; they do not
+prove which definitions a receiver's dynamic linker actually selects or
+that any of the functions executes.
+
+The examined `libvupl.so` also has an undefined
+`NXPL_RegisterNexusDisplayPlatform` symbol, defined by the archive's
+`libnxpl.so`, but does not itself list `libnxpl.so` as a `DT_NEEDED`
+dependency. The experimental configure logic adds `-lnxpl` when constructing
+its default `VUPL_LIBS` and checks whether a small program links; an explicit
+`VUPL_LIBS` override must supply the required libraries itself. This static
+comparison does not establish that the receiver has these exact `libvupl` or
+`libnxpl` files, nor does the link check establish target runtime behavior,
+display ownership or recovery.
+
 The checksum-verified vendor cube example
 (`libvupl-example-cube-0.2.1.r1.tar.gz`, SHA-256
 `eeda739794d85a79e0beaafd836136367ff50d85a7adf8bba5b40874c3377c9f`)
