@@ -408,6 +408,38 @@ that a process drew to the screen or released it, and the behavior of those
 components remains unverified. Disabling S65 blindly could also prevent
 graphics device initialization.
 
+The inspected build metadata at OpenPLi revision
+`2875f36520013385b0e2be522e6405d89daacd03` selects the Vu+ platform utility
+for this machine with `dvbproxy`, registers it at S65, and identifies the
+closed vendor archive `platform-util-vuduo4kse-17.1-20210527.r0.tar.gz`
+(SHA-256 `18f22cb956f5cdf751a435a2580aab075e0bac65b2465a802f1a480e3b77be7f`).
+The generic build-source script launches `dvb_server` and `init_client` in
+the background and waits without a timeout for `/dev/fb0` to become a character
+device. That test does not wait for either process to exit or establish
+display readiness. If the device never appears, this S65 loop can prevent
+later boot scripts and runlevel services from being reached.
+
+Static inspection of the checksum-verified archive found NEXUS display and
+graphics settings names in `dvb_server`, and `NEXUS_SurfaceClient_Acquire`,
+`NxClient_GetDisplaySettings` and `NxClient_SetDisplaySettings` in
+`init_client`. These strings show potential interfaces, not which code runs,
+whether a surface is acquired, or whether pixels are displayed. The operator's
+read-only snapshot reports that the installed files for both binaries match
+the archive and both process names were active. The installed S65 script did
+not match the generic source script's SHA-256; the cause of the difference
+and exact build selection remain unverified. The previously supplied installed
+script shows a similar initialization sequence, but the generic script must
+not be assumed identical.
+
+In the same snapshot both processes held `/dev/nexus` and `/dev/bcm_event`
+open; `dvb_server` also held `/dev/input/event0`, and neither showed an open
+`/dev/fb0` descriptor. This is a point-in-time descriptor listing, not a
+complete account of past or future access, mappings, driver state or resource
+ownership. Neither the lack of an open framebuffer descriptor nor the
+presence of `/dev/nexus` proves whether they draw, conflict with EGL or
+release the hardware. Their role must be understood before altering S65 or
+assuming that skipping bootlogo makes a hardware trial safe.
+
 For a future integrated design, the boot path must fail closed before its
 display-affecting actions as well as before the GUI, including when the guard
 or its persistent storage is missing, invalid or busy. Every other display
