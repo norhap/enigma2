@@ -237,6 +237,88 @@ class EglTrialGuardTest(unittest.TestCase):
 					with guard.locked_guard(path) as lock:
 						self.assertTrue(lock.is_armed())
 
+	@unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux boot ID")
+	def test_simulated_boot_confirmation_interruption_and_repeated_s70(self):
+		s70_code = (
+			"from pathlib import Path\n"
+			"import os,signal,subprocess,sys\n"
+			"state, policy, guard, mode = sys.argv[1:]\n"
+			"boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()\n"
+			"if mode == 'die-before': os.kill(os.getpid(), signal.SIGKILL)\n"
+			"Path(state).write_text(boot + '\\nPENDING\\n')\n"
+			"if mode == 'die-after': os.kill(os.getpid(), signal.SIGKILL)\n"
+			"result = subprocess.run([sys.executable, policy, guard], capture_output=True, text=True, timeout=5)\n"
+			"if result.returncode != 0 or result.stdout != 'OMIT_BOOTLOGO\\n':\n"
+			" sys.stderr.write(result.stderr)\n"
+			" print('[test S70] policy failed', file=sys.stderr)\n"
+			" sys.exit(125)\n"
+			"Path(state).write_text(boot + '\\nOMIT_BOOTLOGO\\n')\n"
+		)
+		gui_code = (
+			"from pathlib import Path\n"
+			"import subprocess,sys\n"
+			"state, startup, guard, events = sys.argv[1:]\n"
+			"try:\n"
+			" boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()\n"
+			" confirmation = Path(state).read_text()\n"
+			"except OSError as error:\n"
+			" print('[test GUI] cannot read boot confirmation: %s' % error, file=sys.stderr)\n"
+			" sys.exit(125)\n"
+			"if confirmation != boot + '\\nOMIT_BOOTLOGO\\n':\n"
+			" print('[test GUI] no confirmation for this boot', file=sys.stderr)\n"
+			" sys.exit(125)\n"
+			"gui = \"from pathlib import Path; import sys; f=Path(sys.argv[1]).open('a'); f.write('gui\\\\n'); f.close()\"\n"
+			"sys.exit(subprocess.run([sys.executable, startup, guard, '--', sys.executable, '-c', gui, events], timeout=5).returncode)\n"
+		)
+		boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+		self.assertRegex(boot, r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+		previous = "00000000-0000-4000-8000-000000000000"
+		if previous == boot:
+			previous = "11111111-1111-4111-8111-111111111111"
+		cases = (
+			("missing", None, None, None, False),
+			("stale", previous, "die-before", -signal.SIGKILL, False),
+			("interrupted", None, "die-after", -signal.SIGKILL, False),
+			("policy-failed", None, "policy-failed", 125, False),
+			("success", None, "success", 0, True),
+			("repeated-interrupted", boot, "die-before", -signal.SIGKILL, True),
+		)
+		for name, initial_boot, mode, expected_s70, starts_gui in cases:
+			with self.subTest(case=name):
+				root = Path(self.temp.name) / ("boot-confirmation-" + name)
+				root.mkdir()
+				path = root / "guard"
+				guard.provision(path)
+				confirmation = root / "confirmation"
+				events = root / "events"
+				if initial_boot is not None:
+					confirmation.write_text(initial_boot + "\nOMIT_BOOTLOGO\n")
+				if mode is not None:
+					policy = root / "missing-policy.py" if mode == "policy-failed" else BOOT_POLICY
+					s70 = subprocess.run(
+						[sys.executable, "-c", s70_code, str(confirmation), str(policy), str(path), mode],
+						capture_output=True, text=True, timeout=8,
+					)
+					self.assertEqual(s70.returncode, expected_s70, s70.stderr)
+				if mode in ("die-after", "policy-failed"):
+					self.assertEqual(confirmation.read_text(), boot + "\nPENDING\n")
+				events.write_text("networking\ndropbear\ninetd\n")
+				statuses = []
+				errors = []
+				for _ in range(2):
+					result = subprocess.run(
+						[sys.executable, "-c", gui_code, str(confirmation), str(EXPERIMENTAL_START),
+							str(path), str(events)],
+						capture_output=True, text=True, timeout=8,
+					)
+					statuses.append(result.returncode)
+					errors.append(result.stderr)
+				self.assertEqual(statuses, [0, 125] if starts_gui else [125, 125], "\n".join(errors))
+				self.assertEqual(events.read_text().splitlines(),
+					["networking", "dropbear", "inetd"] + (["gui"] if starts_gui else []))
+				with guard.locked_guard(path) as lock:
+					self.assertEqual(lock.is_armed(), starts_gui)
+
 	def test_simulated_trial_boot_omits_bootlogo_and_fails_closed(self):
 		root = Path(self.temp.name)
 		init_code = (

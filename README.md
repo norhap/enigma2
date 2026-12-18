@@ -270,6 +270,17 @@ later GUI starts, showing that merely continuing without retaining the earlier
 failure is insufficient. These are ordered event markers, not real services,
 SysV scripts or display operations. They do not prove bounded filesystem I/O,
 SSH availability, S65 safety or a safe handoff after an S70 failure.
+A second test-only model reads the CI kernel's real boot ID, records pending
+before its simulated S70 policy check and requires an exact current-boot
+confirmation before calling the experimental GUI startup. Missing or older
+confirmation, interruption after recording pending, and a failed policy block
+the GUI while simulated service events continue; success permits one GUI and
+the actual armed guard blocks the next attempt. As a counterexample, if an
+earlier S70 already confirmed this same boot and a repeated S70 dies before
+replacing that confirmation with pending, the model starts the GUI despite the
+failed repeat. This sequential fixture is not installed, does not execute SysV
+or actual services, and does not provide atomic updates, safe concurrency,
+durable failure recording or a solution for early termination.
 Updates, reflashing or restoring an older image can remove or revert guard state;
 they must not silently recreate a READY state or bypass recovery.
 Reaping the direct child or receiving a supervisor status does not establish
