@@ -476,6 +476,15 @@ receiver, or which process owns or safely releases the screen. The libraries
 listed here were not identified by the earlier name-filtered maps search,
 which did not include `libdvb` in its filter.
 
+A subsequent read-only receiver snapshot during normal operation found
+`/usr/lib/libdvb_base.so` mapped by `dvb_server`, `init_client` and
+Enigma2, and `/usr/lib/libdvb_client.so` mapped by `init_client` and
+Enigma2. This confirms those mappings at the time of observation, not that
+the processes call particular functions, use the same library instance or
+data, or coexist safely with an EGL client. The path names alone do not
+establish the libraries' contents or prove how any symbol resolves. No EGL
+trial or display transition was performed.
+
 The checksum-verified vendor cube example
 (`libvupl-example-cube-0.2.1.r1.tar.gz`, SHA-256
 `eeda739794d85a79e0beaafd836136367ff50d85a7adf8bba5b40874c3377c9f`)
