@@ -1259,6 +1259,99 @@ class EglTrialGuardTest(unittest.TestCase):
 		self.assertEqual(result.returncode, 0, result.stderr)
 		self.assertEqual(result.stdout.strip(), "adopted and reaped")
 
+	@unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux child subreaper")
+	def test_guard_stays_armed_when_subreaper_dies_with_adopted_descendant(self):
+		code = (
+			"from pathlib import Path\n"
+			"import ctypes,os,signal,sys,time\n"
+			"root = Path(sys.argv[1])\n"
+			"libc = ctypes.CDLL(None, use_errno=True)\n"
+			"if libc.prctl(36, 1, 0, 0, 0) != 0:\n"
+			" raise OSError(ctypes.get_errno(), 'PR_SET_CHILD_SUBREAPER failed')\n"
+			"supervisor = os.getpid()\n"
+			"(root / 'subreaper-pid').write_text(str(supervisor))\n"
+			"intermediate = os.fork()\n"
+			"if intermediate == 0:\n"
+			" child = os.fork()\n"
+			" if child: os._exit(0)\n"
+			" os.setsid()\n"
+			" try:\n"
+			"  deadline = time.monotonic() + 30\n"
+			"  while root.exists() and not (root / 'stop').exists() and time.monotonic() < deadline:\n"
+			"   parent = os.getppid()\n"
+			"   if parent == supervisor and not (root / 'adopted').exists():\n"
+			"    (root / 'adopted.tmp').write_text('%d %d' % (os.getpid(), parent))\n"
+			"    os.replace(root / 'adopted.tmp', root / 'adopted')\n"
+			"   if (root / 'probe').exists():\n"
+			"    token = (root / 'probe').read_text()\n"
+			"    if token: (root / 'active').write_text('%s %d' % (token, parent))\n"
+			"   time.sleep(0.01)\n"
+			" finally:\n"
+			"  if root.exists(): (root / 'ended').touch()\n"
+			" os._exit(0)\n"
+			"assert os.waitpid(intermediate, 0) == (intermediate, 0)\n"
+			"deadline = time.monotonic() + 30\n"
+			"while not (root / 'crash').exists() and time.monotonic() < deadline: time.sleep(0.01)\n"
+			"if not (root / 'crash').exists(): raise TimeoutError('no crash request')\n"
+			"os.kill(os.getpid(), signal.SIGKILL)\n"
+		)
+		root = Path(self.temp.name)
+
+		def wait_for(path):
+			deadline = time.monotonic() + 8
+			while not path.exists():
+				self.assertLess(time.monotonic(), deadline, "timed out waiting for " + path.name)
+				time.sleep(0.01)
+
+		def probe(token):
+			(root / "probe").write_text(token)
+			deadline = time.monotonic() + 5
+			while time.monotonic() < deadline:
+				if (root / "active").exists():
+					parts = (root / "active").read_text().split()
+					if len(parts) == 2 and parts[0] == token:
+						return int(parts[1])
+				time.sleep(0.01)
+			self.fail("adopted descendant did not respond to " + token)
+
+		with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as log:
+			process = subprocess.Popen(
+				[sys.executable, str(WRAPPER), str(self.path), "--", sys.executable, "-c", code, str(root)],
+				stdout=log, stderr=log,
+			)
+			try:
+				wait_for(root / "adopted")
+				supervisor = int((root / "subreaper-pid").read_text())
+				child, parent = map(int, (root / "adopted").read_text().split())
+				self.assertNotEqual(child, supervisor)
+				self.assertEqual(parent, supervisor)
+				self.assertEqual(probe("before-crash"), supervisor)
+				(root / "crash").touch()
+				status = process.wait(timeout=8)
+				log.seek(0)
+				self.assertEqual(status, 128 + signal.SIGKILL, log.read())
+				self.assertNotEqual(probe("after-crash"), supervisor)
+				with guard.locked_guard(self.path) as lock:
+					self.assertTrue(lock.is_armed())
+				retry_event = root / "subreaper-retry"
+				retry = subprocess.run(
+					[sys.executable, str(WRAPPER), str(self.path), "--", sys.executable, "-c",
+						"from pathlib import Path; import sys; Path(sys.argv[1]).touch()", str(retry_event)],
+					capture_output=True, text=True, timeout=5,
+				)
+				self.assertEqual(retry.returncode, 125, retry.stderr)
+				self.assertIn("guard is armed", retry.stderr)
+				self.assertFalse(retry_event.exists())
+				self.assertNotEqual(probe("after-retry"), supervisor)
+			finally:
+				(root / "stop").touch()
+				(root / "crash").touch()
+				if process.poll() is None:
+					process.kill()
+					process.wait(timeout=5)
+				if (root / "adopted").exists():
+					wait_for(root / "ended")
+
 	def test_lost_trial_selector_can_bypass_armed_guard(self):
 		root = Path(self.temp.name)
 		selector = root / "trial-selected"

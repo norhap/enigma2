@@ -527,6 +527,12 @@ kernel, not the receiver or the actual trial supervisor. Adoption does not
 automatically stop descendants, discover every graphics user, prevent escape
 from a cgroup, solve cleanup races or prove display release. The current trial
 supervisor still stops and waits for its direct child only.
+Another Linux test runs a test-only subreaper under the actual guard wrapper.
+After a `setsid()` descendant is adopted, the test asks the subreaper to kill
+itself with SIGKILL. The descendant reports a different parent and continues
+responding, while the actual guard remains armed and blocks a wrapped retry.
+The descendant is then stopped cooperatively. This does not modify the real
+trial supervisor or establish safety on the receiver.
 
 The source's ARM syscall header does not expose `pidfd_open` or
 `pidfd_send_signal`, and a textual search of kernel, include and ARM C/header
