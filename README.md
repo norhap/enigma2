@@ -281,6 +281,32 @@ replacing that confirmation with pending, the model starts the GUI despite the
 failed repeat. This sequential fixture is not installed, does not execute SysV
 or actual services, and does not provide atomic updates, safe concurrency,
 durable failure recording or a solution for early termination.
+
+**Receiver trial decision: not ready.** Development and CI can continue
+without installing these prototypes. Before proposing any receiver trial,
+the following remain explicit acceptance conditions:
+
+1. Cover S70, every GUI respawn and every other display-affecting entry,
+   including the unresolved S65 Vu+ components. Selection loss, helper failure,
+   interruption, repeat attempts and concurrent requests must not permit an
+   unprotected graphics start. Existing confirmation models do not meet this.
+2. Provide an independently verified, non-graphical recovery path without
+   depending on an indefinitely blocked `rcS` completing. Current SSH and
+   Telnet access during normal operation is not evidence of failure recovery.
+3. Establish trusted state identity, permissions and durability across the
+   actual storage and lifecycle, including interrupted writes, reboot, image
+   updates and rollback. Missing or uncertain state must not recreate READY.
+4. Account for surviving or escaped graphics users and establish display
+   hardware release independently. Process exit, an empty modeled group,
+   subreaper adoption, reboot or a status code alone is not sufficient.
+5. Validate any candidate in isolated tests and CI before seeking explicit
+   approval for separately planned hardware work. Until the recovery criteria
+   are met, do not install, activate or automatically fall back to framebuffer
+   on the receiver.
+
+The next investigation should inventory the S65 Vu+ components and their
+possible display effects from available source and existing read-only evidence;
+it must distinguish confirmed behavior from unknown vendor binaries.
 Updates, reflashing or restoring an older image can remove or revert guard state;
 they must not silently recreate a READY state or bypass recovery.
 Reaping the direct child or receiving a supervisor status does not establish
