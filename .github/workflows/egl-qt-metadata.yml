@@ -42,8 +42,11 @@ jobs:
             fi
             echo '::warning::Normal qtbase metadata resolution failed on known dependency names'
           fi
-          # -b reads this recipe and its appends without resolving its task dependencies.
-          bitbake -e -b ../meta-qt5/recipes-qt/qt5/qtbase_git.bb > "$RUNNER_TEMP/qtbase.env"
+          # Only the disposable CI configuration masks the two known blockers.
+          printf '%s\n' 'ASSUME_PROVIDED:append = " zstdlibvupl libgles"' \
+            'RDEPENDS:qtbase:remove = "libgles"' >> conf/local.conf
+          echo 'Inspecting with artificial build providers and libgles removed from qtbase RDEPENDS'
+          bitbake -e qtbase > "$RUNNER_TEMP/qtbase.env"
           metadata="$RUNNER_TEMP/qtbase.env"
           grep '^MACHINE_FEATURES=' "$metadata"
           grep '^DEPENDS=' "$metadata"
@@ -54,6 +57,7 @@ jobs:
             grep -F 'SET_QT_QPA_EGLFS_INTEGRATION' "$metadata" | head -n 20 || true
             missing=1
           fi
+          echo 'RDEPENDS below is modified by the diagnostic configuration:'
           if ! grep -E '^(export )?RDEPENDS(:qtbase)?=' "$metadata"; then
             echo 'No RDEPENDS or RDEPENDS:qtbase assignment found in bitbake -e output'
             missing=1
