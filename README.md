@@ -365,9 +365,9 @@ the following remain explicit acceptance conditions:
    are met, do not install, activate or automatically fall back to framebuffer
    on the receiver.
 
-The next investigation should inventory the S65 Vu+ components and their
-possible display effects from available source and existing read-only evidence;
-it must distinguish confirmed behavior from unknown vendor binaries.
+Further investigation must account for the identified S65 components and
+other possible display users; confirmed behavior must remain separate from
+unknown vendor-binary behavior.
 Updates, reflashing or restoring an older image can remove or revert guard state;
 they must not silently recreate a READY state or bypass recovery.
 Reaping the direct child or receiving a supervisor status does not establish
@@ -608,6 +608,32 @@ checksum-verified `libvupl` archive's library has SHA-256
 The check covered those exact paths only: it did not inventory other library
 locations, prove which libraries a loader would select, or establish that a
 provider can be built or used safely on the receiver. Nothing was installed.
+
+The inspected build metadata also contains a separate Qt EGLFS path that needs
+to be considered as a possible display user. At revision
+`2875f36520013385b0e2be522e6405d89daacd03`, the
+[Duo 4K SE machine configuration](https://github.com/norhap/openpli-oe-core/blob/2875f36520013385b0e2be522e6405d89daacd03/meta-vuplus/conf/machine/vuduo4kse.conf)
+includes `vu-eglfs`. The
+[Qt bbappend](https://github.com/norhap/openpli-oe-core/blob/2875f36520013385b0e2be522e6405d89daacd03/meta-openpli/recipes-qt/qt5/qtbase_git.bbappend)
+conditionally adds a
+[libvupl EGLFS integration patch](https://github.com/norhap/openpli-oe-core/blob/2875f36520013385b0e2be522e6405d89daacd03/meta-openpli/recipes-qt/qt5/qtbase-git/0001-Add-eglfs-libvupl-support-for-INTEGRITY.patch)
+and dependencies. The patch initializes and registers the Vu+ platform,
+creates a native window and includes destruction and termination calls.
+A separate [HbbTV plugin patch](https://github.com/norhap/openpli-oe-core/blob/2875f36520013385b0e2be522e6405d89daacd03/meta-openpli/recipes-qt/openhbbtvbrowser/enigma2-plugin-extensions-openhbbtvbrowser/0001-add-vuplus-support.patch)
+constructs a browser command with an EGLFS size for Vu+. These are build
+and source paths, not evidence that the packages are installed, that this
+integration is selected or running, or that its teardown releases the display.
+
+The Qt bbappend deserves validation in an isolated Linux build before relying
+on it. It assigns `SET_QT_QPA_EGLFS_INTEGRATION` several times with `=`;
+the final assignment tests `gb-eglfs` rather than `vu-eglfs`, so absent other
+metadata the earlier Vu+ assignment is overwritten. Its conditional
+`DEPENDS:append` and `RDEPENDS:${PN}:append` values also have no leading
+separator, which can concatenate with an existing final dependency. These are
+static observations, not verified effective BitBake values or confirmed build
+failures. Layer overrides, expanded variables and the runtime Qt plugin
+selection need separate inspection; this checkout cannot establish the
+installed receiver's configuration.
 
 The checksum-verified vendor cube example
 (`libvupl-example-cube-0.2.1.r1.tar.gz`, SHA-256
