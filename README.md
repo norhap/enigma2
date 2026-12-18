@@ -462,6 +462,34 @@ vendor binary strings establish relevant interfaces to investigate, not a
 proven dependency, conflict or safe coexistence with the running S65
 processes. No process was stopped, and no display transition was tested.
 
+Static inspection of the checksum-verified Duo 4K SE `libvupl` archive
+(`libvupl-0.1.0-vuduo4kse-20200319.r1.tar.gz`, SHA-256
+`b0d117cd5edbc0316984da45c0c0950cd31d3338e46105cf70ec3e243565d2cb`)
+and the platform utility archive above gives a more specific connection.
+Their 32-bit ELF dynamic tables list `libdvb_base.so` for all three binaries
+and `libdvb_client.so` for both `libvupl.so` and `init_client`. Both latter
+files also have an undefined dynamic `NxClient_Join` symbol; `dvb_server`
+has undefined dynamic `NEXUS_Display_Open` and `NEXUS_Display_SetSettings`
+symbols. These are load-time dependency declarations and symbol references,
+not proof that a particular function runs, how symbols resolve in the
+receiver, or which process owns or safely releases the screen. The libraries
+listed here were not identified by the earlier name-filtered maps search,
+which did not include `libdvb` in its filter.
+
+The checksum-verified vendor cube example
+(`libvupl-example-cube-0.2.1.r1.tar.gz`, SHA-256
+`eeda739794d85a79e0beaafd836136367ff50d85a7adf8bba5b40874c3377c9f`)
+is not a reliable recovery test. Its Vu+ path calls platform initialization,
+registration and native-window creation before EGL setup. It also contains
+an EGL and platform cleanup sequence, but its Vu+ event-loop condition always
+returns false, so normal execution does not reach that sequence. Moreover,
+the example zeroes its context and calls platform initialization before
+assigning the requested window dimensions to it; this passes zero dimensions
+for this invocation, unlike the experimental provider's positive dimensions.
+The effect of those arguments inside the closed library is unknown. The
+example's sequence must not be copied as evidence of correct dimensions,
+graceful shutdown or framebuffer recovery. No example was run on hardware.
+
 For a future integrated design, the boot path must fail closed before its
 display-affecting actions as well as before the GUI, including when the guard
 or its persistent storage is missing, invalid or busy. Every other display
