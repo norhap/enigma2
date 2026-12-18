@@ -383,8 +383,8 @@ int eDVBCAHandler::unregisterService(const eServiceReferenceDVB &ref, int adapte
 			{
 				if (!used_demux_slots)  // no more used.. so we remove it
 				{
-					// listen socket clients keep their connection, so tell them the service is gone
-					if (servicetype != 7 && servicetype != 8 && caservice->getCAPMTVersion() >= 0)
+					// Keep streaming handovers unchanged unless the service list becomes empty.
+					if (((servicetype != 7 && servicetype != 8) || services.size() == 1) && caservice->getCAPMTVersion() >= 0)
 					{
 						for (ePtrList<ePMTClient>::iterator client_it = clients.begin(); client_it != clients.end(); ++client_it)
 						{
@@ -828,89 +828,95 @@ int eDVBCAService::buildCAPMT(ePtr<eDVBService> &dvbservice)
 	//build_hash <<= 16;
 	//build_hash |= (m_service_type_mask & 0xffff); // don't include in build_hash
 
+	unsigned char capmt[sizeof(m_capmt)];
 	int pos = 0;
 	int programInfoLength = 0;
 
-	m_capmt[pos++] = 0x9f; // (caPmtTag >> 16) & 0xff;
-	m_capmt[pos++] = 0x80; // (caPmtTag >> 8) & 0xff;
-	m_capmt[pos++] = 0x32; // (caPmtTag >> 0) & 0xff;
-	m_capmt[pos++] = 0x00; // Lenght fill later
-	m_capmt[pos++] = 0x03; // LIST_ONLY
+	capmt[pos++] = 0x9f; // (caPmtTag >> 16) & 0xff;
+	capmt[pos++] = 0x80; // (caPmtTag >> 8) & 0xff;
+	capmt[pos++] = 0x32; // (caPmtTag >> 0) & 0xff;
+	capmt[pos++] = 0x00; // Lenght fill later
+	capmt[pos++] = 0x03; // LIST_ONLY
 
 	// add our private descriptors to capmt
 
-	m_capmt[pos++] = m_service.getServiceID().get()>>8;
-	m_capmt[pos++] = m_service.getServiceID().get()&0xFF;
+	capmt[pos++] = m_service.getServiceID().get()>>8;
+	capmt[pos++] = m_service.getServiceID().get()&0xFF;
 
-	m_capmt[pos++] = 0x01; // (versionNumber << 1) | currentNextIndicator
-	m_capmt[pos++] = 0x00; // ProgramInfo Length fill later
-	m_capmt[pos++] = 0x00; // ProgramInfo Length fill later
-	m_capmt[pos++] = 0x01; // CMD_OK_DESCRAMBLING
+	capmt[pos++] = 0x01; // (versionNumber << 1) | currentNextIndicator
+	capmt[pos++] = 0x00; // ProgramInfo Length fill later
+	capmt[pos++] = 0x00; // ProgramInfo Length fill later
+	capmt[pos++] = 0x01; // CMD_OK_DESCRAMBLING
 
 	programInfoLength += 1;
 
-	m_capmt[pos++] = 0x81; // dvbnamespace
-	m_capmt[pos++] = 0x08;
-	m_capmt[pos++] = m_service.getDVBNamespace().get()>>24;
-	m_capmt[pos++] = (m_service.getDVBNamespace().get()>>16)&0xFF;
-	m_capmt[pos++] = (m_service.getDVBNamespace().get()>>8)&0xFF;
-	m_capmt[pos++] = m_service.getDVBNamespace().get()&0xFF;
-	m_capmt[pos++] = m_service.getTransportStreamID().get()>>8;
-	m_capmt[pos++] = m_service.getTransportStreamID().get()&0xFF;
-	m_capmt[pos++] = m_service.getOriginalNetworkID().get()>>8;
-	m_capmt[pos++] = m_service.getOriginalNetworkID().get()&0xFF;
+	capmt[pos++] = 0x81; // dvbnamespace
+	capmt[pos++] = 0x08;
+	capmt[pos++] = m_service.getDVBNamespace().get()>>24;
+	capmt[pos++] = (m_service.getDVBNamespace().get()>>16)&0xFF;
+	capmt[pos++] = (m_service.getDVBNamespace().get()>>8)&0xFF;
+	capmt[pos++] = m_service.getDVBNamespace().get()&0xFF;
+	capmt[pos++] = m_service.getTransportStreamID().get()>>8;
+	capmt[pos++] = m_service.getTransportStreamID().get()&0xFF;
+	capmt[pos++] = m_service.getOriginalNetworkID().get()>>8;
+	capmt[pos++] = m_service.getOriginalNetworkID().get()&0xFF;
 
 	programInfoLength += 10;
 
-	m_capmt[pos++] = 0x82; // demux
-	m_capmt[pos++] = 0x02;
-	m_capmt[pos++] = demux_mask&0xFF; // descramble bitmask
-	m_capmt[pos++] = data_demux&0xFF; // read section data from demux number
+	capmt[pos++] = 0x82; // demux
+	capmt[pos++] = 0x02;
+	capmt[pos++] = demux_mask&0xFF; // descramble bitmask
+	capmt[pos++] = data_demux&0xFF; // read section data from demux number
 
 	programInfoLength += 4;
 
-	m_capmt[pos++] = 0x84;  // pmt pid
-	m_capmt[pos++] = 0x02;
-	m_capmt[pos++] = pmtpid>>8;
-	m_capmt[pos++] = pmtpid&0xFF;
+	capmt[pos++] = 0x84;  // pmt pid
+	capmt[pos++] = 0x02;
+	capmt[pos++] = pmtpid>>8;
+	capmt[pos++] = pmtpid&0xFF;
 
 	programInfoLength += 4;
 
 	if (m_adapter > 0)
 	{
-		m_capmt[pos++] = 0x83; /* adapter */
-		m_capmt[pos++] = 0x01;
-		m_capmt[pos++] = m_adapter;
+		capmt[pos++] = 0x83; /* adapter */
+		capmt[pos++] = 0x01;
+		capmt[pos++] = m_adapter;
 
 		programInfoLength += 3;
 	}
 
 	CAID_LIST &caids = dvbservice->m_ca;
+	if (caids.size() > (sizeof(capmt) - pos - 11) / 6)
+	{
+		eWarning("[eDVBCAService] cached CA PMT has too many CAIDs");
+		return -1;
+	}
 	for (CAID_LIST::iterator it(caids.begin()); it != caids.end(); ++it)
 	{
 		int caid = *it;
-		m_capmt[pos++] = 0x09;
-		m_capmt[pos++] = 0x04;
-		m_capmt[pos++] = caid>>8;
-		m_capmt[pos++] = caid&0xFF;
-		m_capmt[pos++] = 0x1F;
-		m_capmt[pos++] = 0xFF;
+		capmt[pos++] = 0x09;
+		capmt[pos++] = 0x04;
+		capmt[pos++] = caid>>8;
+		capmt[pos++] = caid&0xFF;
+		capmt[pos++] = 0x1F;
+		capmt[pos++] = 0xFF;
 
 		programInfoLength += 6;
 	}
 
-	m_capmt[pos++] = 0x85;  /* service type mask */
-	m_capmt[pos++] = 0x04;
-	m_capmt[pos++] = (m_service_type_mask >> 24) & 0xff;
-	m_capmt[pos++] = (m_service_type_mask >> 16) & 0xff;
-	m_capmt[pos++] = (m_service_type_mask >> 8) & 0xff;
-	m_capmt[pos++] = m_service_type_mask & 0xff;
+	capmt[pos++] = 0x85;  /* service type mask */
+	capmt[pos++] = 0x04;
+	capmt[pos++] = (m_service_type_mask >> 24) & 0xff;
+	capmt[pos++] = (m_service_type_mask >> 16) & 0xff;
+	capmt[pos++] = (m_service_type_mask >> 8) & 0xff;
+	capmt[pos++] = m_service_type_mask & 0xff;
 
 	programInfoLength += 6;
 
-	m_capmt[pos++] = 0x86; // demux
-	m_capmt[pos++] = 0x01;
-	m_capmt[pos++] = data_demux&0xFF; // read section data from demux number
+	capmt[pos++] = 0x86; // demux
+	capmt[pos++] = 0x01;
+	capmt[pos++] = data_demux&0xFF; // read section data from demux number
 
 	programInfoLength += 3;
 
@@ -940,24 +946,41 @@ int eDVBCAService::buildCAPMT(ePtr<eDVBService> &dvbservice)
 
 		if (entry != -1)
 		{
+			if (pos + 5 > (int)sizeof(capmt) - 2)
+			{
+				eWarning("[eDVBCAService] cached CA PMT has too many streams");
+				return -1;
+			}
 			if (eDVBService::cSUBTITLE == (eDVBService::cacheID)x)
 			{
 				entry = (entry&0xFFFF0000)>>16;
 			}
-			m_capmt[pos++] = pidtype[x];
-			m_capmt[pos++] = entry>>8;
-			m_capmt[pos++] = entry&0xFF;
-			m_capmt[pos++] = 0x00;
-			m_capmt[pos++] = 0x00;
+			capmt[pos++] = pidtype[x];
+			capmt[pos++] = entry>>8;
+			capmt[pos++] = entry&0xFF;
+			capmt[pos++] = 0x00;
+			capmt[pos++] = 0x00;
 		}
 	}
 
-	// calculate capmt length
-	m_capmt[3] = pos - 4;
+	capmt[8] = programInfoLength >> 8;
+	capmt[9] = programInfoLength & 0xFF;
 
-	// calculate programinfo leght
-        m_capmt[8] = programInfoLength>>8;
-        m_capmt[9] = programInfoLength&0xFF;
+	int length = pos - 4;
+	if (length >= 128)
+	{
+		int lengthBytes = length > 255 ? 2 : 1;
+		memmove(capmt + 4 + lengthBytes, capmt + 4, length);
+		capmt[3] = 0x80 | lengthBytes;
+		if (lengthBytes == 2)
+			capmt[4] = length >> 8;
+		capmt[3 + lengthBytes] = length & 0xFF;
+		pos += lengthBytes;
+	}
+	else
+		capmt[3] = length;
+
+	memcpy(m_capmt, capmt, pos);
 
 	m_prev_build_hash = build_hash;
 	m_version = pmt_version;
