@@ -512,6 +512,30 @@ unrelated replacement. The actual guard stays armed and blocks wrapped retries
 in all three cases. No operating-system PID is reused or signaled by that
 model; it shows the check-to-signal race, not a measured kernel occurrence or
 a safe method for signaling processes.
+
+The verified Vu+ kernel source provides `PR_SET_CHILD_SUBREAPER` in
+`linux/kernel/sys.c` and reparenting to a living ancestor subreaper in
+`linux/kernel/exit.c`; `linux/kernel/fork.c` propagates the ancestor indication
+to newly created descendants. The subreaper must be established before
+launching descendants. The setting itself is not inherited as a subreaper
+attribute ([manual](https://man7.org/linux/man-pages/man2/PR_SET_CHILD_SUBREAPER.2const.html)).
+A Linux test starts a separate subreaper, creates an intermediate process and
+a descendant that calls `setsid()`, then lets the intermediate exit. The
+descendant remains alive, reports that the subreaper adopted it, and exits
+cooperatively before the subreaper reaps it. This is a test of the CI host
+kernel, not the receiver or the actual trial supervisor. Adoption does not
+automatically stop descendants, discover every graphics user, prevent escape
+from a cgroup, solve cleanup races or prove display release. The current trial
+supervisor still stops and waits for its direct child only.
+
+The source's ARM syscall header does not expose `pidfd_open` or
+`pidfd_send_signal`, and a textual search of kernel, include and ARM C/header
+sources found no `pidfd` references. These upstream interfaces appeared in Linux
+[5.3](https://man7.org/linux/man-pages/man2/pidfd_open.2.html) and
+[5.1](https://man7.org/linux/man-pages/man2/pidfd_send_signal.2.html)
+respectively. This is source-level evidence, not a runtime test of the
+installed kernel or proof about undisclosed vendor changes. Do not rely on
+pidfds for this receiver without independently verifying the running kernel.
 Replacing
 or rolling back the init configuration, boot scripts, selection and guard can
 bypass all checks; preventing that requires an independently enforced

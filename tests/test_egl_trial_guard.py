@@ -1219,6 +1219,46 @@ class EglTrialGuardTest(unittest.TestCase):
 				self.assertIn("guard is armed", retry.stderr)
 				self.assertFalse(retry_event.exists())
 
+	@unittest.skipUnless(sys.platform.startswith("linux"), "requires Linux child subreaper")
+	def test_subreaper_adopts_but_does_not_stop_new_session_descendant(self):
+		code = (
+			"import ctypes,os,select,time\n"
+			"libc = ctypes.CDLL(None, use_errno=True)\n"
+			"if libc.prctl(36, 1, 0, 0, 0) != 0:\n"
+			" raise OSError(ctypes.get_errno(), 'PR_SET_CHILD_SUBREAPER failed')\n"
+			"ready_r, ready_w = os.pipe()\n"
+			"release_r, release_w = os.pipe()\n"
+			"finish_r, finish_w = os.pipe()\n"
+			"report_r, report_w = os.pipe()\n"
+			"intermediate = os.fork()\n"
+			"if intermediate == 0:\n"
+			" child = os.fork()\n"
+			" if child == 0:\n"
+			"  os.setsid()\n"
+			"  os.write(ready_w, ('%d %d %d' % (os.getpid(), os.getppid(), os.getsid(0))).encode())\n"
+			"  if not select.select([finish_r], [], [], 8)[0]: os._exit(10)\n"
+			"  os.read(finish_r, 1)\n"
+			"  os.write(report_w, ('%d %d' % (os.getpid(), os.getppid())).encode())\n"
+			"  os._exit(0)\n"
+			" if not select.select([release_r], [], [], 8)[0]: os._exit(11)\n"
+			" os.read(release_r, 1)\n"
+			" os._exit(0)\n"
+			"def read_event(fd):\n"
+			" if not select.select([fd], [], [], 5)[0]: raise TimeoutError('child event missing')\n"
+			" return tuple(map(int, os.read(fd, 128).split()))\n"
+			"child, initial_parent, session = read_event(ready_r)\n"
+			"assert initial_parent == intermediate and session == child\n"
+			"os.write(release_w, b'x')\n"
+			"assert os.waitpid(intermediate, 0) == (intermediate, 0)\n"
+			"os.write(finish_w, b'x')\n"
+			"assert read_event(report_r) == (child, os.getpid())\n"
+			"assert os.waitpid(child, 0) == (child, 0)\n"
+			"print('adopted and reaped')\n"
+		)
+		result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=20)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertEqual(result.stdout.strip(), "adopted and reaped")
+
 	def test_lost_trial_selector_can_bypass_armed_guard(self):
 		root = Path(self.temp.name)
 		selector = root / "trial-selected"
