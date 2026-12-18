@@ -426,10 +426,16 @@ graphics settings names in `dvb_server`, and `NEXUS_SurfaceClient_Acquire`,
 whether a surface is acquired, or whether pixels are displayed. The operator's
 read-only snapshot reports that the installed files for both binaries match
 the archive and both process names were active. The installed S65 script did
-not match the generic source script's SHA-256; the cause of the difference
-and exact build selection remain unverified. The previously supplied installed
-script shows a similar initialization sequence, but the generic script must
-not be assumed identical.
+not match the SHA-256 of the generic script in the Windows checkout. A later
+read-only comparison showed that the installed script's original bytes match
+the generic script committed at the inspected revision (SHA-256
+`17e9c2fdf1632fb764ba225f0a9d60174e12444f1dc7ecd440265552357d2a99`).
+The checkout had CRLF endings while the committed and installed files have LF
+endings; this explains the earlier hash mismatch. The source of the installed
+package and its exact build selection are not established by matching content.
+The installed script itself waits for `/dev/fb0` without a timeout; its
+existence alone does not establish that the background utilities completed
+initialization or that the screen is safe for another graphics user.
 
 In the same snapshot both processes held `/dev/nexus` and `/dev/bcm_event`
 open; `dvb_server` also held `/dev/input/event0`, and neither showed an open
