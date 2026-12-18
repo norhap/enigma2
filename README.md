@@ -253,6 +253,16 @@ The operator subsequently reported a successful SSH login during normal
 operation. The authentication method was not established, and this result
 does not demonstrate that SSH would be available during a blocked boot.
 
+A later read-only receiver snapshot listed `ttyS0` as a kernel console in
+`/proc/consoles`; no `console=` token appeared in `/proc/cmdline`. The filtered
+installed `inittab` showed `sulogin` entries for runlevels S and 6, but no
+active entry whose command contains `getty`. This identifies neither an
+accessible physical connector nor an operational serial login or recovery route, and the inittab
+filter does not rule out login mechanisms configured elsewhere. In particular,
+a registered kernel console is not by itself proof of an interactive shell
+or access while `rcS` is blocked. No serial connection or boot failure was
+tested.
+
 If a new S70 check waits indefinitely before the system reaches the later
 runlevel, networking and Dropbear that have not already started will not be
 started by those later scripts. A nonblocking refusal is also insufficient by
