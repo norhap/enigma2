@@ -2265,6 +2265,35 @@ class EglTrialGuardTest(unittest.TestCase):
 		with self.assertRaises(FileExistsError):
 			guard.provision(self.path)
 
+	def test_reprovisioned_directory_bypasses_original_guard_lock(self):
+		root = Path(self.temp.name)
+		original = root / "original-guard"
+		started = root / "simulated-start"
+		command = [
+			sys.executable, str(WRAPPER), str(self.path), "--", sys.executable, "-c",
+			"from pathlib import Path; import sys; Path(sys.argv[1]).touch()", str(started),
+		]
+
+		with guard.locked_guard(self.path) as lock:
+			lock.arm()
+			result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+			self.assertEqual(result.returncode, 125, result.stderr)
+			self.assertFalse(started.exists())
+
+			self.path.rename(original)
+			result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+			self.assertEqual(result.returncode, 125, result.stderr)
+			self.assertFalse(started.exists())
+
+			guard.provision(self.path)
+			self.assertTrue(lock.is_armed())
+			result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+			self.assertEqual(result.returncode, 0, result.stderr)
+			self.assertTrue(started.exists())
+			self.assertTrue(lock.is_armed())
+			self.assertEqual((original / "state").read_bytes(), b"ARMED\n")
+			self.assertEqual((self.path / "state").read_bytes(), b"ARMED\n")
+
 	def test_untrusted_files_are_rejected(self):
 		state = self.path / "state"
 		state.chmod(0o644)
