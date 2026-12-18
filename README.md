@@ -522,6 +522,16 @@ comparison does not establish that the receiver has these exact `libvupl` or
 `libnxpl` files, nor does the link check establish target runtime behavior,
 display ownership or recovery.
 
+A later read-only check found `/usr/lib/libnxpl.so` on the receiver with
+SHA-256 `a559e2012dd9170b12cac6316ae45c3f134f3cefa094a0ab4382f9fa90cf30f8`,
+matching the corresponding file in the verified `libgles` archive above.
+`/usr/lib/libvupl.so` was absent at the time of this check; the
+checksum-verified `libvupl` archive's library has SHA-256
+`f2a73e96fb508a75711b47c9d69f3429e165bbb83c25eff53cd4d149e70a1af1`.
+The check covered those exact paths only: it did not inventory other library
+locations, prove which libraries a loader would select, or establish that a
+provider can be built or used safely on the receiver. Nothing was installed.
+
 The checksum-verified vendor cube example
 (`libvupl-example-cube-0.2.1.r1.tar.gz`, SHA-256
 `eeda739794d85a79e0beaafd836136367ff50d85a7adf8bba5b40874c3377c9f`)
