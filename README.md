@@ -5,6 +5,8 @@
 
 ## Experimental GLES shaders
 
+OpenViX EGL comparison: [analysis in Spanish](doc/OPENVIX_EGL_ANALISIS.md).
+
 The optional `--enable-gles-shaders` configure flag builds GLES text, basic
 drawing and texture shaders. It does not select EGL output: the framebuffer
 remains active. The build checks for EGL and GLES2 headers and
