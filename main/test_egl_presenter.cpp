@@ -19,6 +19,16 @@ void checkPixel(uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha)
 	assert(pixel[0] == red && pixel[1] == green && pixel[2] == blue && pixel[3] == alpha);
 }
 
+void checkFullSurface(uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha)
+{
+	uint8_t pixels[16 * 16 * 4] = {};
+	glReadPixels(0, 0, 16, 16, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+	assert(glGetError() == GL_NO_ERROR);
+	for (int i = 0; i < 16 * 16 * 4; i += 4)
+		assert(pixels[i] == red && pixels[i + 1] == green &&
+			pixels[i + 2] == blue && pixels[i + 3] == alpha);
+}
+
 GLuint boundTexture()
 {
 	GLint texture = 0;
@@ -55,6 +65,14 @@ void testEglPresenter(gRC &rc)
 		assert(presenter.present(surface));
 		assert(boundTexture() != first);
 		checkPixel(5, 50, 100, 128);
+
+		glDisable(GL_SCISSOR_TEST);
+		glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+		glClearColor(0, 1, 0, 1);
+		glClear(GL_COLOR_BUFFER_BIT);
+		checkFullSurface(0, 255, 0, 255);
+		assert(presenter.present(surface));
+		checkFullSurface(5, 50, 100, 128);
 	});
 
 	assert(!presenter.present(surface));

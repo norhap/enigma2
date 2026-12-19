@@ -7,6 +7,23 @@
 
 OpenViX EGL comparison: [analysis in Spanish](doc/OPENVIX_EGL_ANALISIS.md).
 
+On a Vu+ Duo 4K SE running the public openATV 8.1.0 beta image dated
+2026-12-19, the receiver information screen reported the Vuplus e2egl/GLES
+backend, EGL 1.4, GLES 2.0 and destroyed swap behavior. It reported a
+1280x720 logical resolution and a 1920x1080 surface. The running Enigma2
+process mapped `libnxpl.so` and `libv3ddriver.so`. These observations apply
+to that image, not to this experimental renderer.
+The experimental presenter draws the entire supplied surface before each swap
+and does not rely on preserved buffer contents. The existing software-rendered
+tests do not establish its behavior on the Vu+ driver, or prove physical display
+release or recovery. OpenATV also clears the legacy framebuffer during native
+window setup; that operation has not been validated for this project and must
+not be copied into its startup path without resolving display ownership.
+
+The isolated Qt EGLFS build produced an ARM
+`libqeglfs-libvupl-integration.so` in CI; this is a build result, not a device
+test or an Enigma2 EGL backend.
+
 The optional `--enable-gles-shaders` configure flag builds GLES text, basic
 drawing and texture shaders. It does not select EGL output: the framebuffer
 remains active. The build checks for EGL and GLES2 headers and
