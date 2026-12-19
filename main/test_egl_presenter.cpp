@@ -4,6 +4,7 @@
 
 #include <cassert>
 #include <cstdint>
+#include <vector>
 
 #ifdef NDEBUG
 #error "EGL presenter tests require assertions"
@@ -35,6 +36,35 @@ GLuint boundTexture()
 	glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
 	assert(glGetError() == GL_NO_ERROR);
 	return static_cast<GLuint>(texture);
+}
+
+void testScaledSurface(gEGLPresenter &presenter)
+{
+	constexpr int sourceWidth = 1280, sourceHeight = 720;
+	constexpr int outputWidth = 1920, outputHeight = 1080;
+	const uint32_t colors[] = {0xffff0000, 0xff00ff00, 0xff0000ff, 0xffffffff};
+	std::vector<uint32_t> pixels(sourceWidth * sourceHeight);
+	for (int y = 0; y < sourceHeight; ++y)
+		for (int x = 0; x < sourceWidth; ++x)
+			pixels[y * sourceWidth + x] = colors[(y >= sourceHeight / 2) * 2 + (x >= sourceWidth / 2)];
+
+	gUnmanagedSurface surface(sourceWidth, sourceHeight, 32);
+	surface.data = pixels.data();
+	assert(presenter.startPbuffer(EGL_DEFAULT_DISPLAY, outputWidth, outputHeight));
+	assert(presenter.present(surface));
+	const int xs[] = {0, 480, 1439, outputWidth - 1};
+	const int ys[] = {0, 270, 809, outputHeight - 1};
+	for (int y : ys) {
+		for (int x : xs) {
+			const uint32_t expected = colors[(y >= outputHeight / 2) * 2 + (x >= outputWidth / 2)];
+			uint8_t pixel[4] = {};
+			glReadPixels(x, outputHeight - 1 - y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+			assert(glGetError() == GL_NO_ERROR);
+			assert(pixel[0] == ((expected >> 16) & 0xff) && pixel[1] == ((expected >> 8) & 0xff) &&
+				pixel[2] == (expected & 0xff) && pixel[3] == (expected >> 24));
+		}
+	}
+	assert(presenter.stop());
 }
 }
 
@@ -106,5 +136,6 @@ void testEglPresenter(gRC &rc)
 		checkPixel(5, 50, 100, 128);
 		assert(presenter.stop());
 		assert(gles::version == 0);
+		testScaledSurface(presenter);
 	});
 }
