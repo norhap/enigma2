@@ -2294,6 +2294,46 @@ class EglTrialGuardTest(unittest.TestCase):
 			self.assertEqual((original / "state").read_bytes(), b"ARMED\n")
 			self.assertEqual((self.path / "state").read_bytes(), b"ARMED\n")
 
+	def test_simulated_independent_anchor_requires_preserved_identity(self):
+		for replace_anchor in (False, True):
+			with self.subTest(replace_anchor=replace_anchor):
+				root = Path(self.temp.name) / ("anchor-" + str(replace_anchor))
+				root.mkdir()
+				anchor = root / "authority"
+				primary = root / "guard"
+				started = root / "simulated-start"
+				guard.provision(anchor)
+				guard.provision(primary)
+				command = [
+					sys.executable, str(WRAPPER), str(anchor), "--",
+					sys.executable, str(WRAPPER), str(primary), "--",
+					sys.executable, "-c",
+					"from pathlib import Path; import sys; Path(sys.argv[1]).touch()", str(started),
+				]
+				with guard.locked_guard(anchor) as authority, guard.locked_guard(primary) as original:
+					authority.arm()
+					original.arm()
+					primary.rename(root / "old-guard")
+					guard.provision(primary)
+					result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+					self.assertEqual(result.returncode, 125, result.stderr)
+					self.assertFalse(started.exists())
+					self.assertTrue(authority.is_armed())
+					self.assertTrue(original.is_armed())
+
+					if replace_anchor:
+						anchor.rename(root / "old-authority")
+						guard.provision(anchor)
+						result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+						self.assertEqual(result.returncode, 0, result.stderr)
+						self.assertTrue(started.exists())
+
+				if not replace_anchor:
+					result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+					self.assertEqual(result.returncode, 125, result.stderr)
+					self.assertIn("guard is armed", result.stderr)
+					self.assertFalse(started.exists())
+
 	def test_untrusted_files_are_rejected(self):
 		state = self.path / "state"
 		state.chmod(0o644)

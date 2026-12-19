@@ -417,6 +417,13 @@ test does not execute graphics, change the receiver or reproduce an update or
 rollback. A path check alone would leave a check-to-use race; safe state
 identity across replacement, updates and rollback remains an integration
 requirement.
+An isolated test models a separate authoritative anchor with the same guard
+and wrapper: a replacement primary directory cannot start the simulated command
+while the anchor is locked or after that anchor remains armed. Replacing and
+explicitly reprovisioning the anchor itself permits the command, even while
+the old anchor is locked. This model assumes every starter checks the same
+anchor and does not establish a protected location, atomic provisioning,
+reboot durability or safety on the receiver.
 The prototype also has a read-only diagnostic:
 `python3 tools/egl_trial_guard.py <guard-directory>`. It reports READY, ARMED or an unknown state on error or
 lock contention. It exits with 0 for READY, 1 for ARMED and 2 for an inspection
