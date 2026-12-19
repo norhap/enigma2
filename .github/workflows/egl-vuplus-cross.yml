@@ -1,0 +1,63 @@
+name: Experimental Vu+ Enigma2 cross-build
+
+on:
+  push:
+    branches: [egl-vuplus-cross-456575cb]
+    paths: [.github/workflows/egl-vuplus-cross.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    env:
+      MACHINE: vuduo4kse
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: norhap/openpli-oe-core
+          ref: 7fe723f763a2eae8df99ef81a88d9d76d134fae5
+          submodules: true
+          persist-credentials: false
+      - name: Install BitBake host tools
+        run: |
+          sudo apt-get -q update
+          sudo apt-get install -y build-essential chrpath cpio diffstat file gawk gettext git \
+            iputils-ping locales python3-git python3-jinja2 python3-pexpect \
+            python3-setuptools python3-subunit socat subversion texinfo unzip wget xz-utils zstd lz4
+      - name: Prepare isolated build
+        run: |
+          sed -i \
+            -e 's/^ENIGMA2_BRANCH = "egl"$/ENIGMA2_BRANCH = "egl-status-ci-456575cb"/' \
+            -e 's/^EGL_ENIGMA2_SRCREV ?= ".*"$/EGL_ENIGMA2_SRCREV = "129385c7369024df7b6d4ebb19d5ecb3ab68468c"/' \
+            meta-egl-experimental/recipes-openpli/enigma2/enigma2.bbappend
+          make BUILD_DIR="$PWD/build-egl-cross" BB_NUMBER_THREADS=2 PARALLEL_MAKE=-j2 init
+          printf '\nBBLAYERS += "%s/meta-egl-experimental"\n' "$PWD" >> build-egl-cross/conf/bblayers.conf
+      - name: Verify selected Enigma2 metadata
+        run: |
+          cd build-egl-cross
+          . ./env.source
+          bitbake -e enigma2 > "$RUNNER_TEMP/enigma2.env"
+          grep -Fx 'SRCREV="129385c7369024df7b6d4ebb19d5ecb3ab68468c"' "$RUNNER_TEMP/enigma2.env"
+          grep '^SRC_URI=' "$RUNNER_TEMP/enigma2.env" | grep -F 'branch=egl-status-ci-456575cb'
+          flags=$(grep '^EXTRA_OECONF=' "$RUNNER_TEMP/enigma2.env")
+          echo "$flags"
+          for flag in --enable-gles-shaders --enable-vuplus-egl-provider --disable-egl-native-tests; do
+            echo "$flags" | grep -F -- "$flag"
+          done
+      - name: Cross-compile Enigma2 for Vu+
+        run: |
+          cd build-egl-cross
+          . ./env.source
+          bitbake -c compile enigma2
+          binary=$(find "$PWD/tmp/work" -path '*/enigma2/*/build/main/enigma2' -type f -print -quit)
+          if [ -z "$binary" ]; then
+            echo 'Enigma2 binary not found in the build output'
+            exit 1
+          fi
+          file "$binary"
+          file "$binary" | grep -E 'ELF 32-bit.*ARM'
+          strings "$binary" | grep -F 'VuplusWindowProvider' > /dev/null
