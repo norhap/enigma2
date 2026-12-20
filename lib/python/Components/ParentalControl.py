@@ -143,7 +143,17 @@ class ParentalControl:
 
 	def unProtectService(self, service):
 		if service in self.blacklist:
+			if TYPE_BOUQUET in self.blacklist[service]:
+				self.setHideFlag(service, False, requireExisting=True)
 			self.serviceMethodWrapper(service, self.removeServiceFromList, self.blacklist)
+			for bouquet in [ref for ref, types in self.blacklist.items() if TYPE_BOUQUET in types]:  # A service can be in more than one protected bouquet.
+				self.serviceMethodWrapper(bouquet, self.addServiceToList, self.blacklist)
+			self.serviceMethodWrapper(service, self.unhideService)
+			refreshServiceList()
+
+	def unhideService(self, service, type):  # A service that is no longer protected must not stay hidden by hideBlacklist.
+		if TYPE_BOUQUET not in service and service not in self.blacklist:
+			eDVBDB.getInstance().removeFlag(eServiceReference(service), FLAG_IS_PARENTAL_PROTECTED_HIDDEN)
 
 	def getProtectionLevel(self, service):
 		return service not in self.blacklist and -1 or 0
@@ -248,12 +258,14 @@ class ParentalControl:
 
 	def readServicesFromBouquet(self, sBouquetSelection, formatstring):
 		serviceHandler = eServiceCenter.getInstance()
-		refstr = sBouquetSelection
-		root = eServiceReference(refstr)
-		list = serviceHandler and serviceHandler.list(root)
-		if list:
-			services = list.getContent("CN", True)
-			return services
+		root = eServiceReference(sBouquetSelection)
+		path = root.getPath()
+		bouquetStart = path.find("FROM BOUQUET")
+		if bouquetStart >= 0:  # A bouquet query skips hidden services unless a filter rejects them, and "bouquet" never matches, so all members are returned. This also replaces a service type filter.
+			root.setPath(f"(bouquet == all) {path[bouquetStart:]}")
+		serviceList = serviceHandler and serviceHandler.list(root)
+		if serviceList:
+			return serviceList.getContent("CN", True)  # (ServiceCompareString, Name)
 		return []
 
 	def save(self):
@@ -282,7 +294,7 @@ class ParentalControl:
 			for ref in self.blacklist:
 				self.setHideFlag(ref, flag)
 
-	def setHideFlag(self, ref, flag):
+	def setHideFlag(self, ref, flag, requireExisting=False):
 		if TYPE_BOUQUET in ref:
 			if "alternatives" in ref or TYPE_BOUQUETSERVICE in self.blacklist[ref]:
 				return
@@ -295,6 +307,8 @@ class ParentalControl:
 				ref_remove, ref_add = ref_add, ref_remove
 			list = eServiceCenter.getInstance().list(eServiceReference('1:7:1:0:0:0:0:0:0:0:FROM BOUQUET "bouquets.%s" ORDER BY bouquet' % ('tv' if ref[2] == '1' else 'radio')))
 			if list:
+				if requireExisting and ref_remove.toString() not in list.getContent("S", True):
+					return
 				mutableList = list.startEdit()
 				if not mutableList.addService(ref_add, ref_remove):
 					mutableList.removeService(ref_remove, False)
