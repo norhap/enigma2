@@ -1,7 +1,9 @@
 import netifaces
 from os import listdir, makedirs, remove, unlink, rename
-from os.path import exists
+from os.path import exists, isfile, islink, lexists
 import re
+import sys
+from xml.etree.ElementTree import ParseError, parse
 from Screens.Setup import Setup
 from Screens.Screen import Screen
 from Screens.MessageBox import MessageBox
@@ -40,8 +42,8 @@ config.macaddress.change = ConfigText(default="%s" % macaddress)
 configmac = config.macaddress
 disable_ipv6 = "/proc/sys/net/ipv6/conf/all/disable_ipv6"
 interfacesfile = "/etc/network/interfaces"
+AUTOFS_STOP_MARKER = "/run/enigma2-networkbrowser-autofs-stopped"
 staticip = False
-
 
 # Define a function to determine whether a service is configured to start at boot time.
 # This checks for a start file in rc2.d (rc4.d might be more appropriate, but historically it's been rc2.d, so...).
@@ -49,6 +51,298 @@ def ServiceIsEnabled(service_name):
 	starter_list = glob.glob("/etc/rc2.d/S*" + service_name)
 	return len(starter_list) > 0
 # Lets have some global functions to reduce python code
+
+
+def get_network_mount_fstab():
+	"""Return automatically mounted NFS and CIFS points defined in fstab."""
+	mounts = {}
+	with open("/etc/fstab") as f:
+		for line in f:
+			fields = line.split()
+			if len(fields) < 4 or fields[0].startswith("#"):
+				continue
+			mountpoint = unescape_mountpoint(fields[1])
+			options = fields[3].split(",")
+			if (mountpoint.startswith("/media/net/") or mountpoint.startswith("/media/autofs/") or mountpoint == "/media/hdd") and fields[2] in ("nfs", "nfs4", "cifs") and "noauto" not in options:
+				mounts[mountpoint] = "bg" not in options
+	return mounts
+
+
+def unescape_mountpoint(value):
+	return re.sub(r"\\([0-7]{3})", lambda match: chr(int(match.group(1), 8)), value)
+
+
+def get_network_mount_auto_network():
+	"""Return whether auto.network contains a configured map entry."""
+	if exists("/etc/auto.network"):
+		with open("/etc/auto.network") as f:
+			return any(line.strip() and not line.lstrip().startswith("#") for line in f)
+	return False
+
+
+def get_mounted_filesystems():
+	mounts = {}
+	with open("/proc/mounts") as f:
+		for line in f:
+			fields = line.split()
+			mounts[unescape_mountpoint(fields[1])] = fields[2]
+	return mounts
+
+
+def get_network_mounts_active():
+	"""Return mounted network filesystems managed under media."""
+	return {path for path, filesystem in get_mounted_filesystems().items()
+		if filesystem in ("nfs", "nfs4", "cifs", "smb3")
+		and (path == "/media/hdd" or path == "/media/net" or path.startswith("/media/net/") or path.startswith("/media/autofs/"))}
+
+
+def has_enigma_network_mounts():
+	path = "/etc/enigma2/automounts.xml"
+	if not exists(path):
+		return False
+	root = parse(path).getroot()
+	return any(mount.findtext("active") == "True" for pattern in ("./enigma2/*/mount", "./nfs/mount", "./cifs/mount") for mount in root.findall(pattern))
+
+
+class NetworkMountRecovery:
+	def __init__(self, mounts, restart_autofs, callback):
+		self.mounts = sorted(mounts)
+		self.retryable = mounts
+		self.restart_autofs = restart_autofs
+		self.callback = callback
+		self.failures = []
+		self.current = None
+		self.attempts = 0
+		self.autofsAttempts = 0
+		self.autofsFailed = False
+		self.command_id = 0
+		self.console = None
+		self.manager = None
+		self.timer = eTimer()
+		self.timer.callback.append(self.commandTimeout)
+		self.retryTimer = eTimer()
+		self.retryTimer.callback.append(self.retryOperation)
+
+	def start(self):
+		self.nextMount()
+
+	def nextMount(self):
+		if self.restart_autofs:
+			self.restart_autofs = False
+			self.current = "/etc/init.d/autofs"
+			self.tryAutofs()
+			return
+		while self.mounts:
+			self.current = self.mounts.pop(0)
+			if self.autofsFailed and self.current.startswith("/media/autofs/"):
+				self.failures.append(self.current)
+				continue
+			try:
+				mounted = get_mounted_filesystems()
+				if self.current in mounted:
+					if mounted[self.current] not in ("nfs", "nfs4", "cifs", "smb3"):
+						print("[NetworkSetup] Mount point is occupied by another filesystem: %s" % self.current)
+						self.failures.append(self.current)
+					continue
+			except OSError as err:
+				print("[NetworkSetup] Cannot read mounted filesystems: %s" % err)
+				self.failures.append(self.current)
+				continue
+			self.attempts = 0
+			self.tryMount()
+			return
+		if self.manager is None:
+			self.manager = sys.modules.get("Plugins.SystemPlugins.NetworkBrowser.AutoMount")
+			if self.manager is None or not hasattr(getattr(self.manager, "iAutoMount", None), "recoverMissingEnigmaMounts"):
+				try:
+					if has_enigma_network_mounts():
+						self.failures.append("NetworkBrowser")
+				except (OSError, ParseError) as err:
+					print("[NetworkSetup] Cannot read NetworkBrowser configuration: %s" % err)
+					self.failures.append("NetworkBrowser")
+			else:
+				self.current = "NetworkBrowser"
+				self.command_id += 1
+				command_id = self.command_id
+				count = sum(1 for data in self.manager.iAutoMount.automounts.values()
+					if data.get("mountusing") in ("enigma2", "old_enigma2") and data.get("active") in ("True", True))
+				self.timer.startLongTimer(30 * max(1, count))
+				self.manager.iAutoMount.recoverMissingEnigmaMounts(lambda result: self.enigmaMountsFinished(result, command_id))
+				return
+		self.callback(self.failures)
+
+	def retryOperation(self):
+		if self.current == "/etc/init.d/autofs":
+			self.tryAutofs()
+		else:
+			self.tryMount()
+
+	def tryAutofs(self):
+		self.autofsAttempts += 1
+		self.runCommand(("/bin/sh", "sh", "-c", "if ! pidof automount >/dev/null; then /etc/init.d/autofs start; fi && pidof automount >/dev/null"))
+
+	def tryMount(self):
+		try:
+			mounted = get_mounted_filesystems()
+			if self.current in mounted:
+				if mounted[self.current] not in ("nfs", "nfs4", "cifs", "smb3"):
+					self.failures.append(self.current)
+				self.nextMount()
+				return
+		except OSError as err:
+			print("[NetworkSetup] Cannot read mounted filesystems: %s" % err)
+			self.failures.append(self.current)
+			self.nextMount()
+			return
+		self.attempts += 1
+		self.runCommand(("/bin/sh", "sh", "-c", 'mkdir -p "$1" && mount "$1"', "network-mount", self.current))
+
+	def runCommand(self, command):
+		self.command_id += 1
+		self.console = Console()
+		self.timer.startLongTimer(30)
+		self.console.ePopen(command, self.commandFinished, self.command_id)
+
+	def commandFinished(self, output, retval, command_id):
+		if command_id != self.command_id:
+			return
+		self.command_id += 1
+		self.timer.stop()
+		if self.current != "/etc/init.d/autofs":
+			try:
+				mounted = get_mounted_filesystems().get(self.current)
+				retval = 0 if mounted in ("nfs", "nfs4", "cifs", "smb3") else retval or 1
+			except OSError as err:
+				print("[NetworkSetup] Cannot verify mounted filesystems: %s" % err)
+				retval = 1
+		elif not retval:
+			try:
+				if get_mounted_filesystems().get("/media/autofs") != "autofs":
+					print("[NetworkSetup] AUTOFS is not available at /media/autofs")
+					retval = 1
+				elif lexists(AUTOFS_STOP_MARKER):
+					unlink(AUTOFS_STOP_MARKER)
+			except OSError as err:
+				print("[NetworkSetup] Cannot verify AUTOFS recovery: %s" % err)
+				retval = 1
+		if retval:
+			print("[NetworkSetup] Network mount operation failed for %s (status %s)" % (self.current, retval))
+			if (self.current == "/etc/init.d/autofs" and self.autofsAttempts < 3) or (self.current != "/etc/init.d/autofs" and self.retryable[self.current] and self.attempts < 3):
+				self.retryTimer.startLongTimer(5)
+				return
+			if self.current == "/etc/init.d/autofs":
+				self.autofsFailed = True
+			self.failures.append(self.current)
+		self.nextMount()
+
+	def enigmaMountsFinished(self, success, command_id):
+		if command_id != self.command_id:
+			return
+		self.command_id += 1
+		self.timer.stop()
+		if not success:
+			self.failures.append("NetworkBrowser")
+		self.callback(self.failures)
+
+	def commandTimeout(self):
+		self.command_id += 1
+		print("[NetworkSetup] Network mount operation timed out for %s" % self.current)
+		if self.current == "NetworkBrowser":
+			self.manager.iAutoMount.checkList = []
+			if self.manager.iAutoMount.MountConsole:
+				self.manager.iAutoMount.MountConsole.killAll()
+			credentials = list(self.manager.iAutoMount.credentialsFiles.values())
+			self.manager.iAutoMount.credentialsFiles.clear()
+			for path in credentials:
+				try:
+					unlink(path)
+				except OSError as err:
+					print("[NetworkSetup] Unable to remove temporary CIFS credentials: %s" % err)
+		else:
+			self.console.killAll()
+			if self.current == "/etc/init.d/autofs":
+				self.autofsFailed = True
+		self.failures.append(self.current)
+		if self.current == "NetworkBrowser":
+			self.callback(self.failures)
+		else:
+			self.nextMount()
+
+
+class NetworkMountDisconnector:
+	def __init__(self, mounts, callback):
+		self.mounts = sorted(mounts, key=len, reverse=True)
+		self.callback = callback
+		self.console = None
+		self.current = None
+		self.command_id = 0
+		self.timedOut = False
+		self.autofsStopAttempted = False
+		self.timer = eTimer()
+		self.timer.callback.append(self.commandTimeout)
+
+	def start(self):
+		self.nextMount()
+
+	def nextMount(self):
+		try:
+			active = get_network_mounts_active()
+			autofs = get_mounted_filesystems().get("/media/autofs") == "autofs"
+		except OSError as err:
+			self.callback([str(err)])
+			return
+		while self.mounts:
+			self.current = self.mounts.pop(0)
+			if self.current not in active:
+				continue
+			self.command_id += 1
+			self.console = Console()
+			self.timer.startLongTimer(30)
+			self.console.ePopen(("umount", "umount", self.current), self.commandFinished, self.command_id)
+			return
+		if active:
+			self.callback(sorted(active))
+		elif autofs:
+			if self.autofsStopAttempted:
+				self.callback(["/media/autofs"])
+				return
+			try:
+				try:
+					with open(AUTOFS_STOP_MARKER, "x"):
+						pass
+				except FileExistsError:
+					if islink(AUTOFS_STOP_MARKER) or not isfile(AUTOFS_STOP_MARKER):
+						raise OSError("Invalid AUTOFS recovery marker")
+			except OSError as err:
+				print("[NetworkSetup] Cannot record AUTOFS recovery state: %s" % err)
+				self.callback(["/media/autofs"])
+				return
+			self.autofsStopAttempted = True
+			self.current = "/media/autofs"
+			self.command_id += 1
+			self.console = Console()
+			self.timer.startLongTimer(75)
+			self.console.ePopen(("/bin/sh", "sh", "-c", "/etc/init.d/autofs stop && ! pidof automount >/dev/null"), self.commandFinished, self.command_id)
+		else:
+			self.callback([])
+
+	def commandFinished(self, output, retval, command_id):
+		if command_id != self.command_id:
+			return
+		self.command_id += 1
+		self.timer.stop()
+		if retval:
+			print("[NetworkSetup] Unable to unmount %s (status %s)" % (self.current, retval))
+			self.callback([self.current])
+			return
+		self.nextMount()
+
+	def commandTimeout(self):
+		self.command_id += 1
+		self.timedOut = True
+		print("[NetworkSetup] Unmount timed out for %s" % self.current)
+		self.console.killAll()
+		self.callback([self.current])
 
 
 class NSCommon:
@@ -281,27 +575,21 @@ class NetworkAdapterSelection(Screen, HelpableScreen):
 		iNetwork.stopGetInterfacesConsole()
 
 	def restartLan(self):
-		self.restartLanRef = self.session.openWithCallback(self.restartfinishedCB, MessageBox, _("Please wait while we configure your network..."), type=MessageBox.TYPE_INFO, enable_input=False)
 		iNetwork.restartNetwork(self.restartLanDataAvail)
+		self.restartLanRef = self.session.openWithCallback(self.restartfinishedCB, MessageBox, _("Please wait while we configure your network..."), type=MessageBox.TYPE_INFO, enable_input=False)
 
 	def restartLanDataAvail(self, data):
 		if data:
 			iNetwork.getInterfaces(self.getInterfacesDataAvail)
-		else:
-			self.restartLanRef.close(False)
 
 	def getInterfacesDataAvail(self, data):
 		if data:
 			self.restartLanRef.close(True)
-		else:
-			self.restartLanRef.close(False)
 
 	def restartfinishedCB(self, data):
 		if data:
 			self.updateList()
 			self.session.open(MessageBox, _("Finished configuring your network"), type=MessageBox.TYPE_INFO, timeout=10, default=False)
-		elif data is False:
-			self.session.open(MessageBox, _("Failed to restart the network. Please check the network configuration and logs."), type=MessageBox.TYPE_ERROR)
 
 	def openNetworkWizard(self):
 		if exists(resolveFilename(SCOPE_PLUGINS, "SystemPlugins/NetworkWizard/networkwizard.xml")):
@@ -394,16 +682,11 @@ class DNSSettings(Setup, HelpableScreen):
 				self["key_blue"].setText(_("Remove DNS"))
 
 	def keySave(self):
+		self.RefreshNameServerUsed()
 		iNetwork.clearNameservers()
 		for nameserver in self.nameserverEntries:
 			iNetwork.addNameserver(nameserver.value)
-		try:
-			iNetwork.writeNameserverConfig()
-		except OSError as err:
-			print("[NetworkSetup] Unable to write DNS settings: %s" % err)
-			self.addDNS = False
-			self.session.open(MessageBox, _("Failed to save DNS settings. Please check the logs."), type=MessageBox.TYPE_ERROR)
-			return
+		iNetwork.writeNameserverConfig()
 		if not self.addDNS:
 			Setup.keySave(self)
 		else:
@@ -416,6 +699,12 @@ class DNSSettings(Setup, HelpableScreen):
 		self.dns = len(dnsNameList)
 		if current:
 			Setup.keySave(self) if self.dns <= index < self.dns + current else Setup.keyCancel(self)
+
+	def RefreshNameServerUsed(self):
+		print("[NetworkSetup] currentIndex:", self["config"].getCurrentIndex())
+		index = self["config"].getCurrentIndex()
+		if index < len(self.nameservers):
+			self.createSetup()
 
 	def addDNServer(self):
 		if not self.addDNS:
@@ -573,6 +862,12 @@ class IPv6Setup(ConfigListScreen, Screen, HelpableScreen):
 	def resetInetdData(self):
 		self.writeInetdData()
 
+	def setDataInetd(self):
+		if self.IPv6ConfigEntry.value:
+			self.sockTypetcp = "tcp6"
+			self.sockTypeudp = "udp6"
+		self.writeInetdData()
+
 	def writeInetdData(self):
 		inetdData = "# /etc/inetd.conf:  see inetd(8) for further informations.\n"
 		inetdData += "#\n"
@@ -605,53 +900,34 @@ class IPv6Setup(ConfigListScreen, Screen, HelpableScreen):
 			inetdData += "8001	stream	" + self.sockTypetcp + "	nowait	root	/usr/bin/streamproxy	streamproxy\n"
 		if fileExists("/usr/bin/transtreamproxy"):
 			inetdData += "8002	stream	" + self.sockTypetcp + "	nowait	root	/usr/bin/transtreamproxy	transtreamproxy\n"
-		try:
-			with open("/etc/inetd.conf", "w") as fd:
-				fd.write(inetdData)
-		except OSError as err:
-			print("[NetworkSetup] Unable to restore inetd.conf: %s" % err)
-			self.session.open(MessageBox, _("Failed to update /etc/inetd.conf. Please check the logs."), type=MessageBox.TYPE_ERROR)
-			return
+		open("/etc/inetd.conf", "w").write(inetdData)
+		enable_ipv6 = "/etc/enigma2/ipv6"
+		if exists(enable_ipv6):
+			self.session.open(MessageBox, _("Successfully restored /etc/inetd.conf\n\nIPv6 is enabled"), type=MessageBox.TYPE_INFO, timeout=10)
+		else:
+			self.session.open(MessageBox, _("Successfully restored /etc/inetd.conf\n\nIPv6 is disabled"), type=MessageBox.TYPE_INFO, timeout=10)
 		self.inetdRestart()
+		self.close()
 
 	def inetdRestart(self):
 		if fileExists("/etc/init.d/inetd.busybox"):
-			self.inetdConsole = Console()
-			self.inetdConsole.ePopen('/etc/init.d/inetd.busybox restart', self.inetdRestartFinished)
-		else:
-			self.session.open(MessageBox, _("Unable to restart inetd. Please check the network configuration."), type=MessageBox.TYPE_ERROR)
-
-	def inetdRestartFinished(self, output, retval, extra_args):
-		if retval:
-			print("[NetworkSetup] inetd restart failed: %s" % output)
-			self.session.open(MessageBox, _("Unable to restart inetd. Please check the network configuration."), type=MessageBox.TYPE_ERROR)
-		else:
-			self.session.open(MessageBox, _("Network service configuration updated."), type=MessageBox.TYPE_INFO, timeout=10)
-			self.close()
+			self.commands.append('/etc/init.d/inetd.busybox restart')
 
 	def keySave(self):
 		enable_ipv6 = "/etc/enigma2/ipv6"
-		if not exists(disable_ipv6):
-			self.session.open(MessageBox, _("Unable to change IPv6 settings. Please check the network configuration."), type=MessageBox.TYPE_ERROR)
-			return
-		try:
-			if not self.IPv6ConfigEntry.value:
-				with open(disable_ipv6, "w") as fd:
-					fd.write("1")
-				print("[NetworkSetup] IPv6 is now deactived")
-				if exists(enable_ipv6):
-					unlink(enable_ipv6)
-			else:
-				with open(disable_ipv6, "w") as fd:
-					fd.write("0")
-				with open(enable_ipv6, "w") as fd:
-					fd.write("1")
-				print("[NetworkSetup] IPv6 is now actived")
-		except OSError as err:
-			print("[NetworkSetup] Unable to change IPv6 settings: %s" % err)
-			self.session.open(MessageBox, _("Unable to change IPv6 settings. Please check the network configuration."), type=MessageBox.TYPE_ERROR)
-			return
-		self.close()
+		if not self.IPv6ConfigEntry.value and exists(disable_ipv6):
+			with open(disable_ipv6, "w") as fd:
+				fd.write("1")
+			print("[NetworkSetup] IPv6 is now deactived")
+			if exists(enable_ipv6):
+				Console().ePopen('rm %s' % enable_ipv6)
+		else:
+			with open(disable_ipv6, "w") as fd:
+				fd.write("0")
+			with open(enable_ipv6, "w") as fd:
+				fd.write("1")
+			print("[NetworkSetup] IPv6 is now actived")
+		self.setDataInetd()
 
 	def keyCancel(self):
 		ConfigListScreen.keyCancel(self)
@@ -920,17 +1196,17 @@ class AdapterSetup(ConfigListScreen, HelpableScreen, Screen):
 				self.finished_cb()
 			else:
 				self.close('cancel')
+		config.network.save()
 
 	def keySaveConfirm(self, ret=False):
+		if BoxInfo.getItem("WakeOnLAN") and iNetwork.isWirelessInterface(self.iface):
+			config.network.wol.value = False
+			config.network.wol.save()
 		if ret:
-			if BoxInfo.getItem("WakeOnLAN") and iNetwork.isWirelessInterface(self.iface):
-				config.network.wol.value = False
-				config.network.wol.save()
-			config.network.save()
 			num_configured_if = len(iNetwork.getConfiguredAdapters())
 			if num_configured_if >= 1:
 				if self.iface in iNetwork.getConfiguredAdapters() and not self.twoIfacesActive:
-					self.applyConfig(True)
+					self.prepareCurrentInterface()
 				else:
 					message = _("A second configured interface has been found.\n\nDo you want to disable the second network interface?")
 					if MODEL.startswith("osmio4k") and exists("/etc/resolvconf.conf"):  # Add more receivers by disabling the second interface with openresolv.
@@ -941,28 +1217,75 @@ class AdapterSetup(ConfigListScreen, HelpableScreen, Screen):
 								break
 					self.session.openWithCallback(self.secondIfaceFoundCB, MessageBox, message, default=True, simple=self.messageSimple)
 			else:
-				self.applyConfig(True)
+				self.prepareCurrentInterface()
 		else:
 			self.keyCancel()
 
 	def secondIfaceFoundCB(self, data):
 		if not data:
-			self.applyConfig(True)
+			self.prepareCurrentInterface()
 		else:
-			configuredInterfaces = [interface for interface in iNetwork.getConfiguredAdapters()
-				if interface != self.iface and iNetwork.getAdapterAttribute(interface, "up")]
-			for interface in configuredInterfaces:
+			configuredInterfaces = list(iNetwork.getConfiguredAdapters())
+			self.prepareNetworkDisconnect(configuredInterfaces, lambda: self.disableOtherInterfaces(configuredInterfaces))
+
+	def disableOtherInterfaces(self, configuredInterfaces):
+		for interface in configuredInterfaces:
+			if interface != self.iface:
 				iNetwork.setAdapterAttribute(interface, "up", False)
-			if configuredInterfaces:
-				iNetwork.deactivateInterface(configuredInterfaces, self.deactivateSecondInterfaceCB)
-			else:
-				self.applyConfig(True)
+		iNetwork.deactivateInterface(configuredInterfaces, self.deactivateSecondInterfaceCB)
+
+	def prepareCurrentInterface(self):
+		if self.oldInterfaceState or not self.activateInterfaceEntry.value:
+			self.prepareNetworkDisconnect([self.iface], lambda: self.applyConfig(True))
+		else:
+			self.applyConfig(True)
+
+	def prepareNetworkDisconnect(self, interfaces, continuation):
+		try:
+			mounted = get_mounted_filesystems()
+			if interfaces and mounted.get("/") in ("nfs", "nfs4", "cifs", "smb3"):
+				self.session.open(MessageBox, _("The network interface cannot be disabled while the root filesystem is mounted over the network."), type=MessageBox.TYPE_ERROR)
+				return
+			for interface in iNetwork.getInstalledAdapters():
+				if interface not in interfaces:
+					with open("/sys/class/net/%s/flags" % interface) as flags:
+						if int(flags.read().strip(), 16) & 1:
+							continuation()
+							return
+			mounts = get_network_mounts_active()
+			autofs = mounted.get("/media/autofs") == "autofs"
+		except (OSError, ValueError) as err:
+			print("[NetworkSetup] Cannot prepare network disconnection: %s" % err)
+			self.session.open(MessageBox, _("Unable to check network mounts; the interface has not been disabled.") + "\n" + str(err), type=MessageBox.TYPE_ERROR)
+			return
+		if not mounts and not autofs:
+			continuation()
+			return
+		self.pendingNetworkAction = continuation
+		self.networkDisconnectWait = self.session.openWithCallback(self.networkDisconnectPrepared, MessageBox, _("Please wait..."), type=MessageBox.TYPE_INFO, enable_input=False, simple=self.messageSimple)
+		self.networkDisconnector = NetworkMountDisconnector(mounts, self.networkDisconnectWait.close)
+		self.networkDisconnector.start()
+
+	def networkDisconnectPrepared(self, failures):
+		if not failures:
+			self.pendingNetworkAction()
+		elif self.networkDisconnector.timedOut:
+			message = _("The network interface was not disabled because unmounting timed out.")
+			message += "\n\n" + _("Some network mounts may need to be restored manually.") + "\n" + "\n".join(failures)
+			self.session.open(MessageBox, message, type=MessageBox.TYPE_ERROR)
+		else:
+			self.networkDisconnectFailures = failures
+			self.startNetworkMountRecovery(self.networkDisconnectRecoveryFinished)
+
+	def networkDisconnectRecoveryFinished(self, failures):
+		message = _("The network interface was not disabled because these mounts could not be unmounted:") + "\n" + "\n".join(self.networkDisconnectFailures)
+		if failures:
+			message += "\n\n" + _("The following network mounts could not be restored:") + "\n" + "\n".join(failures)
+		self.session.open(MessageBox, message, type=MessageBox.TYPE_ERROR)
 
 	def deactivateSecondInterfaceCB(self, data):
 		if data:
 			self.applyConfig(True)
-		else:
-			self.networkOperationFailed()
 
 	def applyConfig(self, ret=False):
 		global staticip
@@ -992,71 +1315,77 @@ class AdapterSetup(ConfigListScreen, HelpableScreen, Screen):
 				self.ws.writeConfig(self.iface)
 
 			self.applyConfigRef = self.session.openWithCallback(self.applyConfigfinishedCB, MessageBox, _("Please wait for activation of your network configuration..."), type=MessageBox.TYPE_INFO, enable_input=False, simple=self.messageSimple)
-			if self.oldInterfaceState:
-				callback = self.activateInterfaceCB if self.activateInterfaceEntry.value else self.deactivateInterfaceCB
-				iNetwork.deactivateInterface(self.iface, callback)
+			if not self.activateInterfaceEntry.value:
+				iNetwork.deactivateInterface(self.iface, self.deactivateInterfaceCB)
 			else:
-				self.activateInterfaceCB(True) if self.activateInterfaceEntry.value else self.deactivateInterfaceCB(True)
+				if not self.oldInterfaceState:
+					iNetwork.writeNetworkConfig()
+					iNetwork.activateInterface(self.iface, self.deactivateInterfaceCB)
+				else:
+					iNetwork.deactivateInterface(self.iface, self.activateInterfaceCB)
 		else:
 			self.keyCancel()
 
 	def deactivateInterfaceCB(self, data):
-		if data and self.writeNetworkConfig():
+		if data:
+			if not self.activateInterfaceEntry.value:
+				iNetwork.writeNetworkConfig()
 			self.applyConfigDataAvail(True)
-		elif not data:
-			self.networkOperationFailed()
+		else:
+			self.applyConfigRef.close(False)
 
 	def activateInterfaceCB(self, data):
-		if data and self.writeNetworkConfig():
+		if data:
+			iNetwork.writeNetworkConfig()
 			iNetwork.activateInterface(self.iface, self.applyConfigDataAvail)
-		elif not data:
-			self.networkOperationFailed()
-
-	def writeNetworkConfig(self):
-		try:
-			if iNetwork.writeNetworkConfig():
-				return True
-		except OSError as err:
-			print("[NetworkSetup] Unable to write network configuration: %s" % err)
-		self.networkOperationFailed()
-		return False
-
-	def networkOperationFailed(self):
-		if not iNetwork.config_ready:
-			iNetwork.getInterfaces()
-		if self.applyConfigRef is not None:
-			ref = self.applyConfigRef
-			self.applyConfigRef = None
-			ref.close(False)
 		else:
-			self.session.open(MessageBox, _("Failed to apply the network configuration. Please check the logs."), type=MessageBox.TYPE_ERROR)
+			self.applyConfigRef.close(False)
 
 	def applyConfigDataAvail(self, data):
 		if data:
 			iNetwork.getInterfaces(self.getInterfacesDataAvail)
 		else:
-			self.networkOperationFailed()
+			self.applyConfigRef.close(False)
 
 	def getInterfacesDataAvail(self, data):
-		if data and self.applyConfigRef is not None:
-			ref = self.applyConfigRef
-			self.applyConfigRef = None
-			ref.close(True)
-		elif not data:
-			self.networkOperationFailed()
+		self.applyConfigRef.close(bool(data))
 
 	def applyConfigfinishedCB(self, data):
-		message = _("Your network configuration has been activated.") if self.activateInterfaceEntry.value else _("Your network configuration has been disabled.")
 		if data:
-			if self.finished_cb:
-				if config.misc.firstrun.value and iNetwork.isWirelessInterface(self.iface):
-					self.session.openWithCallback(lambda x: self.finished_cb(), MessageBox, _("Your network configuration has been activated.\n\nPress OK and wait for the next screen.\n\nIt will automatically switch to your WLAN data."), type=MessageBox.TYPE_INFO)
-				else:
-					self.session.openWithCallback(lambda x: self.finished_cb(), MessageBox, message, type=MessageBox.TYPE_INFO, simple=self.messageSimple, timeout=5)
+			if not self.activateInterfaceEntry.value:
+				self.networkMountsFinished([])
 			else:
-				self.session.openWithCallback(self.ConfigfinishedCB, MessageBox, message, type=MessageBox.TYPE_INFO, simple=self.messageSimple, timeout=5)
-		elif data is False:
-			self.session.open(MessageBox, _("Failed to apply the network configuration. Please check the logs."), type=MessageBox.TYPE_ERROR)
+				self.startNetworkMountRecovery(self.networkMountsFinished)
+		else:
+			print("[NetworkSetup] Network configuration failed; check the network log and interface state.")
+			self.session.open(MessageBox, _("The network configuration could not be applied. Check the network log and interface state; network mounts may need to be restored."), type=MessageBox.TYPE_ERROR)
+
+	def startNetworkMountRecovery(self, callback):
+		try:
+			mounts = get_network_mount_fstab()
+			restart_autofs = lexists(AUTOFS_STOP_MARKER) or bool(get_network_mount_auto_network())
+		except OSError as err:
+			print("[NetworkSetup] Cannot read network mount configuration: %s" % err)
+			callback([str(err)])
+			return
+		self.networkMountWait = self.session.openWithCallback(callback, MessageBox, _("Please wait..."), type=MessageBox.TYPE_INFO, enable_input=False, simple=self.messageSimple)
+		self.networkMountRecovery = NetworkMountRecovery(mounts, restart_autofs, self.networkMountRecoveryFinished)
+		self.networkMountRecovery.start()
+
+	def networkMountRecoveryFinished(self, failures):
+		self.networkMountWait.close(failures)
+
+	def networkMountsFinished(self, failures):
+		message = _("Your network configuration has been activated.") if self.activateInterfaceEntry.value else _("Your network configuration has been disabled.")
+		if failures:
+			message += "\n\n" + _("The following network mounts could not be restored:") + "\n" + "\n".join(failures)
+		if self.finished_cb:
+			if not failures and config.misc.firstrun.value and iNetwork.isWirelessInterface(self.iface):
+				self.session.openWithCallback(lambda x: self.finished_cb(), MessageBox, _("Your network configuration has been activated.\n\nPress OK and wait for the next screen.\n\nIt will automatically switch to your WLAN data."), type=MessageBox.TYPE_INFO)
+			else:
+				self.session.openWithCallback(lambda x: self.finished_cb(), MessageBox, message, type=MessageBox.TYPE_ERROR if failures else MessageBox.TYPE_INFO, simple=self.messageSimple, timeout=0 if failures else 5)
+		else:
+			self.session.openWithCallback(self.ConfigfinishedCB, MessageBox, message, type=MessageBox.TYPE_ERROR if failures else MessageBox.TYPE_INFO, simple=self.messageSimple, timeout=0 if failures else 5)
 
 	def ConfigfinishedCB(self, data):
 		if data is not None and data:
@@ -1081,8 +1410,6 @@ class AdapterSetup(ConfigListScreen, HelpableScreen, Screen):
 		if data is not None:
 			if data:
 				self.close('cancel')
-			else:
-				self.networkOperationFailed()
 
 	def runAsync(self, finished_cb):
 		self.finished_cb = finished_cb
@@ -1402,27 +1729,21 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 
 	def restartLan(self, ret=False):
 		if ret:
-			self.restartLanRef = self.session.openWithCallback(self.restartfinishedCB, MessageBox, _("Please wait while your network is restarting..."), type=MessageBox.TYPE_INFO, enable_input=False)
 			iNetwork.restartNetwork(self.restartLanDataAvail)
+			self.restartLanRef = self.session.openWithCallback(self.restartfinishedCB, MessageBox, _("Please wait while your network is restarting..."), type=MessageBox.TYPE_INFO, enable_input=False)
 
 	def restartLanDataAvail(self, data):
 		if data:
 			iNetwork.getInterfaces(self.getInterfacesDataAvail)
-		else:
-			self.restartLanRef.close(False)
 
 	def getInterfacesDataAvail(self, data):
 		if data:
 			self.restartLanRef.close(True)
-		else:
-			self.restartLanRef.close(False)
 
 	def restartfinishedCB(self, data):
 		if data:
 			self.updateStatusbar()
 			self.session.open(MessageBox, _("Finished restarting your network"), type=MessageBox.TYPE_INFO, timeout=10, default=False)
-		elif data is False:
-			self.session.open(MessageBox, _("Failed to restart the network. Please check the network configuration and logs."), type=MessageBox.TYPE_ERROR)
 
 	def dataAvail(self, data):
 		self.LinkState = None
