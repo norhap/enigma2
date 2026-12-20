@@ -2388,7 +2388,11 @@ void eDVBFrontend::setFrontend(bool recvEvents)
 				case eDVBFrontendParametersSatellite::System_DVB_S: system = SYS_DVBS; break;
 				case eDVBFrontendParametersSatellite::System_DVB_S2: system = SYS_DVBS2; break;
 			}
-			p[cmdseq.num].cmd = DTV_DELIVERY_SYSTEM, p[cmdseq.num].u.data = system, cmdseq.num++;
+			// The Vu+ BCM45308X needs S2X for APSK. Keep the DVB-S2 parameters below.
+			const bool useS2X = system == SYS_DVBS2 &&
+				(parm.modulation == eDVBFrontendParametersSatellite::Modulation_16APSK || parm.modulation == eDVBFrontendParametersSatellite::Modulation_32APSK) &&
+				strstr(m_description, "45308X") && supportsDeliverySystem(VUPLUS_SYS_DVBS2X, false);
+			p[cmdseq.num].cmd = DTV_DELIVERY_SYSTEM, p[cmdseq.num].u.data = useS2X ? VUPLUS_SYS_DVBS2X : system, cmdseq.num++;
 
 			p[cmdseq.num].cmd = DTV_INVERSION;
 			switch (parm.inversion)
