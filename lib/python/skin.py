@@ -1,6 +1,7 @@
 from glob import glob
 from os.path import dirname, getmtime, isfile, join, splitext
 from os import unlink
+from re import fullmatch
 from traceback import print_exc
 from xml.etree.ElementTree import Element, ElementTree, fromstring
 
@@ -150,17 +151,15 @@ def InitSkins():
 		print(f"[Skin] Error: Adding {name} GUI skin '{config.skin.primary_skin.value}' has failed!")
 		result.append(skin)
 	# add skin user fallback for scope skins skin_fallback_1080 in skin_1080.xml
-	result = None
 	if isfile(resolveFilename(SCOPE_SKINS, config.skin.primary_skin.value)):
 		name = USER_SKIN_TEMPLATE % dirname(str(config.skin.primary_skin.value))
 		if isfile(resolveFilename(SCOPE_GUISKIN, name)):
-			result = loadSkin(name, scope=SCOPE_GUISKIN, desktop=getDesktop(GUI_SKIN_ID), screenID=GUI_SKIN_ID)
+			loadSkin(name, scope=SCOPE_GUISKIN, desktop=getDesktop(GUI_SKIN_ID), screenID=GUI_SKIN_ID)
 	# only with skin_user.xml in /usr/share/enigma2/
 	# if isfile(resolveFilename(SCOPE_GUISKIN, USER_SKIN)):
 		# loadSkin(USER_SKIN, scope=SCOPE_GUISKIN, desktop=getDesktop(GUI_SKIN_ID), screenID=GUI_SKIN_ID)
 
-	if result is None:
-		resolution = resolutions.get(GUI_SKIN_ID, (0, 0, 0))
+	resolution = resolutions.get(GUI_SKIN_ID, (0, 0, 0))
 	if resolution[0] and resolution[1]:
 		gMainDC.getInstance().setResolution(resolution[0], resolution[1])
 		getDesktop(GUI_SKIN_ID).resize(eSize(resolution[0], resolution[1]))
@@ -1723,6 +1722,23 @@ def loadSingleSkinData(desktop, screenID, domSkin, pathSkin, scope=SCOPE_GUISKIN
 						style.setPixmap(eWindowStyleSkinned.__dict__[bsName], eWindowStyleSkinned.__dict__[bpName], png)
 					except Exception as err:
 						skinError(f"Unknown style borderset name '{bpName}' ({err})")
+			for borderColor in borderset.findall("color"):  # A solid color border wins over a pixmap at the same position.
+				bpName = borderColor.attrib.get("pos")
+				try:
+					thickness = parseInteger(borderColor.attrib.get("thickness", "0"))
+				except ValueError:
+					skinError(f"Invalid border thickness '{borderColor.attrib.get('thickness')}' for '{bpName}', keeping the existing border")
+					continue
+				if not bpName or thickness <= 0:
+					continue
+				colorValue = borderColor.attrib.get("color", "").strip()
+				if not colorValue or (colorValue not in colors and not fullmatch(r"#(?:[0-9a-fA-F]{2})?[0-9a-fA-F]{6}", colorValue)):
+					skinError(f"Invalid border color '{colorValue}' for '{bpName}', keeping the existing border")
+					continue
+				try:
+					style.setBorderColor(eWindowStyleSkinned.__dict__[bsName], eWindowStyleSkinned.__dict__[bpName], parseColor(colorValue), thickness)
+				except Exception as err:
+					skinError(f"Unknown style borderset name '{bpName}' ({err})")
 		for color in tag.findall("color"):
 			name = color.attrib.get("name")
 			name = colorNameConversions.get(name, name)
