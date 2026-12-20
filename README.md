@@ -41,7 +41,8 @@ provider on the render thread. Optional `--enable-egl-native-tests` builds
 X11 window tests, run with Xvfb in CI. `--enable-vuplus-egl-provider` also
 requires `--enable-gles-shaders` and builds an experimental Vu+ NXPL provider;
 it does not activate EGL output. It links through `nxpl.pc` or directly against
-`libnxpl`, `libdvb_client` and `libdvb_base`; `NXPL_CFLAGS` and `NXPL_LIBS`
+`libnxpl`, `libdvb_client` and `libdvb_base`, followed by EGL to resolve NXPL's
+driver dependencies; `NXPL_CFLAGS` and `NXPL_LIBS`
 can be supplied for other SDK layouts. CI uses mock libraries only: the NXPL
 declarations, linking and lifecycle still require target SDK and hardware
 validation. The provider must outlive the presenter and its successful stop;

@@ -46,6 +46,9 @@ extern "C" void NxClient_Uninit(void)
 
 extern "C" void NXPL_RegisterNexusDisplayPlatform(NXPL_PlatformHandle *handle, NEXUS_DISPLAYHANDLE display)
 {
+#ifdef NXPL_LINK_STUB
+	eglGetDisplay(EGL_DEFAULT_DISPLAY);
+#endif
 	assert(!display);
 	events.push_back("register");
 	*handle = &platformToken;

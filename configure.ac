@@ -503,7 +503,7 @@ AS_IF([test "x$enable_vuplus_egl_provider" = "xyes"], [
 	saved_CPPFLAGS="$CPPFLAGS"
 	saved_LIBS="$LIBS"
 	CPPFLAGS="$CPPFLAGS $NXPL_CFLAGS -I$srcdir"
-	LIBS="$NXPL_LIBS $LIBS"
+	LIBS="$NXPL_LIBS $EGL_LIBS $LIBS"
 	AC_LANG_PUSH([C++])
 	AC_MSG_CHECKING([whether Vu+ NXPL and Nexus client symbols link])
 	AC_LINK_IFELSE([AC_LANG_PROGRAM([[
