@@ -25,7 +25,7 @@ void testEglPresenter(gRC &rc);
 void testFramebufferFallback();
 #endif
 #ifdef ENABLE_EGL_NATIVE_TESTS
-void testEglNative(gRC &rc);
+void testEglNative(gRC &rc, bool testWrapper);
 void testIsolatedGraphicsInit();
 #endif
 
@@ -200,7 +200,7 @@ void testRenderThread(const char *executable)
 #endif
 #ifdef ENABLE_EGL_NATIVE_TESTS
 	if (std::getenv("E2EGL_TEST_NATIVE_WINDOW"))
-		testEglNative(*rc);
+		testEglNative(*rc, true);
 #endif
 	rc = nullptr;
 }

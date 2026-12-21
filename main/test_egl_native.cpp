@@ -40,6 +40,7 @@ void testTuxtxtWrapper(eApplication &app, const std::function<void()> &suspend,
 	const std::function<void()> &resume, const std::function<void()> &whileOpen);
 void testFramebufferRegistration(gRC &rc, gPixmap *pixmap, INativeWindowProvider &window);
 void testEglWithRetainedFramebuffer(gRC &rc, gPixmap *pixmap, INativeWindowProvider &window);
+bool testFramebufferIsLive();
 
 namespace
 {
@@ -535,6 +536,87 @@ void testSupervisedStartup(gRC &rc, const char *scenario)
 }
 }
 
+static void testVisualTeletextWrapper(gRC &rc, gPixmap *pixmap,
+	std::vector<uint32_t> &pixels, bool retainedFramebuffer)
+{
+	auto checkFramebuffer = [&]() {
+		if (retainedFramebuffer)
+			assert(testFramebufferIsLive());
+	};
+	checkFramebuffer();
+	ePtr<gEGLDC> visual = new gEGLDC(pixmap);
+	X11TestWindow window;
+	window.allowFallback = false;
+	int fallbackCalls = 0, suspensions = 0, resumptions = 0, openChecks = 0;
+	auto fallback = [&](const gUnmanagedSurface &) {
+		++fallbackCalls;
+		return false;
+	};
+	rc.invoke([&]() {
+		assert(visual->startWindow(window, fallback));
+		assert(visual->registerAsMain());
+	});
+	{
+		gPainter painter(visual);
+		painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+		painter.setForegroundColor(gRGB(255, 0, 0));
+		painter.fill(eRect(0, 0, 16, 16));
+		painter.flush();
+	}
+	rc.invoke([&]() { window.checkColor(true); });
+	auto suspend = [&]() {
+		checkFramebuffer();
+		rc.invoke([&]() {
+			assert(visual->stop());
+			assert(!window.allowsFramebufferFallback());
+			++suspensions;
+		});
+	};
+	auto resume = [&]() {
+		checkFramebuffer();
+		rc.invoke([&]() {
+			assert(visual->startWindow(window, fallback));
+			++resumptions;
+		});
+	};
+	auto whileOpen = [&]() {
+		checkFramebuffer();
+		assert(visual->islocked());
+		ePtr<gMainDC> current;
+		assert(gMainDC::getInstance(current) == 0 && current.operator->() == visual.operator->());
+		gPainter blocked(visual);
+		blocked.resetClip(gRegion(eRect(0, 0, 16, 16)));
+		blocked.setForegroundColor(gRGB(0, 0, 255));
+		blocked.fill(eRect(0, 0, 16, 16));
+		blocked.flush();
+		rc.invoke([&]() { assert(pixels[1 * 16 + 1] == 0xffff0000); });
+		++openChecks;
+	};
+	assert(eApp);
+	testTuxtxtWrapper(*eApp, suspend, resume, whileOpen);
+	assert(suspensions == 3 && resumptions == 3 && openChecks == 2 && fallbackCalls == 0);
+	checkFramebuffer();
+	{
+		gPainter painter(visual);
+		painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+		painter.setForegroundColor(gRGB(0, 0, 255));
+		painter.fill(eRect(0, 0, 16, 16));
+		painter.flush();
+	}
+	rc.invoke([&]() {
+		assert(visual->isPresentingEGL());
+		window.checkColor(false);
+		assert(visual->stop());
+		assert(!visual->unregisterAsMain());
+		window.allowFallback = true;
+		assert(visual->unregisterAsMain());
+	});
+	checkFramebuffer();
+	std::fprintf(stderr, "[EGL test] teletext wrapper with simulated EGL coordination passed\n");
+	if (retainedFramebuffer)
+		std::fprintf(stderr, "[EGL test] retained framebuffer and teletext wrapper lifecycle passed\n");
+}
+
 void testInitializedFramebufferWithEgl(gRC &rc)
 {
 	Display *anchor = XOpenDisplay(nullptr);
@@ -545,10 +627,11 @@ void testInitializedFramebufferWithEgl(gRC &rc)
 	ePtr<gPixmap> pixmap = new gPixmap(&surface);
 	X11TestWindow window;
 	testEglWithRetainedFramebuffer(rc, pixmap, window);
+	testVisualTeletextWrapper(rc, pixmap, pixels, true);
 	XCloseDisplay(anchor);
 }
 
-void testEglNative(gRC &rc)
+void testEglNative(gRC &rc, bool testWrapper)
 {
 	// Keep the X server from resetting between independently owned test windows.
 	Display *anchor = XOpenDisplay(nullptr);
@@ -981,72 +1064,8 @@ void testEglNative(gRC &rc)
 		});
 		std::fprintf(stderr, "[EGL test] simulated teletext coordination passed\n");
 	}
-	{
-		ePtr<gEGLDC> visual = new gEGLDC(pixmap);
-		X11TestWindow window;
-		window.allowFallback = false;
-		int fallbackCalls = 0, suspensions = 0, resumptions = 0, openChecks = 0;
-		auto fallback = [&](const gUnmanagedSurface &) {
-			++fallbackCalls;
-			return false;
-		};
-		rc.invoke([&]() {
-			assert(visual->startWindow(window, fallback));
-			assert(visual->registerAsMain());
-		});
-		{
-			gPainter painter(visual);
-			painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
-			painter.setForegroundColor(gRGB(255, 0, 0));
-			painter.fill(eRect(0, 0, 16, 16));
-			painter.flush();
-		}
-		rc.invoke([&]() { window.checkColor(true); });
-		auto suspend = [&]() {
-			rc.invoke([&]() {
-				assert(visual->stop());
-				assert(!window.allowsFramebufferFallback());
-				++suspensions;
-			});
-		};
-		auto resume = [&]() {
-			rc.invoke([&]() {
-				assert(visual->startWindow(window, fallback));
-				++resumptions;
-			});
-		};
-		auto whileOpen = [&]() {
-			assert(visual->islocked());
-			ePtr<gMainDC> current;
-			assert(gMainDC::getInstance(current) == 0 && current.operator->() == visual.operator->());
-			gPainter blocked(visual);
-			blocked.resetClip(gRegion(eRect(0, 0, 16, 16)));
-			blocked.setForegroundColor(gRGB(0, 0, 255));
-			blocked.fill(eRect(0, 0, 16, 16));
-			blocked.flush();
-			rc.invoke([&]() { assert(pixels[1 * 16 + 1] == 0xffff0000); });
-			++openChecks;
-		};
-		assert(eApp);
-		testTuxtxtWrapper(*eApp, suspend, resume, whileOpen);
-		assert(suspensions == 3 && resumptions == 3 && openChecks == 2 && fallbackCalls == 0);
-		{
-			gPainter painter(visual);
-			painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
-			painter.setForegroundColor(gRGB(0, 0, 255));
-			painter.fill(eRect(0, 0, 16, 16));
-			painter.flush();
-		}
-		rc.invoke([&]() {
-			assert(visual->isPresentingEGL());
-			window.checkColor(false);
-			assert(visual->stop());
-			assert(!visual->unregisterAsMain());
-			window.allowFallback = true;
-			assert(visual->unregisterAsMain());
-		});
-		std::fprintf(stderr, "[EGL test] teletext wrapper with simulated EGL coordination passed\n");
-	}
+	if (testWrapper)
+		testVisualTeletextWrapper(rc, pixmap, pixels, false);
 	testStartupSelection(rc, pixmap);
 	testStartupChannel(rc, pixmap);
 	ePtr<gEGLDC> dc = new gEGLDC(pixmap);

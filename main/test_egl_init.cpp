@@ -10,7 +10,7 @@
 #error "Isolated EGL initialization tests require assertions"
 #endif
 
-void testEglNative(gRC &rc);
+void testEglNative(gRC &rc, bool testWrapper);
 void testInitializedFramebufferWithEgl(gRC &rc);
 gMainDC *createRetainedFramebufferForTest();
 bool testFramebufferIsLive();
@@ -63,7 +63,7 @@ void testIsolatedGraphicsInit()
 		eInit::setRunlevel(eAutoInitNumbers::graphic);
 		gRC *rc = gRC::getInstance();
 		assert(prerequisiteActive && rc);
-		testEglNative(*rc);
+		testEglNative(*rc, false);
 
 		eInit::setRunlevel(eAutoInitNumbers::graphic - 1);
 		assert(prerequisiteActive && !gRC::getInstance());
