@@ -74,10 +74,7 @@ void testEglWithRetainedFramebuffer(gRC &rc, gPixmap *pixmap, INativeWindowProvi
 	ePtr<gMainDC> current;
 	assert(gMainDC::getInstance(current) == -1);
 	ePtr<gEGLDC> egl = new gEGLDC(pixmap);
-	rc.invoke([&]() {
-		assert(egl->startWindow(window, [](const gUnmanagedSurface &) { return false; }));
-		assert(egl->registerAsMain());
-	});
+	assert(egl->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
 	assert(testFramebufferIsLive() && TestFramebuffer::getInstance() == retained);
 	assert(gMainDC::getInstance(current) == 0 && current.operator->() == egl.operator->());
 	current = nullptr;

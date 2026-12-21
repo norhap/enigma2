@@ -125,6 +125,12 @@ int main(int argc, char **argv)
 #ifdef ENABLE_GLES_SHADERS
 	if (const char *mode = std::getenv("E2EGL_TEST_STOP_SIGNAL_EXIT")) {
 		gEGLTrialStopSignal signal;
+		if (!std::strcmp(mode, "notifier")) {
+			gEGLTrialChannel channel;
+			gEGLTrialNotifier notifier(channel, signal);
+			notifier.notifyFatal();
+			std::abort();
+		}
 		if (!std::strcmp(mode, "uninitialized"))
 			signal.requestOrExit();
 		assert(signal.init());

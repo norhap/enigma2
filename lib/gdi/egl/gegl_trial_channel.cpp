@@ -287,3 +287,23 @@ void gEGLTrialChannel::close()
 	m_socket = m_ack = -1;
 	m_acknowledged = false;
 }
+
+gEGLTrialNotifier::gEGLTrialNotifier(gEGLTrialChannel &channel, gEGLTrialStopSignal &stopSignal)
+	: m_channel(channel), m_stopSignal(stopSignal)
+{
+}
+
+void gEGLTrialNotifier::notifyReadiness(bool ready)
+{
+	if (!m_channel.notify(ready)) {
+		m_notificationFailed.store(true);
+		m_stopSignal.requestOrExit();
+	}
+}
+
+void gEGLTrialNotifier::notifyFatal()
+{
+	if (!m_channel.notifyFatal())
+		m_notificationFailed.store(true);
+	m_stopSignal.requestOrExit();
+}

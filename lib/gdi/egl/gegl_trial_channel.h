@@ -113,3 +113,22 @@ public:
 private:
 	bool notifyEvent(unsigned char event);
 };
+
+// Keep the channel, signal and notifier alive until all observer callbacks
+// have drained. Serialize channel access with acknowledgement and shutdown.
+class gEGLTrialNotifier
+{
+	gEGLTrialChannel &m_channel;
+	gEGLTrialStopSignal &m_stopSignal;
+	std::atomic<bool> m_notificationFailed{false};
+
+public:
+	gEGLTrialNotifier(gEGLTrialChannel &channel, gEGLTrialStopSignal &stopSignal);
+	gEGLTrialNotifier(const gEGLTrialNotifier &) = delete;
+	gEGLTrialNotifier &operator=(const gEGLTrialNotifier &) = delete;
+	// Render thread; a failed notification requests a local fail-safe stop.
+	void notifyReadiness(bool ready);
+	// Render thread; always requests a local stop, even if notification fails.
+	void notifyFatal();
+	bool notificationFailed() const { return m_notificationFailed.load(); }
+};

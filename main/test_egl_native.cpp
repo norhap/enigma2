@@ -191,13 +191,15 @@ class TestStartupSelection
 
 public:
 	enum class Event { ready, notReady, presentationFailure, resolutionFailure };
+	std::unique_ptr<gEGLTrialNotifier> notifier;
 	ePtr<TestMainDC> framebuffer;
 	ePtr<gEGLDC> egl;
 	gEGLDC::MainStartResult result = gEGLDC::MainStartResult::invalidState;
 	std::vector<Event> events;
 	gEGLTrialChannel *channel = nullptr;
 	gEGLTrialStopSignal *stopSignal = nullptr;
-	bool notificationFailed = false;
+
+	bool notificationFailed() const { return notifier && notifier->notificationFailed(); }
 
 	bool select(bool useEgl, gRC &rc, gPixmap *pixmap, X11TestWindow &window)
 	{
@@ -213,28 +215,22 @@ public:
 		}
 		egl = new gEGLDC(pixmap);
 		assert(!channel || stopSignal);
+		if (channel)
+			notifier.reset(new gEGLTrialNotifier(*channel, *stopSignal));
 		assert(egl->setReadinessObserver([this](bool ready) {
 			events.push_back(ready ? Event::ready : Event::notReady);
-			if (channel && !channel->notify(ready)) {
-				notificationFailed = true;
-				stopSignal->requestOrExit();
-			}
+			if (notifier)
+				notifier->notifyReadiness(ready);
 		}));
 		assert(egl->setPresentationFailureObserver([this]() {
 			events.push_back(Event::presentationFailure);
-			if (channel) {
-				if (!channel->notifyFatal())
-					notificationFailed = true;
-				stopSignal->requestOrExit();
-			}
+			if (notifier)
+				notifier->notifyFatal();
 		}));
 		assert(egl->setResolutionFailureObserver([this]() {
 			events.push_back(Event::resolutionFailure);
-			if (channel) {
-				if (!channel->notifyFatal())
-					notificationFailed = true;
-				stopSignal->requestOrExit();
-			}
+			if (notifier)
+				notifier->notifyFatal();
 		}));
 		assert(egl->setSuspendOnPresentationFailure(true));
 		result = egl->startAsMain(rc, window);
@@ -418,7 +414,7 @@ void testStartupChannel(gRC &rc, gPixmap *pixmap)
 		}
 		rc.invoke([&]() {
 			assert(startup.egl->islocked() && !startup.egl->isPresentingEGL());
-			assert(!startup.notificationFailed && !startup.egl->usingFallback() && !startup.framebuffer);
+			assert(!startup.notificationFailed() && !startup.egl->usingFallback() && !startup.framebuffer);
 		});
 		assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x00);
 		assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x02);
@@ -450,7 +446,7 @@ void testStartupChannel(gRC &rc, gPixmap *pixmap)
 		}
 		rc.invoke([&]() {
 			assert(startup.egl->isPresentingEGL());
-			assert(startup.notificationFailed && !startup.egl->usingFallback() && !startup.framebuffer);
+			assert(startup.notificationFailed() && !startup.egl->usingFallback() && !startup.framebuffer);
 		});
 		assert(stopSignal.consume());
 		assert(!startup.select(false, rc, pixmap, window));
@@ -496,7 +492,7 @@ void testStartupChannel(gRC &rc, gPixmap *pixmap)
 			assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x00);
 		if (!closedChannel)
 			assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x02);
-		assert(stopSignal.consume() && startup.notificationFailed == closedChannel);
+		assert(stopSignal.consume() && startup.notificationFailed() == closedChannel);
 		current->setResolution(16, 16, 32);
 		assert(!stopSignal.consume());
 		current = nullptr;

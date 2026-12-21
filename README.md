@@ -386,6 +386,11 @@ An optional resolution-failure observer is called once after drawing is
 suspended, including before the first frame; the caller must arrange trial
 termination. A test connects it to a fatal supervisor notification and a local
 stop signal. This observer is not connected to production startup.
+The experimental `gEGLTrialNotifier` shares that notification policy: channel
+failure or a fatal event requests a local stop, and failure of the stop signal
+terminates the trial process. The caller must keep it, the channel and signal
+alive through all observer callbacks and serialize channel access. It is not
+wired into production startup.
 `stopForFramebuffer()` checks native
 display release after teardown and blocks EGL restart until
 `finishFramebufferHandover()` is called on the render thread. Neither call
