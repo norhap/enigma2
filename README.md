@@ -152,6 +152,12 @@ removing a framebuffer DC can leave `fbClass::getInstance()` pointing to a
 destroyed object. Clearing that pointer alone would not make teletext safe:
 its start and completion paths dereference the singleton without a null check,
 and active users must be synchronized with any framebuffer teardown.
+The host-only `test_fb_lock` diagnostic compiles the real `fbClass` against
+simulated system calls. It checks normal locking and records that a failed
+manual-blit disable can still return a descriptor, and that `unlock()` clears
+its lock even when mode and palette restoration fail. Run it in an isolated
+environment with no physical framebuffer. These observations do not test a
+receiver or establish an exclusive ownership protocol.
 The experimental `gFBDC(false)` constructor retains framebuffer ownership
 without registering a main DC; the existing default constructor still registers
 it normally. It does not change automatic initialization or select EGL. A caller

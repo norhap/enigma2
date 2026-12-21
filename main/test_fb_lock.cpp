@@ -1,0 +1,185 @@
+#include <lib/gdi/fb.h>
+
+#include <cassert>
+#include <cerrno>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+#if defined(NDEBUG) || defined(CONFIG_ION)
+#error "This diagnostic requires assertions and a non-ION host build"
+#endif
+
+#ifndef FBIO_SET_MANUAL_BLIT
+#define FBIO_SET_MANUAL_BLIT _IOW('F', 0x21, __u8)
+#endif
+#ifndef FBIO_BLIT
+#define FBIO_BLIT 0x22
+#endif
+
+namespace
+{
+const int fakeFd = 12345;
+const char *const fakeDevice = "/dev/isolated-test-framebuffer";
+unsigned char framebufferMemory[4096];
+fb_var_screeninfo mode = {};
+bool failMode = false;
+bool failPalette = false;
+bool failManualDisable = false;
+int modeFailures = 0;
+int paletteFailures = 0;
+int manualFailures = 0;
+int paletteCalls = 0;
+int modeCalls = 0;
+}
+
+int debugLvl = 5;
+void eDebugImpl(int, const char *format, ...)
+{
+	va_list args;
+	va_start(args, format);
+	std::vfprintf(stderr, format, args);
+	std::fputc('\n', stderr);
+	va_end(args);
+}
+
+extern "C" int __wrap_open(const char *path, int, ...)
+{
+	if (!std::strcmp(path, fakeDevice))
+		return fakeFd;
+	assert(!std::strcmp(path, "/dev/tty0"));
+	errno = ENOENT;
+	return -1;
+}
+
+extern "C" int __wrap_close(int fd)
+{
+	assert(fd == fakeFd);
+	return 0;
+}
+
+extern "C" void *__wrap_mmap(void *, size_t length, int, int, int fd, off_t)
+{
+	assert(fd == fakeFd && length <= sizeof(framebufferMemory));
+	return framebufferMemory;
+}
+
+extern "C" int __wrap_msync(void *address, size_t length, int)
+{
+	assert(address == framebufferMemory && length <= sizeof(framebufferMemory));
+	return 0;
+}
+
+extern "C" int __wrap_munmap(void *address, size_t length)
+{
+	assert(address == framebufferMemory && length <= sizeof(framebufferMemory));
+	return 0;
+}
+
+extern "C" int __wrap_ioctl(int fd, unsigned long request, ...)
+{
+	assert(fd == fakeFd);
+	if (request == FBIO_BLIT)
+		return 0;
+
+	if (request == FBIOGET_VSCREENINFO) {
+		va_list args;
+		va_start(args, request);
+		fb_var_screeninfo *screen = va_arg(args, fb_var_screeninfo *);
+		va_end(args);
+		assert(screen);
+		*screen = mode;
+		return 0;
+	}
+	if (request == FBIOGET_FSCREENINFO) {
+		va_list args;
+		va_start(args, request);
+		fb_fix_screeninfo *fix = va_arg(args, fb_fix_screeninfo *);
+		va_end(args);
+		assert(fix);
+		std::memset(fix, 0, sizeof(*fix));
+		fix->smem_len = sizeof(framebufferMemory);
+		fix->line_length = 16;
+		return 0;
+	}
+	if (request == FBIOPUT_VSCREENINFO) {
+		va_list args;
+		va_start(args, request);
+		fb_var_screeninfo *screen = va_arg(args, fb_var_screeninfo *);
+		va_end(args);
+		assert(screen);
+		++modeCalls;
+		if (failMode) {
+			++modeFailures;
+			errno = EIO;
+			return -1;
+		}
+		mode = *screen;
+		return 0;
+	}
+	if (request == FBIOPUTCMAP) {
+		++paletteCalls;
+		if (failPalette) {
+			++paletteFailures;
+			errno = EIO;
+			return -1;
+		}
+		return 0;
+	}
+	if (request == FBIO_SET_MANUAL_BLIT) {
+		va_list args;
+		va_start(args, request);
+		unsigned char *enabled = va_arg(args, unsigned char *);
+		va_end(args);
+		assert(enabled);
+		if (failManualDisable && !*enabled) {
+			++manualFailures;
+			errno = EIO;
+			return -1;
+		}
+		return 0;
+	}
+	std::fprintf(stderr, "Unexpected ioctl: %lu\n", request);
+	std::abort();
+}
+
+int main()
+{
+	mode.xres = mode.yres = mode.xres_virtual = mode.yres_virtual = 4;
+	mode.bits_per_pixel = 32;
+	{
+		fbClass framebuffer(fakeDevice);
+		assert(framebuffer.Available() == static_cast<int>(sizeof(framebufferMemory)));
+		assert(framebuffer.SetMode(4, 4, 32) == 0);
+
+		assert(framebuffer.lock() == fakeFd);
+		assert(framebuffer.islocked() && framebuffer.lock() == -1);
+		const int initialModeCalls = modeCalls;
+		const int initialPaletteCalls = paletteCalls;
+		framebuffer.unlock();
+		assert(!framebuffer.islocked());
+		assert(modeCalls == initialModeCalls + 1 && paletteCalls == initialPaletteCalls + 1);
+
+		failManualDisable = true;
+		assert(framebuffer.lock() == fakeFd);
+		assert(manualFailures == 1 && framebuffer.islocked());
+		failManualDisable = false;
+		framebuffer.unlock();
+		assert(!framebuffer.islocked());
+
+		assert(framebuffer.lock() == fakeFd);
+		failMode = failPalette = true;
+		framebuffer.unlock();
+		assert(modeFailures == 2 && paletteFailures == 1);
+		assert(!framebuffer.islocked());
+		failMode = failPalette = false;
+	}
+	std::fprintf(stderr, "[fb test] lock and restoration behavior observed with simulated syscalls\n");
+	std::fprintf(stderr, "[fb test] injected restore failures did not prevent unlocking\n");
+	return 0;
+}

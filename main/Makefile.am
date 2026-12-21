@@ -86,8 +86,8 @@ enigma2$(EXEEXT): $(enigma2_OBJECTS) $(enigma2_DEPENDENCIES) $(enigma2_LDADD_WHO
 	$(AM_V_CXXLD)$(CXXLD) $(AM_CXXFLAGS) $(CXXFLAGS) $(AM_LDFLAGS) $(LDFLAGS) -o $@ $(enigma2_LDFLAGS) $(enigma2_OBJECTS) \
 		-Wl,--whole-archive $(enigma2_LDADD_WHOLE) -Wl,--no-whole-archive $(enigma2_LDADD) $(LIBS)
 
-EXTRA_DIST = test_glyph_dispatch.cpp test_render_thread.cpp test_graphics_abi.cpp test_graphics_abi_host.cpp test_graphics_external_abi.cpp test_graphics_legacy_abi.cpp test_graphics_opcode_abi.cpp test_graphics_init.cpp test_font_atlas.cpp test_gles_shader.cpp test_gles_texture.cpp test_gles_upload.cpp test_gles_cache.cpp test_egl_renderer.cpp test_egl_context.cpp test_egl_presenter.cpp test_egl_native.cpp test_egl_init.cpp test_tuxtxt_wrapper.cpp test_tuxtxt_shims.h test_gfbdc_registration.cpp test_gfbdc_shims.h test_vuplus_provider.cpp test_vupl_provider.cpp test_vupl_include/eglvuplus.h test_fb_fallback.cpp
-CLEANFILES = test_glyph_dispatch.o test_render_thread.o test_graphics_abi.o test_graphics_abi_host.o test_graphics_abi_host$(EXEEXT) test_graphics_external_abi.o test_graphics_legacy_abi.so test_graphics_opcode_abi.o test_graphics_init$(EXEEXT) test_font_atlas.o test_gles_shader.o test_gles_texture.o test_gles_upload.o test_gles_cache.o test_egl_renderer.o test_egl_context.o test_egl_presenter.o test_egl_native.o test_egl_init.o test_egl_isolated_init.o test_tuxtxt_wrapper.o test_tuxtxt_wrapper_real.o test_gfbdc_registration.o test_gfbdc_real.o test_fb_fallback.o enigma-test.o test_glyph_dispatch$(EXEEXT) test_vuplus_provider$(EXEEXT) test_vupl_provider$(EXEEXT)
+EXTRA_DIST = test_glyph_dispatch.cpp test_render_thread.cpp test_graphics_abi.cpp test_graphics_abi_host.cpp test_graphics_external_abi.cpp test_graphics_legacy_abi.cpp test_graphics_opcode_abi.cpp test_graphics_init.cpp test_font_atlas.cpp test_gles_shader.cpp test_gles_texture.cpp test_gles_upload.cpp test_gles_cache.cpp test_egl_renderer.cpp test_egl_context.cpp test_egl_presenter.cpp test_egl_native.cpp test_egl_init.cpp test_tuxtxt_wrapper.cpp test_tuxtxt_shims.h test_gfbdc_registration.cpp test_gfbdc_shims.h test_fb_lock.cpp test_vuplus_provider.cpp test_vupl_provider.cpp test_vupl_include/eglvuplus.h test_fb_fallback.cpp
+CLEANFILES = test_glyph_dispatch.o test_render_thread.o test_graphics_abi.o test_graphics_abi_host.o test_graphics_abi_host$(EXEEXT) test_graphics_external_abi.o test_graphics_legacy_abi.so test_graphics_opcode_abi.o test_graphics_init$(EXEEXT) test_font_atlas.o test_gles_shader.o test_gles_texture.o test_gles_upload.o test_gles_cache.o test_egl_renderer.o test_egl_context.o test_egl_presenter.o test_egl_native.o test_egl_init.o test_egl_isolated_init.o test_tuxtxt_wrapper.o test_tuxtxt_wrapper_real.o test_gfbdc_registration.o test_gfbdc_real.o test_fb_lock$(EXEEXT) test_fb_fallback.o enigma-test.o test_glyph_dispatch$(EXEEXT) test_vuplus_provider$(EXEEXT) test_vupl_provider$(EXEEXT)
 
 if ENABLE_GLES_SHADERS
 SHADER_TEST_OBJECTS = test_gles_shader.o test_gles_texture.o test_gles_upload.o test_gles_cache.o test_egl_renderer.o test_egl_context.o test_egl_presenter.o test_fb_fallback.o
@@ -144,6 +144,10 @@ test_graphics_abi_host$(EXEEXT): test_graphics_abi_host.o test_graphics_abi.o te
 
 test_graphics_init$(EXEEXT): $(top_srcdir)/main/test_graphics_init.cpp $(top_srcdir)/lib/base/init.cpp
 	$(AM_V_CXXLD)$(CXXLD) $(AM_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) $(AM_LDFLAGS) $(LDFLAGS) -o $@ $^
+
+test_fb_lock$(EXEEXT): $(top_srcdir)/main/test_fb_lock.cpp $(top_srcdir)/lib/gdi/fb.cpp
+	$(AM_V_CXXLD)$(CXXLD) $(AM_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) $(AM_LDFLAGS) $(LDFLAGS) -o $@ $^ \
+		-Wl,--wrap=open -Wl,--wrap=close -Wl,--wrap=ioctl -Wl,--wrap=mmap -Wl,--wrap=msync -Wl,--wrap=munmap
 
 test_vuplus_provider$(EXEEXT): $(top_srcdir)/main/test_vuplus_provider.cpp $(top_srcdir)/lib/gdi/egl/platform/vuplus/vuplus_window_provider.cpp
 	$(AM_V_CXXLD)$(CXXLD) $(AM_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) $(AM_LDFLAGS) $(LDFLAGS) -o $@ $^
