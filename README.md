@@ -142,7 +142,8 @@ test-only symbol names and uses its isolated registry to start and stop a real
 `gRC`. While that thread is running it executes the existing native-window
 tests, including the test-only EGL startup selector. A mock prerequisite stands
 in for the `graphic-1` components. This does not exercise the application's
-actual initializer registry, framebuffer DC, teletext, or receiver startup.
+actual initializer registry, physical framebuffer, real teletext, or receiver
+startup.
 Other existing test components may still attempt to open `/dev/fb0`.
 Teletext directly locks `fbClass`, and the crash screen also looks up
 `gMainDC`. `gFBDC` constructs and owns the `fbClass` instance, but
@@ -151,6 +152,15 @@ removing a framebuffer DC can leave `fbClass::getInstance()` pointing to a
 destroyed object. Clearing that pointer alone would not make teletext safe:
 its start and completion paths dereference the singleton without a null check,
 and active users must be synchronized with any framebuffer teardown.
+The experimental `gFBDC(false)` constructor retains framebuffer ownership
+without registering a main DC; the existing default constructor still registers
+it normally. It does not change automatic initialization or select EGL. A caller
+must prevent concurrent framebuffer instances and retain the object while any
+framebuffer user exists. Construction still initializes and modifies the
+framebuffer, so coexistence with a receiver's EGL provider is not established.
+The opt-in X11 tests compile the real `gFBDC` implementation with a simulated
+framebuffer and check both registration modes while a test EGL DC is registered
+and stopped. They do not prove physical device sharing or exclusive release.
 The intended integration should retain teletext in an experimental EGL image,
 with a coordinated display handover and a valid framebuffer lifetime. This
 handover is not implemented or validated on the receiver.

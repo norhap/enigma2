@@ -36,6 +36,10 @@ public:
 	bool presentEGLFallback(const gUnmanagedSurface &source);
 #endif
 	gFBDC();
+	// Experimental: retain the framebuffer without publishing a main DC.
+	// The caller must prevent another fbClass from existing concurrently and
+	// keep this object alive while any framebuffer user exists.
+	explicit gFBDC(bool registerAsMain);
 	virtual ~gFBDC();
 	int islocked() const { return fb->islocked(); }
 };

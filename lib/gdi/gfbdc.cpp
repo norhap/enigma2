@@ -34,7 +34,11 @@ extern void  dinobot_accel_register(void *p1,void *p2);
 extern void  dinibot_accel_notify(void);
 #endif
 
-gFBDC::gFBDC()
+gFBDC::gFBDC() : gFBDC(true)
+{
+}
+
+gFBDC::gFBDC(bool registerAsMain) : gMainDC(nullptr, registerAsMain)
 {
 	fb=new fbClass;
 #ifndef CONFIG_ION

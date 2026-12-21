@@ -38,6 +38,7 @@
 
 void testTuxtxtWrapper(eApplication &app, const std::function<void()> &suspend,
 	const std::function<void()> &resume, const std::function<void()> &whileOpen);
+void testFramebufferRegistration(gRC &rc, gPixmap *pixmap, INativeWindowProvider &window);
 
 namespace
 {
@@ -686,6 +687,10 @@ void testEglNative(gRC &rc)
 	gUnmanagedSurface cpuSurface(16, 16, 32);
 	cpuSurface.data = pixels.data();
 	ePtr<gPixmap> pixmap = new gPixmap(&cpuSurface);
+	{
+		X11TestWindow window;
+		testFramebufferRegistration(rc, pixmap, window);
+	}
 	{
 		ePtr<gMainDC> mainDC;
 		assert(gMainDC::getInstance(mainDC) == -1);

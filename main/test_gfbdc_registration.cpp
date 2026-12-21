@@ -1,0 +1,70 @@
+#include "test_gfbdc_shims.h"
+#undef eAutoInitPtr
+#undef gFBDC
+#undef fbClass
+
+#include <lib/gdi/egl/gegl_dc.h>
+#include <cassert>
+#include <cstdio>
+
+#ifdef NDEBUG
+#error "Framebuffer registration tests require assertions"
+#endif
+
+TestFramebuffer *TestFramebuffer::m_instance = nullptr;
+int TestFramebuffer::m_live = 0;
+
+TestFramebuffer::TestFramebuffer() : m_data(720 * 576 * 4), lfb(m_data.data())
+{
+	assert(!m_live);
+	++m_live;
+	m_instance = this;
+	m_cmap.red = m_red;
+	m_cmap.green = m_green;
+	m_cmap.blue = m_blue;
+	m_cmap.transp = m_trans;
+}
+
+TestFramebuffer::~TestFramebuffer()
+{
+	--m_live;
+}
+
+void testFramebufferRegistration(gRC &rc, gPixmap *pixmap, INativeWindowProvider &window)
+{
+	assert(!gAccel::getInstance());
+	ePtr<gMainDC> current;
+	assert(gMainDC::getInstance(current) == -1);
+	{
+		ePtr<IsolatedgFBDC> framebuffer = new IsolatedgFBDC;
+		assert(TestFramebuffer::live() == 1 && TestFramebuffer::getInstance());
+		assert(gMainDC::getInstance(current) == 0 && current.operator->() == framebuffer.operator->());
+		current = nullptr;
+		framebuffer = nullptr;
+		assert(TestFramebuffer::live() == 0 && gMainDC::getInstance(current) == -1);
+	}
+	{
+		ePtr<IsolatedgFBDC> framebuffer = new IsolatedgFBDC(false);
+		assert(TestFramebuffer::live() == 1 && TestFramebuffer::getInstance());
+		TestFramebuffer *retained = TestFramebuffer::getInstance();
+		assert(gMainDC::getInstance(current) == -1);
+		ePtr<gEGLDC> egl = new gEGLDC(pixmap);
+		rc.invoke([&]() {
+			assert(egl->startWindow(window, [](const gUnmanagedSurface &) { return false; }));
+			assert(egl->registerAsMain());
+		});
+		assert(TestFramebuffer::live() == 1 && TestFramebuffer::getInstance() == retained);
+		assert(gMainDC::getInstance(current) == 0 && current.operator->() == egl.operator->());
+		current = nullptr;
+		rc.invoke([&]() {
+			assert(egl->stop());
+			assert(egl->unregisterAsMain());
+		});
+		assert(TestFramebuffer::live() == 1 && TestFramebuffer::getInstance() == retained);
+		assert(gMainDC::getInstance(current) == -1);
+		egl = nullptr;
+		framebuffer = nullptr;
+		assert(TestFramebuffer::live() == 0);
+	}
+	std::fprintf(stderr, "[EGL test] retained framebuffer registration passed\n");
+}
