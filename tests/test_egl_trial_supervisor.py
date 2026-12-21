@@ -84,6 +84,60 @@ class EglTrialSupervisorTest(unittest.TestCase):
 		self.assertEqual(result.returncode, 0, result.stderr)
 		self.assertEqual(result.stdout.strip(), "confirmed")
 
+	def test_opt_in_notifies_automatic_approval(self):
+		result = self.run_trial(
+			"import os,socket; "
+			"s=socket.socket(fileno=int(os.environ['E2EGL_CONFIRM_FD'])); "
+			"s.settimeout(3); s.sendall(b'\\x01'); "
+			"assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'; "
+			"assert s.recv(1) == b'\\x05'; s.sendall(b'\\x03')",
+			options=("--notify-approval",),
+		)
+		self.assertEqual(result.returncode, 0, result.stderr)
+
+	def test_approval_notification_is_opt_in(self):
+		result = self.run_trial(
+			"import os,socket,select; "
+			"s=socket.socket(fileno=int(os.environ['E2EGL_CONFIRM_FD'])); "
+			"s.sendall(b'\\x01'); "
+			"assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'; "
+			"assert not select.select([s], [], [], 0.1)[0]; s.sendall(b'\\x03')",
+		)
+		self.assertEqual(result.returncode, 0, result.stderr)
+
+	def test_opt_in_notifies_only_after_manual_approval(self):
+		with tempfile.TemporaryDirectory() as state:
+			env = os.environ.copy()
+			env["E2EGL_SUPERVISOR_STATE_DIR"] = state
+			code = (
+				"import os,socket,select; "
+				"s=socket.socket(fileno=int(os.environ['E2EGL_CONFIRM_FD'])); "
+				"s.sendall(b'\\x01'); "
+				"assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'; "
+				"assert not select.select([s], [], [], 0.1)[0]; "
+				"print('ready', flush=True); s.settimeout(3); "
+				"assert s.recv(1) == b'\\x05'; s.sendall(b'\\x03')"
+			)
+			process = subprocess.Popen(
+				[sys.executable, str(SUPERVISOR), "--manual-confirm", "--notify-approval",
+				 "4", sys.executable, "-c", code],
+				stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+			)
+			try:
+				readable, _, _ = select.select([process.stdout], [], [], 5)
+				self.assertTrue(readable, "child did not signal readiness")
+				self.assertEqual(process.stdout.readline().strip(), "ready")
+				self.assertFalse((Path(state) / "confirmed").exists())
+				with open(Path(state) / "approve", "wb", buffering=0) as fifo:
+					fifo.write(b"\x01")
+				_, stderr = process.communicate(timeout=5)
+				self.assertEqual(process.returncode, 0, stderr)
+				self.assertTrue((Path(state) / "confirmed").exists())
+			finally:
+				if process.poll() is None:
+					process.kill()
+					process.wait()
+
 	def test_readiness_channel_accepts_nonblocking_socket_send(self):
 		result = self.run_trial(
 			"import os,socket,time; "

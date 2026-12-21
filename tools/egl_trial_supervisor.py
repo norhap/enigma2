@@ -21,7 +21,7 @@ def exit_status(status, confirmed):
 	return status if confirmed or status else 125
 
 
-def supervise(command, timeout, manual_confirm=False, heartbeat_timeout=None):
+def supervise(command, timeout, manual_confirm=False, heartbeat_timeout=None, notify_approval=False):
 	env = os.environ.copy()
 	state_dir = env.pop("E2EGL_SUPERVISOR_STATE_DIR", None)
 	if manual_confirm:
@@ -171,6 +171,8 @@ def supervise(command, timeout, manual_confirm=False, heartbeat_timeout=None):
 						approval_path = None
 						with open(os.path.join(state_dir, "confirmed"), "x", encoding="ascii") as marker:
 							marker.write("confirmed\n")
+						if notify_approval and os.write(confirm_read, b"\x05") != 1:
+							raise OSError("approval notification was not sent")
 					except OSError as error:
 						failure = "Unable to record manual confirmation: %s" % error
 						break
@@ -203,6 +205,8 @@ def supervise(command, timeout, manual_confirm=False, heartbeat_timeout=None):
 					if state_dir and not manual_confirm:
 						with open(os.path.join(state_dir, "confirmed"), "x", encoding="ascii") as marker:
 							marker.write("confirmed\n")
+					if notify_approval and not manual_confirm and os.write(confirm_read, b"\x05") != 1:
+						raise OSError("approval notification was not sent")
 				except OSError as error:
 					failure = "Unable to acknowledge or record confirmation: %s" % error
 					break
@@ -256,6 +260,7 @@ def supervise(command, timeout, manual_confirm=False, heartbeat_timeout=None):
 def main():
 	parser = argparse.ArgumentParser(description="Supervise a temporary EGL trial")
 	parser.add_argument("--manual-confirm", action="store_true", help="require a separate manual confirmation after child readiness")
+	parser.add_argument("--notify-approval", action="store_true", help="notify the child after trial approval")
 	parser.add_argument("--heartbeat-timeout", type=float, help="experimental heartbeat timeout after confirmation, in seconds")
 	parser.add_argument("timeout", type=float, help="confirmation timeout in seconds")
 	parser.add_argument("command", nargs=argparse.REMAINDER)
@@ -264,7 +269,8 @@ def main():
 		parser.error("a timeout between 0 and 3600 seconds and a command are required")
 	if args.heartbeat_timeout is not None and not 0 < args.heartbeat_timeout < 3600:
 		parser.error("heartbeat timeout must be between 0 and 3600 seconds")
-	return supervise(args.command, args.timeout, manual_confirm=args.manual_confirm, heartbeat_timeout=args.heartbeat_timeout)
+	return supervise(args.command, args.timeout, manual_confirm=args.manual_confirm,
+		heartbeat_timeout=args.heartbeat_timeout, notify_approval=args.notify_approval)
 
 
 if __name__ == "__main__":

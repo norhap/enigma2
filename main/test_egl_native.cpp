@@ -46,6 +46,7 @@ void testFramebufferRegistration(gRC &rc, gPixmap *pixmap, INativeWindowProvider
 void testEglWithRetainedFramebuffer(gRC &rc, gPixmap *pixmap, INativeWindowProvider &window);
 bool testFramebufferIsLive();
 bool testRetainedFramebufferIsLocked();
+void setEGLTestDesktop(eWidgetDesktop *desktop);
 
 namespace
 {
@@ -633,13 +634,16 @@ static void testVisualTeletextWrapper(gRC &rc, gPixmap *pixmap,
 	window.allowFallback = false;
 	int suspensions = 0, resumptions = 0, openChecks = 0;
 	assert(visual->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
-	{
-		gPainter painter(visual);
-		painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
-		painter.setForegroundColor(gRGB(255, 0, 0));
-		painter.fill(eRect(0, 0, 16, 16));
-		painter.flush();
-	}
+	assert(!getDesktop(0));
+	eWidget root(nullptr);
+	eWidgetDesktop desktop(eSize(16, 16));
+	desktop.setDC(visual);
+	root.resize(eSize(16, 16));
+	root.setBackgroundColor(gRGB(255, 0, 0));
+	desktop.addRootWidget(&root);
+	root.show();
+	setEGLTestDesktop(&desktop);
+	desktop.paint();
 	rc.invoke([&]() { window.checkColor(true); });
 	auto suspend = [&]() {
 		checkFramebuffer();
@@ -670,6 +674,8 @@ static void testVisualTeletextWrapper(gRC &rc, gPixmap *pixmap,
 		blocked.setForegroundColor(gRGB(0, 0, 255));
 		blocked.fill(eRect(0, 0, 16, 16));
 		blocked.flush();
+		root.setBackgroundColor(gRGB(0, 0, 255));
+		desktop.paint();
 		rc.invoke([&]() { assert(pixels[1 * 16 + 1] == 0xffff0000); });
 		++openChecks;
 	};
@@ -679,17 +685,12 @@ static void testVisualTeletextWrapper(gRC &rc, gPixmap *pixmap,
 	checkFramebuffer();
 	if (retainedFramebuffer)
 		assert(!testRetainedFramebufferIsLocked());
-	{
-		gPainter painter(visual);
-		painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
-		painter.setForegroundColor(gRGB(0, 0, 255));
-		painter.fill(eRect(0, 0, 16, 16));
-		painter.flush();
-	}
+	desktop.paint();
 	rc.invoke([&]() {
 		assert(visual->isPresentingEGL());
 		window.checkColor(false);
 	});
+	setEGLTestDesktop(nullptr);
 	if (lockFailure)
 		testTuxtxtLockFailure();
 	else if (retainedFramebuffer)
@@ -712,6 +713,77 @@ static void testVisualTeletextWrapper(gRC &rc, gPixmap *pixmap,
 		assert(guarded->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
 		rc.invoke([&]() { assert(!guarded->suspendForTeletext() && !guarded->islocked()); });
 		assert(guarded->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+	}
+	{
+		int sockets[2], ack[2];
+		assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0 && pipe(ack) == 0);
+		gEGLTrialChannel channel;
+		assert(channel.adopt(sockets[1], ack[0]));
+		ePtr<gEGLDC> supervised = new gEGLDC(pixmap);
+		int fatal = 0;
+		assert(supervised->setReadinessObserver([&](bool ready) { assert(channel.notify(ready)); }));
+		assert(supervised->setSuspendOnPresentationFailure(true));
+		assert(supervised->setPresentationFailureObserver([&]() {
+			++fatal;
+			assert(channel.notifyFatal());
+		}));
+		assert(supervised->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
+		{
+			gPainter painter(supervised);
+			painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+			painter.setForegroundColor(gRGB(255, 0, 0));
+			painter.fill(eRect(0, 0, 16, 16));
+			painter.flush();
+		}
+		rc.invoke([&]() { assert(supervised->isPresentingEGL()); });
+		unsigned char event = 0xff;
+		assert(recv(sockets[0], &event, 1, 0) == 1 && event == 0x01);
+		assert(write(ack[1], "\x06", 1) == 1);
+		assert(channel.checkAcknowledgment() == gEGLTrialChannel::Acknowledgment::acknowledged);
+		rc.invoke([&]() {
+			assert(supervised->approveTeletextForTrial(channel) == gEGLDC::TeletextApproval::pending);
+			assert(!supervised->suspendForTeletext());
+		});
+		assert(send(sockets[0], "\x05", 1, 0) == 1);
+		rc.invoke([&]() {
+			assert(supervised->approveTeletextForTrial(channel) == gEGLDC::TeletextApproval::approved);
+			assert(supervised->suspendForTeletext());
+		});
+		assert(recv(sockets[0], &event, 1, 0) == 1 && event == 0x00);
+		rc.invoke([&]() { assert(supervised->resumeAfterTeletext(true)); });
+		{
+			gPainter painter(supervised);
+			painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+			painter.setForegroundColor(gRGB(0, 0, 255));
+			painter.fill(eRect(0, 0, 16, 16));
+			painter.flush();
+		}
+		rc.invoke([&]() { assert(supervised->isPresentingEGL()); });
+		assert(recv(sockets[0], &event, 1, 0) == 1 && event == 0x01);
+		rc.invoke([&]() {
+			assert(supervised->suspendForTeletext());
+			assert(!supervised->resumeAfterTeletext(false));
+		});
+		assert(fatal == 1);
+		assert(recv(sockets[0], &event, 1, 0) == 1 && event == 0x00);
+		assert(recv(sockets[0], &event, 1, 0) == 1 && event == 0x02);
+		assert(supervised->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+		assert(channel.finish());
+		assert(recv(sockets[0], &event, 1, 0) == 1 && event == 0x03);
+		assert(close(sockets[0]) == 0 && close(ack[1]) == 0);
+	}
+	{
+		int sockets[2], ack[2];
+		assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0 && pipe(ack) == 0);
+		gEGLTrialChannel channel;
+		assert(channel.adopt(sockets[1], ack[0]));
+		assert(channel.checkApproval() == gEGLTrialChannel::Approval::failed);
+		assert(write(ack[1], "\x06", 1) == 1);
+		assert(channel.checkAcknowledgment() == gEGLTrialChannel::Acknowledgment::acknowledged);
+		assert(send(sockets[0], "\x06", 1, 0) == 1);
+		assert(channel.checkApproval() == gEGLTrialChannel::Approval::failed);
+		assert(channel.acknowledgmentFd() == -1);
+		assert(close(sockets[0]) == 0 && close(ack[1]) == 0);
 	}
 	checkFramebuffer();
 	std::fprintf(stderr, "[EGL test] teletext wrapper with simulated EGL coordination passed\n");

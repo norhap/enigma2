@@ -250,6 +250,27 @@ bool gEGLTrialChannel::notifyFatal()
 	return notifyEvent(0x02);
 }
 
+gEGLTrialChannel::Approval gEGLTrialChannel::checkApproval()
+{
+	if (m_socket < 0 || !m_acknowledged) {
+		eWarning("[EGL trial] approval requires acknowledged readiness");
+		return Approval::failed;
+	}
+	if (m_approved)
+		return Approval::approved;
+	unsigned char event = 0;
+	const ssize_t received = recv(m_socket, &event, sizeof(event), MSG_DONTWAIT);
+	if (received < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))
+		return Approval::pending;
+	if (received != 1 || event != 0x05) {
+		eWarning("[EGL trial] approval channel closed or sent an invalid event");
+		close();
+		return Approval::failed;
+	}
+	m_approved = true;
+	return Approval::approved;
+}
+
 bool gEGLTrialChannel::notifyHeartbeat()
 {
 	if (!m_acknowledged) {
@@ -286,6 +307,7 @@ void gEGLTrialChannel::close()
 		eWarning("[EGL trial] cannot close acknowledgement pipe: %s", std::strerror(errno));
 	m_socket = m_ack = -1;
 	m_acknowledged = false;
+	m_approved = false;
 }
 
 gEGLTrialNotifier::gEGLTrialNotifier(gEGLTrialChannel &channel, gEGLTrialStopSignal &stopSignal)

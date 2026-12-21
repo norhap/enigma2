@@ -1,4 +1,5 @@
 #include <lib/gdi/egl/gegl_dc.h>
+#include <lib/gdi/egl/gegl_trial_channel.h>
 #include <lib/base/eerror.h>
 
 #include <cstdint>
@@ -167,6 +168,7 @@ bool gEGLDC::unregisterAsMain()
 	}
 	m_mainRegistrationOwner = std::thread::id();
 	m_mainRegistrationProvider = nullptr;
+	m_teletextTrialApproved = false;
 	Release();
 	return true;
 }
@@ -320,18 +322,40 @@ bool gEGLDC::finishFramebufferHandover()
 	return true;
 }
 
+gEGLDC::TeletextApproval gEGLDC::approveTeletextForTrial(gEGLTrialChannel &channel)
+{
+	if (!m_active || !onOwnerThread("approveTeletextForTrial") ||
+		!m_mainRegistrationProvider || m_teletextState != TeletextState::idle ||
+		!m_readinessObserver || !m_readinessReported || !isPresentingEGL() || !m_suspendOnPresentationFailure ||
+		!m_presentationFailureObserver) {
+		eWarning("[gEGLDC] supervised teletext approval requires a presenting trial");
+		return TeletextApproval::failed;
+	}
+	const auto approval = channel.checkApproval();
+	if (approval == gEGLTrialChannel::Approval::pending)
+		return TeletextApproval::pending;
+	if (approval == gEGLTrialChannel::Approval::failed) {
+		m_presentationFailureObserver();
+		return TeletextApproval::failed;
+	}
+	m_teletextTrialApproved = true;
+	return TeletextApproval::approved;
+}
+
 bool gEGLDC::suspendForTeletext()
 {
 	if (!m_active || !onOwnerThread("suspendForTeletext") ||
 		m_teletextState != TeletextState::idle || !m_mainRegistrationProvider ||
 		m_mainRegistrationProvider != m_provider || m_presenter.usingFallback() ||
-		m_readinessObserver || islocked() || !matchesSurface()) {
+		(m_readinessObserver && !m_teletextTrialApproved) || islocked() || !matchesSurface()) {
 		eWarning("[gEGLDC] cannot suspend the main graphics for teletext");
 		return false;
 	}
 	if (!stop()) {
 		m_teletextState = TeletextState::failed;
 		eWarning("[gEGLDC] teletext suspension failed");
+		if (m_teletextTrialApproved)
+			m_presentationFailureObserver();
 		return false;
 	}
 	m_teletextState = TeletextState::suspended;
@@ -348,6 +372,8 @@ bool gEGLDC::resumeAfterTeletext(bool framebufferRestored)
 	if (!framebufferRestored) {
 		m_teletextState = TeletextState::failed;
 		eWarning("[gEGLDC] framebuffer access or restoration is uncertain; EGL remains stopped");
+		if (m_teletextTrialApproved)
+			m_presentationFailureObserver();
 		return false;
 	}
 	INativeWindowProvider *provider = m_mainRegistrationProvider;
@@ -356,6 +382,8 @@ bool gEGLDC::resumeAfterTeletext(bool framebufferRestored)
 		usingFallback()) {
 		m_teletextState = TeletextState::failed;
 		eWarning("[gEGLDC] graphics restart after teletext failed");
+		if (m_teletextTrialApproved)
+			m_presentationFailureObserver();
 		return false;
 	}
 	return true;

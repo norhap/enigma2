@@ -82,9 +82,11 @@ class gEGLTrialChannel
 	int m_socket = -1;
 	int m_ack = -1;
 	bool m_acknowledged = false;
+	bool m_approved = false;
 
 public:
 	enum class Acknowledgment { pending, acknowledged, failed };
+	enum class Approval { pending, approved, failed };
 
 	gEGLTrialChannel() = default;
 	~gEGLTrialChannel();
@@ -99,6 +101,9 @@ public:
 	// Nonblocking. Acknowledgment means receipt of readiness, not operator
 	// approval. The caller must stop the trial on failure and keep checking.
 	Acknowledgment checkAcknowledgment();
+	// Only with supervisor --notify-approval and after readiness acknowledgement.
+	// Serialize with notifications, acknowledgement checks and close.
+	Approval checkApproval();
 	// Only with an explicitly enabled supervisor watchdog, after acknowledgement.
 	// Like other channel calls, this must be serialized with observers and close.
 	bool notifyHeartbeat();

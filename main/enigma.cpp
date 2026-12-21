@@ -451,6 +451,13 @@ eWidgetDesktop *getDesktop(int which)
 	return which ? lcddsk : wdsk;
 }
 
+#ifdef ENABLE_EGL_NATIVE_TESTS
+void setEGLTestDesktop(eWidgetDesktop *desktop)
+{
+	wdsk = desktop;
+}
+#endif
+
 eApplication *getApplication()
 {
 	return eApp;

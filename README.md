@@ -223,9 +223,18 @@ Neither it nor `unlockForEGL()` confirms that TuxTxt closed its descriptors.
 This is visual coordination rather than confirmed exclusive display handover;
 it has not been validated on the receiver. Automatic startup still creates the
 framebuffer main DC and refuses an EGL trial.
-The current trial supervisor treats readiness revocation as failure, so this
-visual transition rejects DCs configured with a readiness observer. Supervisor
-coordination is still required before EGL trials can support teletext.
+Before manual approval the current trial supervisor treats readiness revocation
+as failure; after confirmation it accepts readiness events but does not track
+whether the display is ready. An opt-in `--notify-approval` supervisor protocol
+sends a separate approval event after automatic confirmation or manual
+approval. The experimental EGL DC can use the trial channel to authorize
+teletext only after presenting a frame, receiving that event, and configuring a
+fatal-error observer. The caller must serialize channel access and arrange its
+own fail-safe stop on fatal notification. A failed suspension, framebuffer lock,
+restoration or restart then notifies that observer.
+This protocol is not connected to the application's startup or launcher, and
+does not verify a new visible frame after teletext. The real trial refusal
+remains in force.
 The Enigma2 wrapper starts `tuxtxt_run_ui` on another thread and, after it returns,
 unlocks the framebuffer and emits `appClosed`. The wrapper ignores the library's
 return value. In GLES builds its C++ restoration status is available on the
@@ -333,8 +342,10 @@ It injects a real thread-creation failure, checks cleanup, then starts the
 teletext worker successfully.
 The X11 test checks the production wrapper's EGL suspension and restart around
 two simulated UI cycles, including a failed worker start, overlapping starts,
-failed suspension, lock and framebuffer restoration. It does not access a
-physical device or establish framebuffer ownership on Vu+.
+failed suspension, lock and framebuffer restoration. It also checks that the
+desktop is invalidated and repainted after updates made while graphics were
+suspended. It does not access a physical device or establish framebuffer
+ownership on Vu+.
 An X11 test models a teletext worker that either closes a pipe descriptor or
 returns without closing it. The experimental handover restarts EGL only when
 the test's simulated release callback confirms closure; it rejects the leaked

@@ -7,6 +7,8 @@
 #include <functional>
 #include <thread>
 
+class gEGLTrialChannel;
+
 // CPU drawing to a stable, software-owned 32-bit surface, presented through
 // EGL or a supplied fallback. Registration as the main DC is explicit.
 // Lifecycle calls belong on gRC's render thread, serialized with drawing.
@@ -33,6 +35,7 @@ class gEGLDC : public gMainDC
 	INativeWindowProvider *m_mainRegistrationProvider = nullptr;
 	bool m_framebufferHandover = false;
 	TeletextState m_teletextState = TeletextState::idle;
+	bool m_teletextTrialApproved = false;
 	std::thread::id m_handoverOwner;
 	INativeWindowProvider *m_provider = nullptr;
 	gUnmanagedSurface *m_surface = nullptr;
@@ -51,6 +54,7 @@ class gEGLDC : public gMainDC
 public:
 	enum class MainStartResult { selected, mainPresent, invalidState, failedStopped, cleanupPending };
 	enum class MainStopResult { stopped, invalidState, cleanupPending, unregisterPending };
+	enum class TeletextApproval { pending, approved, failed };
 
 	explicit gEGLDC(gPixmap *pixmap);
 	~gEGLDC() override;
@@ -100,6 +104,10 @@ public:
 	// Call on the same thread, only after the external framebuffer user has
 	// released its lock; permits a subsequent startWindow() and redraw.
 	bool finishFramebufferHandover();
+	// Render thread only, after readiness acknowledgement. Pass this trial's
+	// channel and serialize its use with notifications and shutdown. The caller
+	// must enforce an approval deadline and stop the trial on failure or timeout.
+	TeletextApproval approveTeletextForTrial(gEGLTrialChannel &channel);
 	// Render thread only. Visual suspension does not confirm display ownership.
 	bool suspendForTeletext();
 	// A failed restoration prevents restart; success still requires a full redraw.
