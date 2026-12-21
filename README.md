@@ -151,10 +151,9 @@ removing a framebuffer DC can leave `fbClass::getInstance()` pointing to a
 destroyed object. Clearing that pointer alone would not make teletext safe:
 its start and completion paths dereference the singleton without a null check,
 and active users must be synchronized with any framebuffer teardown.
-The eventual integration should preserve teletext with a coordinated display
-handover and a valid framebuffer lifetime throughout its use. The initial EGL
-trial is intended to leave teletext unavailable until that is safe, while the
-ordinary framebuffer path must retain it. Neither approach is implemented.
+The intended integration should retain teletext in an experimental EGL image,
+with a coordinated display handover and a valid framebuffer lifetime. This
+handover is not implemented or validated on the receiver.
 The Enigma2 wrapper starts `tuxtxt_run_ui` on another thread and, after it returns,
 unlocks the framebuffer and emits `appClosed`. The wrapper ignores the library's
 return value, while `fbClass::unlock()` does not report whether restoration
@@ -169,13 +168,38 @@ the normal close. In that source, these include a failure to open an input
 device, no usable input device, invalid parameters, and failed initialization;
 some later paths may also have opened input or LCD descriptors. Fixing only
 the observed no-input case would not establish cleanup on the other paths.
-The receiver reports `libtuxtxt32bpp0` version
+An earlier receiver session reported `libtuxtxt32bpp0` version
 `2.0+git82+14027950+1402795d66-r0`, whose abbreviated revision matches that
 public commit; the reported SHA-256 of its installed library is
 `54aabb6a7e35a56d6c35f15fe48ccf8f39888f32d0203983d78701bca6977e0d`.
 The package version alone does not establish that its binary was built from
 unmodified source or confirm its exact behavior. A thread completion or
 `appClosed` alone must not be treated as proof of display release.
+In one reported OpenATV teletext session, an additional `/dev/fb0` and
+`/dev/input/event0` descriptor appeared while teletext was open and both were
+absent after it closed; the graphics backend during that cycle was not confirmed.
+In a second session with a different process ID, the operator reported the
+e2egl/GLES backend and correct teletext display, picture and remote control.
+An additional `/dev/input/event0` descriptor was absent after closing, but an
+additional `/dev/fb0` descriptor remained open on a later check. Three further
+cycles in that same process increased the framebuffer descriptor count from
+3 to 4, 5 and 6; the operator reported normal picture and remote control.
+In another cycle, descriptor 89 appeared while teletext was open and remained
+visible afterward; an intervening close and reuse cannot be excluded. These
+descriptors reported identical `fdinfo` flags (`02400002`), and the process
+reported an open-file limit of 16384. Their source and purpose are not
+established. These observations do not cover error exits or prove physical
+display handover.
+That later session loaded `libtuxtxt32bpp0` version
+`2.0+git93+62793290+6279329f89-r0`, SHA-256
+`ff5f0ec034b6264ce091b794df49f783d9f851724f0e0abafdb846682642e2ea`,
+not the earlier library. Its abbreviated revision matches the public
+[OE Alliance TuxTxt source](https://github.com/oe-alliance/tuxtxt/tree/6279329f8920ee961cb445b90fd406ad7ffc27bd).
+In that source the normal rendering cleanup overwrites the original framebuffer
+descriptor with a newly opened one, then closes the new descriptor. This is a
+plausible explanation for retaining one descriptor per cycle, but the package
+version does not establish an unpatched binary and the descriptor flags observed
+on the receiver require further investigation before attributing the leak.
 An X11 test models a teletext worker that either closes a pipe descriptor or
 returns without closing it. The experimental handover restarts EGL only when
 the test's simulated release callback confirms closure; it rejects the leaked
@@ -190,6 +214,11 @@ then reports whether its descriptor remains open after the no-input-device exit.
 On the reported Linux run the library returned -1 and the fake framebuffer
 descriptor count increased from 0 to 1. This tests that Linux library and path
 only, not the receiver binary, display or physical ownership.
+The separate `tests/test_tuxtxt_render_cleanup.sh` diagnostic exercises the
+OE Alliance library's real rendering cleanup on a synthetic, memory-mapped
+regular file in Bubblewrap. It requires the separately built private library
+and source revision described above. It simulates cleanup inputs, not the
+teletext UI, actual display, or receiver binary.
 An EGL startup design must account for these consumers and their
 lifetimes, not merely suppress the framebuffer DC. It must select and publish
 exactly one usable main DC before desktop consumers can access it, serialize
