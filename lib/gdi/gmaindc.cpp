@@ -36,6 +36,14 @@ bool gMainDC::tryRegisterInstance()
 	return true;
 }
 
+bool gMainDC::unregisterInstance()
+{
+	if (m_instance != this)
+		return false;
+	m_instance = 0;
+	return true;
+}
+
 gMainDC::~gMainDC()
 {
 	if (m_instance == this)

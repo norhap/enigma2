@@ -15,6 +15,7 @@ protected:
 	gMainDC(gPixmap *pixmap);
 	gMainDC(gPixmap *pixmap, bool registerInstance);
 	bool tryRegisterInstance();
+	bool unregisterInstance();
 	virtual ~gMainDC();
 public:
 	virtual void setResolution(int xres, int yres, int bpp = 32) = 0;

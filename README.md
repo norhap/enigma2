@@ -89,7 +89,13 @@ drawing and presents on flush through that handover. It is not selected as the
 main DC during normal startup and does not implement GPU-accelerated drawing.
 An explicit render-thread operation registers it as `gMainDC` for isolated
 tests only after EGL starts, and refuses an existing main DC. Backend selection
-must be serialized before exposing the DC to other threads. This does not change
+must be serialized before exposing the DC to other threads. Explicit unregister
+requires successful stop and provider confirmation that the native display was
+released; submissions and main-DC users must be serialized by the caller.
+If release is uncertain, the caller must keep the DC alive and not select
+another backend; this mechanism does not prove that the Vu+ display is released.
+X11 exercises this with a simulated successor, not a physical framebuffer.
+This does not change
 normal selection or enable a receiver trial. Its lifecycle must run
 on the graphics thread; after suspension, discarded work requires painter state
 reset and a redraw with a new painter. EGL painter commands carry an internal

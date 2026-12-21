@@ -316,6 +316,7 @@ void testEglNative(gRC &rc)
 		rc.invoke([&]() {
 			assert(eglMain->registerAsMain());
 			assert(!eglMain->registerAsMain());
+			assert(!eglMain->unregisterAsMain());
 		});
 		assert(gMainDC::getInstance(mainDC) == 0 && mainDC.operator->() == eglMain.operator->());
 		{
@@ -343,9 +344,40 @@ void testEglNative(gRC &rc)
 		mainDC->setResolution(32, 16, 32);
 		assert(eglMain->islocked());
 		assert(mainReadiness.size() == 2 && !mainReadiness[1]);
+		mainWindow.failSuspend = true;
+		rc.invoke([&]() {
+			assert(!eglMain->stop());
+			assert(!eglMain->unregisterAsMain());
+		});
+		assert(gMainDC::getInstance(current) == 0 && current.operator->() == eglMain.operator->());
+		current = nullptr;
 		rc.invoke([&]() { assert(eglMain->stop()); });
+		assert(!eglMain->unregisterAsMain());
+		rc.invoke([&]() {
+			assert(eglMain->unregisterAsMain());
+			assert(!eglMain->unregisterAsMain());
+		});
+		assert(gMainDC::getInstance(current) == -1);
+		ePtr<TestMainDC> successor = new TestMainDC(pixmap);
 		mainDC = nullptr;
 		eglMain = nullptr;
+		assert(gMainDC::getInstance(current) == 0 && current.operator->() == successor.operator->());
+		current = nullptr;
+		successor = nullptr;
+		assert(gMainDC::getInstance(current) == -1);
+
+		ePtr<gEGLDC> uncertain = new gEGLDC(pixmap);
+		X11TestWindow uncertainWindow;
+		rc.invoke([&]() {
+			assert(uncertain->startWindow(uncertainWindow, [](const gUnmanagedSurface &) { return false; }));
+			assert(uncertain->registerAsMain());
+			uncertainWindow.allowFallback = false;
+			assert(uncertain->stop());
+			assert(!uncertain->unregisterAsMain());
+		});
+		assert(gMainDC::getInstance(current) == 0 && current.operator->() == uncertain.operator->());
+		current = nullptr;
+		uncertain = nullptr;
 		assert(gMainDC::getInstance(current) == -1);
 	}
 	ePtr<gEGLDC> dc = new gEGLDC(pixmap);
