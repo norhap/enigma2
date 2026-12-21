@@ -45,7 +45,6 @@ class gEGLDC : public gMainDC
 
 public:
 	explicit gEGLDC(gPixmap *pixmap);
-	gEGLDC(gPixmap *pixmap, bool registerAsMain);
 	~gEGLDC() override;
 	gEGLDC(const gEGLDC &) = delete;
 	gEGLDC &operator=(const gEGLDC &) = delete;
@@ -59,6 +58,9 @@ public:
 	// DC without cleanup or fallback; the caller must stop it on the render thread.
 	bool setSuspendOnPresentationFailure(bool enabled);
 	void setResolution(int width, int height, int bpp = 32) override;
+	// Render thread only, after successful EGL startup and before exposing the
+	// main DC to other threads. The caller must serialize backend selection.
+	bool registerAsMain();
 	// Provider, fallback captures and surface storage must remain valid until
 	// stop succeeds and queued operations have drained, even if start fails.
 	bool startWindow(INativeWindowProvider &provider,

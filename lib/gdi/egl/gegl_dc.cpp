@@ -5,11 +5,7 @@
 #include <limits>
 #include <utility>
 
-gEGLDC::gEGLDC(gPixmap *pixmap) : gEGLDC(pixmap, false)
-{
-}
-
-gEGLDC::gEGLDC(gPixmap *pixmap, bool registerAsMain) : gMainDC(pixmap, registerAsMain)
+gEGLDC::gEGLDC(gPixmap *pixmap) : gMainDC(pixmap, false)
 {
 	registerEGLDC(this);
 }
@@ -101,6 +97,20 @@ void gEGLDC::setResolution(int width, int height, int bpp)
 	rc->invoke([this, width, height, bpp]() {
 		requestFixedResolution(width, height, bpp);
 	});
+}
+
+bool gEGLDC::registerAsMain()
+{
+	if (!m_active || !onOwnerThread("registerAsMain") || islocked() ||
+		!matchesSurface() || m_presenter.usingFallback()) {
+		eWarning("[gEGLDC] cannot register an inactive or unavailable EGL main DC");
+		return false;
+	}
+	if (!tryRegisterInstance()) {
+		eWarning("[gEGLDC] a main DC is already registered");
+		return false;
+	}
+	return true;
 }
 
 void gEGLDC::reportReadiness(bool ready)

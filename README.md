@@ -87,8 +87,10 @@ before EGL restarts; they do not call `fbClass::lock()` or prove thread safety.
 An experimental `gEGLDC` uses a stable, software-owned 32-bit pixmap for CPU
 drawing and presents on flush through that handover. It is not selected as the
 main DC during normal startup and does not implement GPU-accelerated drawing.
-An explicit constructor option registers it as `gMainDC` for isolated tests;
-it does not change backend selection or enable a receiver trial. Its lifecycle must run
+An explicit render-thread operation registers it as `gMainDC` for isolated
+tests only after EGL starts, and refuses an existing main DC. Backend selection
+must be serialized before exposing the DC to other threads. This does not change
+normal selection or enable a receiver trial. Its lifecycle must run
 on the graphics thread; after suspension, discarded work requires painter state
 reset and a redraw with a new painter. EGL painter commands carry an internal
 generation without changing the public graphics object layouts; commands from

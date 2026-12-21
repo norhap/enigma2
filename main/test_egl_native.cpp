@@ -128,6 +128,13 @@ public:
 		: gPixmap(surface), m_destroyed(destroyed) {}
 	~CountingPixmap() override { ++m_destroyed; }
 };
+
+class TestMainDC : public gMainDC
+{
+public:
+	explicit TestMainDC(gPixmap *pixmap) : gMainDC(pixmap) {}
+	void setResolution(int, int, int) override {}
+};
 }
 
 void testEglNative(gRC &rc)
@@ -281,21 +288,41 @@ void testEglNative(gRC &rc)
 	{
 		ePtr<gMainDC> mainDC;
 		assert(gMainDC::getInstance(mainDC) == -1);
-		ePtr<gEGLDC> eglMain = new gEGLDC(pixmap, true);
+		ePtr<gEGLDC> eglMain = new gEGLDC(pixmap);
+		X11TestWindow mainWindow;
+		std::vector<bool> mainReadiness;
+		assert(eglMain->setReadinessObserver([&](bool ready) { mainReadiness.push_back(ready); }));
+		rc.invoke([&]() { assert(!eglMain->registerAsMain()); });
+		mainWindow.failInit = true;
+		rc.invoke([&]() {
+			assert(!eglMain->startWindow(mainWindow, [](const gUnmanagedSurface &) { return false; }));
+			assert(!eglMain->registerAsMain());
+			assert(eglMain->stop());
+			assert(eglMain->startWindow(mainWindow, [](const gUnmanagedSurface &) { return true; }));
+			assert(eglMain->usingFallback() && !eglMain->registerAsMain());
+			assert(eglMain->stop());
+		});
+		mainWindow.failInit = false;
+		ePtr<TestMainDC> existing = new TestMainDC(pixmap);
+		rc.invoke([&]() {
+			assert(eglMain->startWindow(mainWindow, [](const gUnmanagedSurface &) { return false; }));
+			assert(!eglMain->registerAsMain());
+		});
+		ePtr<gMainDC> current;
+		assert(gMainDC::getInstance(current) == 0 && current.operator->() == existing.operator->());
+		assert(!eglMain->registerAsMain());
+		current = nullptr;
+		existing = nullptr;
+		rc.invoke([&]() {
+			assert(eglMain->registerAsMain());
+			assert(!eglMain->registerAsMain());
+		});
 		assert(gMainDC::getInstance(mainDC) == 0 && mainDC.operator->() == eglMain.operator->());
 		{
 			ePtr<gEGLDC> other = new gEGLDC(pixmap);
 		}
-		ePtr<gMainDC> current;
 		assert(gMainDC::getInstance(current) == 0 && current.operator->() == eglMain.operator->());
 		current = nullptr;
-
-		X11TestWindow mainWindow;
-		std::vector<bool> mainReadiness;
-		assert(eglMain->setReadinessObserver([&](bool ready) { mainReadiness.push_back(ready); }));
-		rc.invoke([&]() {
-			assert(eglMain->startWindow(mainWindow, [](const gUnmanagedSurface &) { return false; }));
-		});
 		{
 			eWidget root(nullptr);
 			eWidgetDesktop desktop(eSize(16, 16));

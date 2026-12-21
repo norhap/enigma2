@@ -28,6 +28,14 @@ gMainDC::gMainDC(gPixmap *pixmap, bool registerInstance) : gDC(pixmap)
 	}
 }
 
+bool gMainDC::tryRegisterInstance()
+{
+	if (m_instance)
+		return false;
+	m_instance = this;
+	return true;
+}
+
 gMainDC::~gMainDC()
 {
 	if (m_instance == this)
