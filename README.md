@@ -123,6 +123,20 @@ desktop. The framebuffer DC registers at `graphic-1`, while `gRC` starts at
 `graphic`, so a render-thread EGL registration cannot simply run first.
 The font renderer also starts at `graphic-1` and captures the current `fbClass`
 pointer; its order relative to the framebuffer DC must not be assumed.
+`eInit::setRunlevel` does not provide a startup-success result or automatic
+rollback for a component reporting failure. On shutdown it visits runlevels in
+descending order, but closes components within the same level in registration
+order, not reverse order. The initializer's reference to `gRC` at `graphic` is
+released before components at `graphic-1`; actual destruction also depends on
+other references. A future EGL design cannot rely on its render thread still
+being available when a lower-level component is closed. Components registered at
+the same level also need explicit lifetime coordination rather than an assumption
+about their relative startup or shutdown order.
+The isolated `test_graphics_init` executable links the real `eInit` implementation
+to mock components. It exercises both registration orders at `graphic-1`,
+startup and shutdown across `graphic`, and continued initialization after a
+component reports failure through its own state. It does not start the actual
+render thread, choose a backend, or access graphics hardware.
 Teletext directly locks `fbClass`, and the crash screen also looks up
 `gMainDC`. An EGL startup design must account for these consumers and their
 lifetimes, not merely suppress the framebuffer DC. It must select and publish
