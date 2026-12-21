@@ -46,12 +46,20 @@ void eTuxtxtApp::finishUi()
 	pthread_mutex_unlock( &cacheChangeLock );
 	eDBoxLCD::getInstance()->unlock();
 	eDBoxLCD::getInstance()->update();
+#ifdef ENABLE_GLES_SHADERS
+	m_framebufferRestoreStatus = fbClass::getInstance()->unlockForEGL() ?
+		FramebufferRestoreStatus::noDetectedErrors : FramebufferRestoreStatus::restoreFailed;
+#else
 	fbClass::getInstance()->unlock();
+#endif
 	/* emit */appClosed();
 }
 
 int eTuxtxtApp::startUi()
 {
+#ifdef ENABLE_GLES_SHADERS
+	m_framebufferRestoreStatus = FramebufferRestoreStatus::pending;
+#endif
 	if (fbClass::getInstance()->lock() >= 0)
 	{
 		eDBoxLCD::getInstance()->lock();
@@ -66,6 +74,9 @@ int eTuxtxtApp::startUi()
 	}
 	else
 	{
+#ifdef ENABLE_GLES_SHADERS
+		m_framebufferRestoreStatus = FramebufferRestoreStatus::lockFailed;
+#endif
 		/* emit */appClosed();
 	}
 	return 0;

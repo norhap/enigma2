@@ -29,6 +29,7 @@ std::mutex mutex;
 std::condition_variable changed;
 std::vector<Event> events;
 bool failLock = false;
+bool failRestoration = false;
 bool workerStarted = false;
 bool finishWorker = false;
 std::thread::id workerThread;
@@ -88,6 +89,12 @@ void TestTuxtxtFramebuffer::unlock()
 	resumeEgl();
 }
 
+bool TestTuxtxtFramebuffer::unlockForEGL()
+{
+	unlock();
+	return !failRestoration;
+}
+
 TestTuxtxtLCD *TestTuxtxtLCD::getInstance()
 {
 	static TestTuxtxtLCD lcd;
@@ -143,11 +150,15 @@ void testTuxtxtWrapper(eApplication &app, const std::function<void()> &suspend,
 		Py_Initialize();
 	{
 		IsolatedTuxtxtApp teletext;
+		using RestoreStatus = IsolatedTuxtxtApp::FramebufferRestoreStatus;
 		teletext.resetPid();
 		const std::thread::id mainThread = std::this_thread::get_id();
 		int closed = 0;
+		std::vector<RestoreStatus> restoration;
+		assert(teletext.framebufferRestoreStatus() == RestoreStatus::notStarted);
 		teletext.appClosed.connect([&]() {
 			assert(std::this_thread::get_id() == mainThread);
+			restoration.push_back(teletext.framebufferRestoreStatus());
 			record(Event::closed);
 			++closed;
 		});
@@ -155,6 +166,7 @@ void testTuxtxtWrapper(eApplication &app, const std::function<void()> &suspend,
 		failLock = true;
 		assert(teletext.startUi() == 0);
 		assert(closed == 1);
+		assert(restoration.back() == RestoreStatus::lockFailed);
 		assert((events == std::vector<Event>{Event::framebufferLock, Event::closed}));
 		failLock = false;
 		events.clear();
@@ -162,6 +174,7 @@ void testTuxtxtWrapper(eApplication &app, const std::function<void()> &suspend,
 		failThreadCreation = true;
 		assert(teletext.startUi() == 0);
 		assert(!failThreadCreation && closed == 2);
+		assert(restoration.back() == RestoreStatus::noDetectedErrors);
 		assert((events == std::vector<Event>{
 			Event::framebufferLock, Event::lcdLock, Event::lcdUnlock, Event::lcdUpdate,
 			Event::framebufferUnlock, Event::closed}));
@@ -174,6 +187,7 @@ void testTuxtxtWrapper(eApplication &app, const std::function<void()> &suspend,
 				finishWorker = false;
 			}
 			assert(teletext.startUi() == 0);
+			assert(teletext.framebufferRestoreStatus() == RestoreStatus::pending);
 			{
 				std::unique_lock<std::mutex> lock(mutex);
 				assert(changed.wait_for(lock, std::chrono::seconds(5), [] { return workerStarted; }));
@@ -190,11 +204,31 @@ void testTuxtxtWrapper(eApplication &app, const std::function<void()> &suspend,
 			while (closed != cycle + 3 && std::chrono::steady_clock::now() < deadline)
 				app.iterate(50);
 			assert(closed == cycle + 3);
+			assert(restoration.back() == RestoreStatus::noDetectedErrors);
 			assert((events == std::vector<Event>{
 				Event::framebufferLock, Event::lcdLock, Event::uiStart, Event::uiEnd,
 				Event::lcdUnlock, Event::lcdUpdate, Event::framebufferUnlock, Event::closed}));
 			events.clear();
 		}
+	}
+	{
+		useRetainedFramebuffer = false;
+		IsolatedTuxtxtApp teletext;
+		using RestoreStatus = IsolatedTuxtxtApp::FramebufferRestoreStatus;
+		int closed = 0;
+		teletext.appClosed.connect([&]() {
+			++closed;
+			assert(teletext.framebufferRestoreStatus() == RestoreStatus::restoreFailed);
+		});
+		suspendEgl = []() {};
+		resumeEgl = []() {};
+		failRestoration = true;
+		failThreadCreation = true;
+		assert(teletext.startUi() == 0);
+		assert(closed == 1 && !failThreadCreation);
+		failRestoration = false;
+		events.clear();
+		useRetainedFramebuffer = shareRetainedFramebuffer;
 	}
 	if (initializePython)
 		Py_Finalize();

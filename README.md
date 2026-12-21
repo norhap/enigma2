@@ -177,7 +177,7 @@ failures, including a failed blit during mode restoration. It returns false for
 an absent lock or a previous unsafe framebuffer operation. A true result is not proof that
 teletext or another process released the display; callers must serialize
 framebuffer users and establish that separately. The teletext wrapper does not
-yet use this experimental check.
+yet coordinate display handover.
 The opt-in `test_gfbdc_no_gles` host diagnostic exercises initialization,
 resizing, and the fixed-info failure path using the real `gFBDC` implementation
 with a simulated framebuffer in a separate non-GLES build. It must also run
@@ -217,8 +217,11 @@ with a coordinated display handover and a valid framebuffer lifetime. This
 handover is not implemented or validated on the receiver.
 The Enigma2 wrapper starts `tuxtxt_run_ui` on another thread and, after it returns,
 unlocks the framebuffer and emits `appClosed`. The wrapper ignores the library's
-return value, while `fbClass::unlock()` does not report whether restoration
-succeeded. `fbClass::lock()` is not a cross-process display-ownership check.
+return value. In GLES builds its C++ restoration status is available on the
+main thread during `appClosed`, including lock and detected restoration failures.
+It resets on each start, which must be serialized through all `appClosed`
+callbacks. This is not a teletext success result or confirmation of display
+release. `fbClass::lock()` is not a cross-process display-ownership check.
 If the teletext worker cannot start after locking the framebuffer and LCD, the
 wrapper now unlocks both and emits `appClosed`. The underlying thread state is
 also restored after a failed `pthread_create`, allowing a later start attempt.

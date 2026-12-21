@@ -16,6 +16,7 @@ public:
 	static TestTuxtxtFramebuffer *getInstance();
 	int lock();
 	void unlock();
+	bool unlockForEGL();
 };
 
 class TestTuxtxtLCD
