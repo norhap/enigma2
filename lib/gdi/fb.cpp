@@ -325,9 +325,17 @@ int fbClass::blitChecked()
 }
 
 #ifdef ENABLE_GLES_SHADERS
+void fbClass::disableEGLFallback()
+{
+	if (!m_eglFallbackUnsafe) {
+		m_eglFallbackUnsafe = true;
+		eWarning("[fb] EGL fallback disabled after a framebuffer lock or restore failure");
+	}
+}
+
 bool fbClass::supportsEGLFallback32() const
 {
-	return fbFd >= 0 && !locked && lfb && lfb != MAP_FAILED && available > 0 &&
+	return !m_eglFallbackUnsafe && fbFd >= 0 && !locked && lfb && lfb != MAP_FAILED && available > 0 &&
 		screeninfo.bits_per_pixel == 32 && !screeninfo.grayscale && !screeninfo.nonstd &&
 		screeninfo.red.offset == 16 && screeninfo.red.length == 8 && !screeninfo.red.msb_right &&
 		screeninfo.green.offset == 8 && screeninfo.green.length == 8 && !screeninfo.green.msb_right &&
@@ -372,6 +380,10 @@ int fbClass::lock()
 	{
 		locked = 2;
 		disableManualBlit();
+#ifdef ENABLE_GLES_SHADERS
+		if (m_manual_blit != 0)
+			disableEGLFallback();
+#endif
 	}
 	else
 		locked = 1;
@@ -382,11 +394,23 @@ void fbClass::unlock()
 {
 	if (!locked)
 		return;
-	if (locked == 2)  // re-enable manualBlit
+	if (locked == 2) {  // re-enable manualBlit
 		enableManualBlit();
+#ifdef ENABLE_GLES_SHADERS
+		if (m_manual_blit != 1)
+			disableEGLFallback();
+#endif
+	}
 	locked=0;
+#ifdef ENABLE_GLES_SHADERS
+	const int modeResult = SetMode(xRes, yRes, bpp);
+	const int paletteResult = PutCMAP();
+	if (modeResult < 0 || paletteResult < 0)
+		disableEGLFallback();
+#else
 	SetMode(xRes, yRes, bpp);
 	PutCMAP();
+#endif
 }
 
 void fbClass::enableManualBlit()

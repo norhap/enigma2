@@ -155,9 +155,14 @@ and active users must be synchronized with any framebuffer teardown.
 The host-only `test_fb_lock` diagnostic compiles the real `fbClass` against
 simulated system calls. It checks normal locking and records that a failed
 manual-blit disable can still return a descriptor, and that `unlock()` clears
-its lock even when mode and palette restoration fail. Run it in an isolated
-environment with no physical framebuffer. These observations do not test a
-receiver or establish an exclusive ownership protocol.
+its lock even when mode and palette restoration fail. In GLES builds, detected
+manual-blit transition, mode-restoration, or palette-restoration failures during
+lock/unlock disable the experimental EGL framebuffer fallback for the remaining
+lifetime of that framebuffer instance. Normal lock/unlock behavior is unchanged.
+This only covers reported failures; it does not verify operations whose return
+values are ignored or confirm exclusive ownership. Run the diagnostic in an
+isolated environment with no physical framebuffer. These observations do not
+test a receiver or establish an exclusive ownership protocol.
 The experimental `gFBDC(false)` constructor retains framebuffer ownership
 without registering a main DC; the existing default constructor still registers
 it normally. It does not change automatic initialization or select EGL. A caller
