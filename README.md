@@ -159,10 +159,14 @@ its lock even when mode and palette restoration fail. In GLES builds, detected
 manual-blit transition, mode-restoration, or palette-restoration failures during
 lock/unlock disable the experimental EGL framebuffer fallback for the remaining
 lifetime of that framebuffer instance. A failed variable-screen-info query or a
-reported mode mismatch during `SetMode` also disables it. Normal lock/unlock
-behavior is unchanged. This does not cover every failure: in particular, a
-failed fixed-screen-info query remains a separate unresolved issue. It does not
-confirm exclusive ownership. Run the diagnostic in an
+reported mode mismatch during `SetMode` also disables it. A failed
+fixed-screen-info query now makes `SetMode` fail before using uninitialized
+data. If that failure occurs while setting the `gFBDC` resolution or restoring
+the framebuffer during unlock, Enigma2 logs the error and exits without
+attempting a graphics-dependent crash screen. A service manager may restart
+it. This applies with and without GLES; normal successful lock/unlock behavior
+is unchanged. Other failures remain outside this check, and it does not confirm
+exclusive ownership. Run the diagnostic in an
 isolated environment with no physical framebuffer. These observations do not
 test a receiver or establish an exclusive ownership protocol.
 The experimental `gFBDC(false)` constructor retains framebuffer ownership

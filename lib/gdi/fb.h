@@ -59,6 +59,7 @@ public:
 			// low level gfx stuff
 	int PutCMAP();
 #endif
+	enum { fixedInfoFailure = -2 };
 	static fbClass *getInstance();
 
 	int lock();

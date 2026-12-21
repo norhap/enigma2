@@ -6,6 +6,7 @@
 #include <lib/gdi/egl/gegl_dc.h>
 #include <cassert>
 #include <cstdio>
+#include <cstdlib>
 
 #ifdef NDEBUG
 #error "Framebuffer registration tests require assertions"
@@ -13,6 +14,7 @@
 
 TestFramebuffer *TestFramebuffer::m_instance = nullptr;
 int TestFramebuffer::m_live = 0;
+bool TestFramebuffer::m_failFixedInfo = false;
 
 TestFramebuffer::TestFramebuffer() : m_data(720 * 576 * 4), lfb(m_data.data())
 {
@@ -104,4 +106,20 @@ void testFramebufferRegistration(gRC &rc, gPixmap *pixmap, INativeWindowProvider
 		assert(TestFramebuffer::live() == 0);
 	}
 	std::fprintf(stderr, "[EGL test] retained framebuffer registration passed\n");
+}
+
+void testFramebufferFixedInfoFailure(bool duringResize)
+{
+	assert(!gAccel::getInstance() && !TestFramebuffer::live());
+	ePtr<gMainDC> current;
+	assert(gMainDC::getInstance(current) == -1);
+	if (duringResize) {
+		ePtr<IsolatedgFBDC> framebuffer = new IsolatedgFBDC(false);
+		TestFramebuffer::failFixedInfo();
+		framebuffer->setResolution(1280, 720);
+	} else {
+		TestFramebuffer::failFixedInfo();
+		ePtr<IsolatedgFBDC> framebuffer = new IsolatedgFBDC(false);
+	}
+	std::abort();
 }

@@ -18,15 +18,18 @@ class TestFramebuffer
 	bool m_locked = false;
 	static TestFramebuffer *m_instance;
 	static int m_live;
+	static bool m_failFixedInfo;
 public:
+	enum { fixedInfoFailure = -2 };
 	unsigned char *lfb;
 	TestFramebuffer();
 	~TestFramebuffer();
 	static TestFramebuffer *getInstance() { return m_instance; }
 	static int live() { return m_live; }
+	static void failFixedInfo() { m_failFixedInfo = true; }
 	int Available() { return static_cast<int>(m_data.size()); }
 	void getMode(int &x, int &y, int &bpp) { x = 720; y = 576; bpp = 32; }
-	int SetMode(int, int, int) { return 0; }
+	int SetMode(int, int, int) { return m_failFixedInfo ? fixedInfoFailure : 0; }
 	int getNumPages() { return 1; }
 	unsigned long getPhysAddr() { return 0; }
 	unsigned int Stride() { return 720 * 4; }

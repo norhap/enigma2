@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #if defined(NDEBUG) || defined(CONFIG_ION)
@@ -32,6 +33,8 @@ bool failMode = false;
 bool failPalette = false;
 bool failManualDisable = false;
 bool failManualEnable = false;
+bool failFixedInfo = false;
+int fixedInfoFailures = 0;
 #ifdef ENABLE_GLES_SHADERS
 bool failGetMode = false;
 bool mismatchMode = false;
@@ -131,6 +134,11 @@ extern "C" int __wrap_ioctl(int fd, unsigned long request, ...)
 		fb_fix_screeninfo *fix = va_arg(args, fb_fix_screeninfo *);
 		va_end(args);
 		assert(fix);
+		if (failFixedInfo) {
+			++fixedInfoFailures;
+			errno = EIO;
+			return -1;
+		}
 		std::memset(fix, 0, sizeof(*fix));
 		fix->smem_len = sizeof(framebufferMemory);
 		fix->line_length = 16;
@@ -266,6 +274,35 @@ int main()
 		assert(!framebuffer.supportsEGLFallback32());
 #endif
 	}
+	{
+		fbClass framebuffer(fakeDevice);
+		assert(framebuffer.SetMode(4, 4, 32) == 0);
+		std::memset(framebufferMemory, 0x5a, sizeof(framebufferMemory));
+		failFixedInfo = true;
+		assert(framebuffer.SetMode(4, 4, 32) == fbClass::fixedInfoFailure);
+		failFixedInfo = false;
+		assert(fixedInfoFailures == 1);
+		for (unsigned char value : framebufferMemory)
+			assert(value == 0x5a);
+#ifdef ENABLE_GLES_SHADERS
+		assert(!framebuffer.supportsEGLFallback32());
+#endif
+	}
+
+	const pid_t child = fork();
+	assert(child >= 0);
+	if (!child) {
+		fbClass framebuffer(fakeDevice);
+		assert(framebuffer.SetMode(4, 4, 32) == 0);
+		assert(framebuffer.lock() == fakeFd);
+		failFixedInfo = true;
+		framebuffer.unlock();
+		::_exit(99);
+	}
+	int status = 0;
+	assert(waitpid(child, &status, 0) == child);
+	assert(WIFEXITED(status) && WEXITSTATUS(status) == EXIT_FAILURE);
+	std::fprintf(stderr, "[fb test] fixed-info failure returns safely and stops unlock\n");
 #ifdef ENABLE_GLES_SHADERS
 	{
 		fbClass framebuffer(fakeDevice);

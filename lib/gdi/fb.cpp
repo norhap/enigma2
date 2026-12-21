@@ -272,6 +272,10 @@ int fbClass::SetMode(int nxRes, int nyRes, int nbpp)
 	if (ioctl(fbFd, FBIOGET_FSCREENINFO, &fix)<0)
 	{
 		eDebug("[fb] FBIOGET_FSCREENINFO %m");
+#ifdef ENABLE_GLES_SHADERS
+		disableEGLFallback();
+#endif
+		return fixedInfoFailure;
 	}
 	stride=fix.line_length;
 
@@ -409,14 +413,17 @@ void fbClass::unlock()
 #endif
 	}
 	locked=0;
-#ifdef ENABLE_GLES_SHADERS
 	const int modeResult = SetMode(xRes, yRes, bpp);
+	if (modeResult == fixedInfoFailure) {
+		eLog(0, "[fb] fixed framebuffer information unavailable; terminating");
+		::_exit(EXIT_FAILURE);
+	}
 	const int paletteResult = PutCMAP();
+#ifdef ENABLE_GLES_SHADERS
 	if (modeResult < 0 || paletteResult < 0)
 		disableEGLFallback();
 #else
-	SetMode(xRes, yRes, bpp);
-	PutCMAP();
+	(void)paletteResult;
 #endif
 }
 

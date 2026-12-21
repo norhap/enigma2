@@ -10,6 +10,8 @@
 
 #include <time.h>
 #include <sys/time.h>
+#include <cstdlib>
+#include <unistd.h>
 
 #ifdef USE_LIBVUGLES2
 #include <vuplus_gles.h>
@@ -345,7 +347,10 @@ void gFBDC::setResolution(int xres, int yres, int bpp)
 	if (grc)
 		grc->lock();
 #endif
-	fb->SetMode(xres, yres, bpp);
+	if (fb->SetMode(xres, yres, bpp) == fbClass::fixedInfoFailure) {
+		eLog(0, "[gFBDC] fixed framebuffer information unavailable; terminating");
+		::_exit(EXIT_FAILURE);
+	}
 
 	surface.x = xres;
 	surface.y = yres;
