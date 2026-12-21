@@ -633,10 +633,7 @@ static void testVisualTeletextWrapper(gRC &rc, gPixmap *pixmap,
 		++fallbackCalls;
 		return false;
 	};
-	rc.invoke([&]() {
-		assert(visual->startWindow(window, fallback));
-		assert(visual->registerAsMain());
-	});
+	assert(visual->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
 	{
 		gPainter painter(visual);
 		painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
@@ -695,11 +692,14 @@ static void testVisualTeletextWrapper(gRC &rc, gPixmap *pixmap,
 	rc.invoke([&]() {
 		assert(visual->isPresentingEGL());
 		window.checkColor(false);
-		assert(visual->stop());
-		assert(!visual->unregisterAsMain());
-		window.allowFallback = true;
-		assert(visual->unregisterAsMain());
 	});
+	assert(visual->stopAsMain(rc) == gEGLDC::MainStopResult::unregisterPending);
+	ePtr<gMainDC> current;
+	assert(gMainDC::getInstance(current) == 0 && current.operator->() == visual.operator->());
+	current = nullptr;
+	window.allowFallback = true;
+	assert(visual->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+	assert(gMainDC::getInstance(current) == -1);
 	checkFramebuffer();
 	std::fprintf(stderr, "[EGL test] teletext wrapper with simulated EGL coordination passed\n");
 	if (retainedFramebuffer)

@@ -34,6 +34,7 @@ bool failPalette = false;
 bool failManualDisable = false;
 bool failManualEnable = false;
 bool failFixedInfo = false;
+bool failOpen = false;
 int fixedInfoFailures = 0;
 #ifdef ENABLE_GLES_SHADERS
 bool failGetMode = false;
@@ -59,8 +60,13 @@ void eDebugImpl(int, const char *format, ...)
 
 extern "C" int __wrap_open(const char *path, int, ...)
 {
-	if (!std::strcmp(path, fakeDevice))
+	if (!std::strcmp(path, fakeDevice)) {
+		if (failOpen) {
+			errno = ENOENT;
+			return -1;
+		}
 		return fakeFd;
+	}
 	assert(!std::strcmp(path, "/dev/tty0"));
 	errno = ENOENT;
 	return -1;
@@ -104,6 +110,10 @@ extern "C" int __wrap_munmap(void *address, size_t length)
 
 extern "C" int __wrap_ioctl(int fd, unsigned long request, ...)
 {
+	if (fd == -1 && request == FBIO_SET_MANUAL_BLIT) {
+		errno = EBADF;
+		return -1;
+	}
 	assert(fd == fakeFd);
 	if (request == FBIO_BLIT)
 		return 0;
@@ -189,6 +199,13 @@ int main()
 {
 	mode.xres = mode.yres = mode.xres_virtual = mode.yres_virtual = 4;
 	mode.bits_per_pixel = 32;
+	{
+		failOpen = true;
+		fbClass framebuffer(fakeDevice);
+		failOpen = false;
+		assert(framebuffer.lock() == -1 && !framebuffer.islocked());
+		assert(framebuffer.lock() == -1 && !framebuffer.islocked());
+	}
 	{
 		fbClass framebuffer(fakeDevice);
 		assert(framebuffer.Available() == static_cast<int>(sizeof(framebufferMemory)));

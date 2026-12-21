@@ -385,6 +385,11 @@ int fbClass::PutCMAP()
 
 int fbClass::lock()
 {
+	if (fbFd < 0)
+	{
+		eWarning("[fb] cannot lock an unavailable framebuffer");
+		return -1;
+	}
 	if (locked)
 		return -1;
 	if (m_manual_blit == 1)

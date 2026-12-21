@@ -169,6 +169,9 @@ is unchanged. Other failures remain outside this check, and it does not confirm
 exclusive ownership. Run the diagnostic in an
 isolated environment with no physical framebuffer. These observations do not
 test a receiver or establish an exclusive ownership protocol.
+When the framebuffer device is unavailable, `lock()` fails without marking
+the framebuffer as locked. This does not distinguish an occupied framebuffer
+from other errors or establish display ownership.
 The opt-in `test_gfbdc_no_gles` host diagnostic exercises initialization,
 resizing, and the fixed-info failure path using the real `gFBDC` implementation
 with a simulated framebuffer in a separate non-GLES build. It must also run
@@ -198,8 +201,9 @@ registers and stops an X11 EGL DC before stopping `gRC` and the framebuffer.
 While that framebuffer is retained, the real teletext wrapper is also exercised
 with a simulated LCD. Its test-only framebuffer adapter locks and unlocks the
 same simulated framebuffer owned by the isolated `gFBDC`, while callbacks
-suspend and resume the X11 EGL DC. The simulated lock does not perform device
-I/O or establish physical ownership.
+suspend and resume an X11 EGL DC selected through `startAsMain`; shutdown uses
+`stopAsMain` and waits for simulated release confirmation. The simulated lock
+does not perform device I/O or establish physical ownership.
 This tests an explicit test-only lifecycle, not application startup, real font
 initialization, real teletext, or a receiver's native provider.
 The intended integration should retain teletext in an experimental EGL image,
