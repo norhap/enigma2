@@ -139,7 +139,8 @@ def InitSkins():
 				break
 			print("[Skin] Error: Adding %s display skin '%s' has failed!" % (name, config.skin.display_skin.value))
 			result.append(skin)
-		# Add the main GUI skin.
+	# Add the main GUI skin.
+	currentPrimarySkin = None
 	result = []
 	for skin, name in [(config.skin.primary_skin.value, "current"), (DEFAULT_SKIN, "default")]:
 		if skin in result:  # Don't try to add a skin that has already failed.
@@ -249,6 +250,7 @@ def reloadSkins():
 	layouts.clear()
 	variables.clear()
 	clearPixmapCache()
+	componentTemplates.clear()
 	InitSkins()
 
 
@@ -278,10 +280,11 @@ def loadSkinTemplates(skinTemplatesFileNames):
 def reloadSkinTemplates(clear=False):
 	if clear:
 		componentTemplates.clear()
-	skinTemplatesFileName = resolveFilename(SCOPE_GUISKIN, join(dirname(str(currentPrimarySkin)), "skinTemplates.xml"))
 	skinTemplatesFileNames = []
-	if isfile(skinTemplatesFileName):
-		skinTemplatesFileNames.append(skinTemplatesFileName)
+	if currentPrimarySkin is not None:
+		skinTemplatesFileName = resolveFilename(SCOPE_GUISKIN, join(dirname(currentPrimarySkin), "skinTemplates.xml"))
+		if isfile(skinTemplatesFileName):
+			skinTemplatesFileNames.append(skinTemplatesFileName)
 	skinTemplatesFileName = resolveFilename(SCOPE_GUISKIN, "skinUserTemplates.xml")
 	if isfile(skinTemplatesFileName):
 		skinTemplatesFileNames.append(skinTemplatesFileName)
