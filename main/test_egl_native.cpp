@@ -135,6 +135,116 @@ public:
 	explicit TestMainDC(gPixmap *pixmap) : gMainDC(pixmap) {}
 	void setResolution(int, int, int) override {}
 };
+
+// Test-only bootstrap. Selection is serialized before any desktop consumer.
+class TestStartupSelection
+{
+	bool m_attempted = false;
+
+public:
+	ePtr<TestMainDC> framebuffer;
+	ePtr<gEGLDC> egl;
+	bool cleanupSucceeded = true;
+	int fallbackCalls = 0;
+
+	bool select(bool useEgl, gRC &rc, gPixmap *pixmap, X11TestWindow &window)
+	{
+		if (m_attempted)
+			return false;
+		m_attempted = true;
+		ePtr<gMainDC> existing;
+		if (gMainDC::getInstance(existing) == 0)
+			return false;
+		if (!useEgl) {
+			framebuffer = new TestMainDC(pixmap);
+			return true;
+		}
+		egl = new gEGLDC(pixmap);
+		bool selected = false;
+		rc.invoke([&]() {
+			const bool started = egl->startWindow(window, [&](const gUnmanagedSurface &) {
+				++fallbackCalls;
+				return false;
+			});
+			if (started && !egl->usingFallback() && egl->registerAsMain())
+				selected = true;
+			else
+				cleanupSucceeded = egl->stop();
+		});
+		return selected;
+	}
+};
+
+void testStartupSelection(gRC &rc, gPixmap *pixmap)
+{
+	ePtr<gMainDC> current;
+	{
+		X11TestWindow window;
+		TestStartupSelection startup;
+		assert(startup.select(false, rc, pixmap, window));
+		assert(window.initCalls == 0 && !startup.egl);
+		assert(gMainDC::getInstance(current) == 0 && current.operator->() == startup.framebuffer.operator->());
+		assert(!startup.select(true, rc, pixmap, window));
+		current = nullptr;
+		startup.framebuffer = nullptr;
+		assert(gMainDC::getInstance(current) == -1);
+	}
+	{
+		X11TestWindow window;
+		ePtr<TestMainDC> existing = new TestMainDC(pixmap);
+		TestStartupSelection startup;
+		assert(!startup.select(true, rc, pixmap, window));
+		assert(!startup.egl && window.initCalls == 0);
+		assert(gMainDC::getInstance(current) == 0 && current.operator->() == existing.operator->());
+		current = nullptr;
+		existing = nullptr;
+		assert(gMainDC::getInstance(current) == -1);
+	}
+	{
+		X11TestWindow window;
+		TestStartupSelection startup;
+		assert(startup.select(true, rc, pixmap, window));
+		assert(!startup.framebuffer && startup.fallbackCalls == 0);
+		assert(gMainDC::getInstance(current) == 0 && current.operator->() == startup.egl.operator->());
+		{
+			eWidget root(nullptr);
+			eWidgetDesktop desktop(eSize(16, 16));
+			desktop.setDC(current);
+			root.resize(eSize(4, 4));
+			root.setBackgroundColor(gRGB(255, 0, 0));
+			desktop.addRootWidget(&root);
+			root.show();
+			desktop.paint();
+			rc.invoke([&]() {
+				assert(startup.egl->isPresentingEGL());
+				window.checkColor(true);
+			});
+		}
+		current = nullptr;
+		rc.invoke([&]() {
+			assert(startup.egl->stop());
+			assert(startup.egl->unregisterAsMain());
+		});
+		startup.egl = nullptr;
+		assert(gMainDC::getInstance(current) == -1);
+	}
+	{
+		X11TestWindow window;
+		window.failInit = true;
+		window.allowFallback = false;
+		window.suspendFailures = 3;
+		TestStartupSelection startup;
+		assert(!startup.select(true, rc, pixmap, window));
+		assert(!startup.cleanupSucceeded && window.suspendCalls == 3);
+		assert(!startup.framebuffer && startup.fallbackCalls == 0);
+		assert(gMainDC::getInstance(current) == -1);
+		assert(!startup.select(false, rc, pixmap, window));
+		rc.invoke([&]() { assert(startup.egl->stop()); });
+		assert(!window.allowsFramebufferFallback());
+		startup.egl = nullptr;
+		assert(gMainDC::getInstance(current) == -1);
+	}
+}
 }
 
 void testEglNative(gRC &rc)
@@ -389,6 +499,7 @@ void testEglNative(gRC &rc)
 		});
 		assert(gMainDC::getInstance(current) == -1);
 	}
+	testStartupSelection(rc, pixmap);
 	ePtr<gEGLDC> dc = new gEGLDC(pixmap);
 	std::vector<bool> readiness;
 	const char *trialContinuePath = std::getenv("E2EGL_TEST_TRIAL_CONTINUE");

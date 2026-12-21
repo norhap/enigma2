@@ -97,6 +97,25 @@ is uncertain. The provider must remain alive until unregister and is queried
 again on retry; surface storage and callbacks still require caller-managed
 lifetimes. This mechanism does not prove that the Vu+ display is released.
 X11 exercises this with a simulated successor, not a physical framebuffer.
+An X11 test-only startup selector models choosing the simulated framebuffer or
+EGL before publishing the main DC. It checks an existing-DC conflict before
+opening an EGL window, draws through a selected EGL DC, and rejects a failed
+startup with uncertain cleanup without constructing a framebuffer successor.
+The model does not exercise `eInit`, the real framebuffer, teletext, or
+concurrent consumers; it is not connected to application startup.
+Real startup has an additional ordering constraint: `eMain` advances the
+initialization runlevel before looking up `gMainDC` and constructing the
+desktop. The framebuffer DC registers at `graphic-1`, while `gRC` starts at
+`graphic`, so a render-thread EGL registration cannot simply run first.
+The font renderer also starts at `graphic-1` and captures the current `fbClass`
+pointer; its order relative to the framebuffer DC must not be assumed.
+Teletext directly locks `fbClass`, and the crash screen also looks up
+`gMainDC`. An EGL startup design must account for these consumers and their
+lifetimes, not merely suppress the framebuffer DC. It must select and publish
+exactly one usable main DC before desktop consumers can access it, serialize
+render-thread startup and shutdown, and preserve the existing framebuffer
+path. Failed or uncertain native-display release must not authorize a
+framebuffer handover. The existing trial refusal remains in force.
 This does not change
 normal selection or enable a receiver trial. Its lifecycle must run
 on the graphics thread; after suspension, discarded work requires painter state
