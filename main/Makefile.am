@@ -99,12 +99,10 @@ if ENABLE_VUPL_EGL_PROVIDER
 VUPL_PROVIDER_TEST = test_vupl_provider$(EXEEXT)
 endif
 
-test_gfbdc_registration.o: $(top_srcdir)/main/test_gfbdc_registration.cpp \
-	$(top_srcdir)/main/test_gfbdc_shims.h
-
 if ENABLE_EGL_NATIVE_TESTS
 NATIVE_TEST_OBJECTS = test_egl_native.o test_egl_init.o test_egl_isolated_init.o test_tuxtxt_wrapper.o test_tuxtxt_wrapper_real.o test_gfbdc_registration.o test_gfbdc_real.o
 NATIVE_TEST_LIBS = $(EGL_TEST_X11_LIBS) -Wl,--wrap=pthread_create
+GFBDC_TEST_EGL_HEADER = $(top_srcdir)/lib/gdi/egl/gegl_dc.h
 EINIT_TEST_RENAMES = -DeInit=IsolatedEInit -DeAutoInit=IsolatedEAutoInit \
 	-DeAutoInitP0=IsolatedEAutoInitP0 -DeAutoInitP1=IsolatedEAutoInitP1 \
 	-DeAutoInitPtr=IsolatedEAutoInitPtr
@@ -117,8 +115,6 @@ test_egl_isolated_init.o: $(top_srcdir)/lib/base/init.cpp
 
 test_egl_native.o: $(top_srcdir)/main/test_egl_native.cpp \
 	$(top_srcdir)/lib/gdi/egl/gegl_dc.h $(top_srcdir)/lib/gdi/egl/gegl_trial_channel.h
-
-test_gfbdc_registration.o: $(top_srcdir)/lib/gdi/egl/gegl_dc.h
 
 test_tuxtxt_wrapper.o: $(top_srcdir)/main/test_tuxtxt_wrapper.cpp \
 	$(top_srcdir)/main/test_tuxtxt_shims.h $(top_srcdir)/lib/components/tuxtxtapp.h
@@ -133,6 +129,9 @@ test_tuxtxt_wrapper_real.o: $(top_srcdir)/lib/components/tuxtxtapp.cpp \
 		-Dtuxtxt_close=test_tuxtxt_close -Dtuxtxt_handlePressedKey=test_tuxtxt_handlePressedKey \
 		-c -o $@ $<
 endif
+
+test_gfbdc_registration.o: $(top_srcdir)/main/test_gfbdc_registration.cpp \
+	$(top_srcdir)/main/test_gfbdc_shims.h $(GFBDC_TEST_EGL_HEADER)
 
 if ENABLE_GLES_SHADERS
 test_glyph_dispatch.o: $(top_srcdir)/main/test_glyph_dispatch.cpp \
