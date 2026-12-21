@@ -169,6 +169,10 @@ is unchanged. Other failures remain outside this check, and it does not confirm
 exclusive ownership. Run the diagnostic in an
 isolated environment with no physical framebuffer. These observations do not
 test a receiver or establish an exclusive ownership protocol.
+The opt-in `test_gfbdc_no_gles` host diagnostic exercises initialization,
+resizing, and the fixed-info failure path using the real `gFBDC` implementation
+with a simulated framebuffer in a separate non-GLES build. It must also run
+in an isolated environment without access to a physical framebuffer.
 The experimental `gFBDC(false)` constructor retains framebuffer ownership
 without registering a main DC; the existing default constructor still registers
 it normally. It does not change automatic initialization or select EGL. A caller

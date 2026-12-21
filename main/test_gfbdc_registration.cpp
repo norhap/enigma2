@@ -3,7 +3,9 @@
 #undef gFBDC
 #undef fbClass
 
+#ifdef ENABLE_EGL_NATIVE_TESTS
 #include <lib/gdi/egl/gegl_dc.h>
+#endif
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -33,6 +35,7 @@ TestFramebuffer::~TestFramebuffer()
 	--m_live;
 }
 
+#ifdef ENABLE_EGL_NATIVE_TESTS
 gMainDC *createRetainedFramebufferForTest()
 {
 	assert(!gAccel::getInstance() && !TestFramebuffer::live());
@@ -107,6 +110,7 @@ void testFramebufferRegistration(gRC &rc, gPixmap *pixmap, INativeWindowProvider
 	}
 	std::fprintf(stderr, "[EGL test] retained framebuffer registration passed\n");
 }
+#endif
 
 void testFramebufferFixedInfoFailure(bool duringResize)
 {
