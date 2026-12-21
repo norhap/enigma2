@@ -26,6 +26,7 @@ void testFramebufferFallback();
 #endif
 #ifdef ENABLE_EGL_NATIVE_TESTS
 void testEglNative(gRC &rc);
+void testIsolatedGraphicsInit();
 #endif
 
 namespace
@@ -56,6 +57,14 @@ void testRenderThread(const char *executable)
 	testGraphicsABI(pluginPath.c_str());
 
 	eApplication app;
+#ifdef ENABLE_EGL_NATIVE_TESTS
+	if (std::getenv("E2EGL_TEST_ISOLATED_INIT")) {
+		assert(!std::getenv("E2EGL_TEST_SELECTED_STARTUP"));
+		assert(!std::getenv("E2EGL_TEST_TRIAL_CONTINUE"));
+		testIsolatedGraphicsInit();
+		return;
+	}
+#endif
 	ePtr<gRC> rc = new gRC;
 	ePtr<TestDC> dc = new TestDC;
 	const pthread_t caller = pthread_self();

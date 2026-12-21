@@ -137,6 +137,13 @@ to mock components. It exercises both registration orders at `graphic-1`,
 startup and shutdown across `graphic`, and continued initialization after a
 component reports failure through its own state. It does not start the actual
 render thread, choose a backend, or access graphics hardware.
+A separate opt-in X11 test compiles the same `eInit` implementation under
+test-only symbol names and uses its isolated registry to start and stop a real
+`gRC`. While that thread is running it executes the existing native-window
+tests, including the test-only EGL startup selector. A mock prerequisite stands
+in for the `graphic-1` components. This does not exercise the application's
+actual initializer registry, framebuffer DC, teletext, or receiver startup.
+Other existing test components may still attempt to open `/dev/fb0`.
 Teletext directly locks `fbClass`, and the crash screen also looks up
 `gMainDC`. `gFBDC` constructs and owns the `fbClass` instance, but
 `fbClass` does not clear its singleton pointer when destroyed. Consequently,
@@ -145,10 +152,9 @@ destroyed object. Clearing that pointer alone would not make teletext safe:
 its start and completion paths dereference the singleton without a null check,
 and active users must be synchronized with any framebuffer teardown.
 The eventual integration should preserve teletext with a coordinated display
-handover and a valid framebuffer lifetime throughout its use. If that cannot be
-made safe, temporarily disabling teletext only for an explicitly selected EGL
-trial is a possible interim option; the ordinary framebuffer path must retain
-teletext. Neither approach is implemented.
+handover and a valid framebuffer lifetime throughout its use. The initial EGL
+trial is intended to leave teletext unavailable until that is safe, while the
+ordinary framebuffer path must retain it. Neither approach is implemented.
 The Enigma2 wrapper starts `tuxtxt_run_ui` on another thread and, after it returns,
 unlocks the framebuffer and emits `appClosed`. The wrapper ignores the library's
 return value, while `fbClass::unlock()` does not report whether restoration
@@ -159,7 +165,11 @@ to trigger the normal unlock and `appClosed` path.
 As a reference, the public
 [OpenPLi tuxtxt source](https://github.com/OpenPLi/tuxtxt/blob/1402795d660955757d87967b8ff1e3790625f9c1/tuxtxt/tuxtxt.c#L178)
 opens the framebuffer separately, and some early returns after opening it bypass
-the normal close. The receiver reports `libtuxtxt32bpp0` version
+the normal close. In that source, these include a failure to open an input
+device, no usable input device, invalid parameters, and failed initialization;
+some later paths may also have opened input or LCD descriptors. Fixing only
+the observed no-input case would not establish cleanup on the other paths.
+The receiver reports `libtuxtxt32bpp0` version
 `2.0+git82+14027950+1402795d66-r0`, whose abbreviated revision matches that
 public commit; the reported SHA-256 of its installed library is
 `54aabb6a7e35a56d6c35f15fe48ccf8f39888f32d0203983d78701bca6977e0d`.
@@ -177,7 +187,9 @@ regular file in place of the framebuffer and no input devices. It requires a C
 compiler and a working Bubblewrap user namespace; it refuses to run without the
 isolation. The diagnostic checks that the library opened the fake framebuffer,
 then reports whether its descriptor remains open after the no-input-device exit.
-This tests that Linux library and path only, not the receiver binary or display.
+On the reported Linux run the library returned -1 and the fake framebuffer
+descriptor count increased from 0 to 1. This tests that Linux library and path
+only, not the receiver binary, display or physical ownership.
 An EGL startup design must account for these consumers and their
 lifetimes, not merely suppress the framebuffer DC. It must select and publish
 exactly one usable main DC before desktop consumers can access it, serialize
