@@ -200,6 +200,25 @@ descriptor with a newly opened one, then closes the new descriptor. This is a
 plausible explanation for retaining one descriptor per cycle, but the package
 version does not establish an unpatched binary and the descriptor flags observed
 on the receiver require further investigation before attributing the leak.
+The reported isolated Linux diagnostic using the corresponding OE Alliance
+source retained the original synthetic framebuffer descriptor in all three
+cleanup cycles. The tested Linux `libtuxtxt.so` SHA-256 was
+`afbde4daa42bd322cfe11dae364d3f042602a93bca3009f157d4f68f6c2b8b63`.
+This confirms the behavior of that synthetic cleanup, not the receiver binary
+or a complete teletext UI session.
+The inspected public OpenATV implementation either locks an existing framebuffer
+and hides the native window or suspends the main graphics when no `fbClass`
+exists. Its Vu+ suspension destroys the native window while retaining the
+display registration and context. This is a useful reference for visual
+coexistence, but neither the observed working teletext nor a null native-window
+pointer proves exclusive physical display release. The exact branch exercised
+by the receiver was not established.
+An X11 test models visual suspension separately from exclusive framebuffer
+fallback: it stops the experimental EGL DC, displays a separate test window,
+then restarts EGL while keeping the main-DC registration. It checks stale and
+blocked drawing, without granting framebuffer fallback. Unlike the inspected
+OpenATV implementation, this test stops and recreates the EGL context; it does
+not exercise teletext or establish Vu+ compositor behavior.
 An X11 test models a teletext worker that either closes a pipe descriptor or
 returns without closing it. The experimental handover restarts EGL only when
 the test's simulated release callback confirms closure; it rejects the leaked

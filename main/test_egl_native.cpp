@@ -747,6 +747,91 @@ void testEglNative(gRC &rc)
 		});
 		assert(gMainDC::getInstance(current) == -1);
 	}
+	{
+		ePtr<gEGLDC> visual = new gEGLDC(pixmap);
+		X11TestWindow visualWindow;
+		visualWindow.allowFallback = false;
+		int fallbackCalls = 0;
+		auto fallback = [&](const gUnmanagedSurface &) {
+			++fallbackCalls;
+			return false;
+		};
+		rc.invoke([&]() {
+			assert(visual->startWindow(visualWindow, fallback));
+			assert(visual->registerAsMain());
+		});
+		{
+			gPainter stale(visual);
+			{
+				gPainter painter(visual);
+				painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+				painter.setForegroundColor(gRGB(255, 0, 0));
+				painter.fill(eRect(0, 0, 16, 16));
+				painter.flush();
+			}
+			rc.invoke([&]() {
+				assert(visual->isPresentingEGL());
+				visualWindow.checkColor(true);
+				assert(visual->stop());
+				assert(!visualWindow.allowsFramebufferFallback());
+				assert(!visual->unregisterAsMain());
+
+				Display *external = XOpenDisplay(nullptr);
+				assert(external);
+				const int screen = DefaultScreen(external);
+				const unsigned long white = WhitePixel(external, screen);
+				Window window = XCreateSimpleWindow(external, DefaultRootWindow(external),
+					0, 0, 16, 16, 0, 0, white);
+				assert(window);
+				XMapWindow(external, window);
+				XClearWindow(external, window);
+				XSync(external, False);
+				XImage *image = XGetImage(external, window, 0, 0, 16, 16, AllPlanes, ZPixmap);
+				assert(image && XGetPixel(image, 1, 1) == white);
+				XDestroyImage(image);
+				XDestroyWindow(external, window);
+				XCloseDisplay(external);
+			});
+			ePtr<gMainDC> current;
+			assert(gMainDC::getInstance(current) == 0 && current.operator->() == visual.operator->());
+			current = nullptr;
+			{
+				gPainter blocked(visual);
+				blocked.resetClip(gRegion(eRect(0, 0, 16, 16)));
+				blocked.setForegroundColor(gRGB(0, 0, 255));
+				blocked.fill(eRect(0, 0, 16, 16));
+				blocked.flush();
+			}
+			rc.invoke([&]() {
+				assert(pixels[1 * 16 + 1] == 0xffff0000);
+				assert(visual->startWindow(visualWindow, fallback));
+			});
+			stale.resetClip(gRegion(eRect(0, 0, 16, 16)));
+			stale.setForegroundColor(gRGB(0, 255, 0));
+			stale.fill(eRect(0, 0, 16, 16));
+			stale.flush();
+			rc.invoke([&]() { assert(pixels[1 * 16 + 1] == 0xffff0000); });
+			{
+				gPainter painter(visual);
+				painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+				painter.setForegroundColor(gRGB(0, 0, 255));
+				painter.fill(eRect(0, 0, 16, 16));
+				painter.flush();
+			}
+			rc.invoke([&]() {
+				assert(visual->isPresentingEGL());
+				visualWindow.checkColor(false);
+				assert(visual->stop());
+				assert(!visual->unregisterAsMain());
+				visualWindow.allowFallback = true;
+				assert(visual->unregisterAsMain());
+			});
+			assert(fallbackCalls == 0);
+		}
+		ePtr<gMainDC> current;
+		assert(gMainDC::getInstance(current) == -1);
+		std::fprintf(stderr, "[EGL test] simulated visual suspension passed\n");
+	}
 	testStartupSelection(rc, pixmap);
 	testStartupChannel(rc, pixmap);
 	ePtr<gEGLDC> dc = new gEGLDC(pixmap);
