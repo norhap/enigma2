@@ -196,20 +196,25 @@ class EglTrialLauncherTest(unittest.TestCase):
 		self.make_executable("egl_trial_supervisor.py", '#!/bin/sh\nexec "$TRIAL_TEST_PYTHON" "$TRIAL_TEST_SUPERVISOR" "$@"\n')
 		self.make_executable(
 			"enigma2",
-			"#!/usr/bin/env python3\nimport os,time\n"
+			"#!/usr/bin/env python3\nimport os,select,time\n"
 			"assert os.environ['E2EGL_TRIAL_ACTIVE'] == '1'\n"
-			"os.write(int(os.environ['E2EGL_CONFIRM_FD']), b'\\x01')\n"
+			"fd = int(os.environ['E2EGL_CONFIRM_FD'])\n"
+			"os.write(fd, b'\\x01')\n"
 			"assert os.read(int(os.environ['E2EGL_ACK_FD']), 1) == b'\\x06'\n"
+			"assert not select.select([fd], [], [], 0)[0]\n"
+			"open(os.path.join(os.environ['sysconfdir'], 'approval-checked'), 'w').close()\n"
 			"deadline = time.monotonic() + 4\n"
 			"done = os.path.join(os.environ['sysconfdir'], 'operator-done')\n"
 			"while not os.path.exists(done) and time.monotonic() < deadline: time.sleep(0.01)\n"
 			"assert os.path.exists(done)\n"
-			"os.write(int(os.environ['E2EGL_CONFIRM_FD']), b'\\x03')\n",
+			"assert os.read(fd, 1) == b'\\x05'\n"
+			"print('approval-received', flush=True)\n"
+			"os.write(fd, b'\\x03')\n",
 		)
 		self.request.touch()
 		result = self.run_launcher(
 			"prepare_egl_trial; "
-			"(i=0; while [ ! -p \"$EGL_TRIAL_DIR/approve\" ]; do "
+			"(i=0; while [ ! -p \"$EGL_TRIAL_DIR/approve\" ] || [ ! -f \"$sysconfdir/approval-checked\" ]; do "
 			"[ \"$i\" -lt 300 ] || exit 1; i=$((i + 1)); sleep 0.01; done; "
 			"[ ! -e \"$EGL_TRIAL_DIR/confirmed\" ] || exit 1; "
 			"printf '\\001' > \"$EGL_TRIAL_DIR/approve\"; "
@@ -222,6 +227,7 @@ class EglTrialLauncherTest(unittest.TestCase):
 		)
 		self.assertEqual(result.returncode, 0, result.stderr)
 		self.assertIn("result=0", result.stdout)
+		self.assertIn("approval-received", result.stdout)
 		self.assertNotIn("operator-failed", result.stdout)
 		self.assertIn("Manual confirmation received", result.stderr)
 		self.assertFalse(self.request.exists())
@@ -708,8 +714,8 @@ class EglTrialLauncherTest(unittest.TestCase):
 	def test_real_supervisor_restarts_after_ready_without_approval(self):
 		self.make_executable(
 			"egl_trial_supervisor.py",
-			'#!/bin/sh\n[ "$1" = "--manual-confirm" ] || exit 1\n'
-			'shift 2\nexec "$TRIAL_TEST_PYTHON" "$TRIAL_TEST_SUPERVISOR" --manual-confirm 0.5 "$@"\n',
+			'#!/bin/sh\n[ "$1" = "--manual-confirm" ] && [ "$2" = "--notify-approval" ] || exit 1\n'
+			'shift 3\nexec "$TRIAL_TEST_PYTHON" "$TRIAL_TEST_SUPERVISOR" --manual-confirm --notify-approval 0.5 "$@"\n',
 		)
 		for revoke in (False, True):
 			with self.subTest(revoke=revoke):
@@ -756,6 +762,7 @@ class EglTrialLauncherTest(unittest.TestCase):
 			" open(os.path.join(root, 'heartbeat-started'), 'w').close()\n"
 			" while not os.path.exists(os.path.join(root, 'operator-done')):\n"
 			"  os.write(fd, b'\\x04'); time.sleep(0.05)\n"
+			" assert os.read(fd, 1) == b'\\x05'\n"
 			" print('heartbeat-stopped', flush=True)\n"
 			" while True: time.sleep(1)\n"
 			"else:\n"
@@ -802,6 +809,7 @@ class EglTrialLauncherTest(unittest.TestCase):
 			" deadline = time.monotonic() + 4\n"
 			" while not os.path.exists(done) and time.monotonic() < deadline: time.sleep(0.01)\n"
 			" assert os.path.exists(done)\n"
+			" assert os.read(fd, 1) == b'\\x05'\n"
 			" os.write(fd, b'\\x00\\x02')\n"
 			" time.sleep(20)\n"
 			"else:\n"

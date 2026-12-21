@@ -162,7 +162,7 @@ run_enigma() {
 	unset E2EGL_TRIAL_ACTIVE E2EGL_SUPERVISOR_STATE_DIR E2EGL_CHILD_LD_PRELOAD LD_PRELOAD
 	if [ -n "${EGL_TRIAL_DIR}" ]; then
 		E2EGL_TRIAL_ACTIVE=1 E2EGL_SUPERVISOR_STATE_DIR="${EGL_TRIAL_DIR}" E2EGL_CHILD_LD_PRELOAD="${LIBS}" \
-			ENIGMA_DEBUG_LVL="${DEBUG_LVL}" ENIGMA_DEBUG_TIME="${DEBUG_TIME}" exec "@bindir@/egl_trial_supervisor.py" --manual-confirm 120 "@bindir@/enigma2"
+			ENIGMA_DEBUG_LVL="${DEBUG_LVL}" ENIGMA_DEBUG_TIME="${DEBUG_TIME}" exec "@bindir@/egl_trial_supervisor.py" --manual-confirm --notify-approval 120 "@bindir@/enigma2"
 	fi
 	LD_PRELOAD="${LIBS}" ENIGMA_DEBUG_LVL="${DEBUG_LVL}" ENIGMA_DEBUG_TIME="${DEBUG_TIME}" exec "@bindir@/enigma2"
 }

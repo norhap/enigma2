@@ -535,8 +535,9 @@ void testSupervisedStartup(gRC &rc, const char *scenario)
 	assert(failBefore || failAfter || !std::strcmp(scenario, "approve"));
 	const char *selectedPath = std::getenv("E2EGL_TEST_SELECTED_MARKER");
 	const char *firstFramePath = std::getenv("E2EGL_TEST_FIRST_FRAME");
+	const char *awaitingApprovalPath = std::getenv("E2EGL_TEST_AWAITING_APPROVAL");
 	const char *continuePath = std::getenv("E2EGL_TEST_TRIAL_CONTINUE");
-	assert(selectedPath && firstFramePath && continuePath);
+	assert(selectedPath && firstFramePath && awaitingApprovalPath && continuePath);
 
 	std::vector<uint32_t> pixels(16 * 16, 0);
 	gUnmanagedSurface surface(16, 16, 32);
@@ -600,7 +601,38 @@ void testSupervisedStartup(gRC &rc, const char *scenario)
 		if (acknowledgment == Ack::pending)
 			std::this_thread::sleep_for(std::chrono::milliseconds(10));
 	} while (acknowledgment == Ack::pending);
+	rc.invoke([&]() {
+		assert(startup.egl->approveTeletextForTrial(channel) == gEGLDC::TeletextApproval::pending);
+		assert(!startup.egl->suspendForTeletext());
+	});
+	const int awaiting = open(awaitingApprovalPath, O_WRONLY | O_CREAT | O_EXCL, 0600);
+	assert(awaiting >= 0 && close(awaiting) == 0);
 	waitForFile(continuePath);
+	using Approval = gEGLDC::TeletextApproval;
+	Approval approval;
+	const auto approvalDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+	do {
+		rc.invoke([&]() { approval = startup.egl->approveTeletextForTrial(channel); });
+		assert(approval != Approval::failed && std::chrono::steady_clock::now() < approvalDeadline);
+		if (approval == Approval::pending)
+			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+	} while (approval == Approval::pending);
+	rc.invoke([&]() {
+		assert(startup.egl->suspendForTeletext());
+		assert(startup.egl->resumeAfterTeletext(true));
+	});
+	{
+		gPainter painter(startup.egl);
+		painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+		painter.setForegroundColor(gRGB(255, 0, 0));
+		painter.fill(eRect(0, 0, 16, 16));
+		painter.flush();
+	}
+	rc.invoke([&]() {
+		assert(startup.egl->isPresentingEGL());
+		window.checkColor(true);
+	});
+	std::fprintf(stderr, "[EGL selected] approved simulated teletext redraw passed\n");
 	if (failAfter) {
 		std::fprintf(stderr, "[EGL selected] failing after approval\n");
 		std::fflush(stderr);
@@ -1384,6 +1416,17 @@ void testEglNative(gRC &rc, bool testWrapper)
 		while (access(trialContinuePath, F_OK) != 0) {
 			assert(errno == ENOENT && std::chrono::steady_clock::now() < deadline);
 			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		}
+		if (std::getenv("E2EGL_TEST_NOTIFY_APPROVAL")) {
+			using Approval = gEGLTrialChannel::Approval;
+			Approval approval;
+			do {
+				approval = trialChannel.checkApproval();
+				assert(approval != Approval::failed && std::chrono::steady_clock::now() < deadline);
+				if (approval == Approval::pending)
+					std::this_thread::sleep_for(std::chrono::milliseconds(10));
+			} while (approval == Approval::pending);
+			std::fprintf(stderr, "[EGL test] supervisor approval received\n");
 		}
 	}
 	if (trialHeartbeat) {

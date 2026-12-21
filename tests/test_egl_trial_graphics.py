@@ -136,10 +136,12 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					"E2EGL_TEST_SELECTED_STARTUP": scenario,
 					"E2EGL_TEST_SELECTED_MARKER": str(root / "selected"),
 					"E2EGL_TEST_FIRST_FRAME": str(root / "first-frame"),
+					"E2EGL_TEST_AWAITING_APPROVAL": str(root / "awaiting-approval"),
 					"E2EGL_TEST_TRIAL_CONTINUE": str(root / "continue"),
 				})
 				process = subprocess.Popen(
-					[sys.executable, str(SUPERVISOR), "--manual-confirm", "30", str(EXECUTABLE), str(FONT)],
+					[sys.executable, str(SUPERVISOR), "--manual-confirm", "--notify-approval",
+						"30", str(EXECUTABLE), str(FONT)],
 					env=env, stdout=log, stderr=subprocess.STDOUT,
 				)
 				try:
@@ -151,6 +153,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					(root / "first-frame").touch()
 					if scenario != "failure-before":
 						self.wait_for(root / "approve", process)
+						self.wait_for(root / "awaiting-approval", process)
 						self.assertFalse((root / "confirmed").exists())
 						self.approve(root / "approve", process)
 						self.wait_for(root / "confirmed", process)
@@ -160,6 +163,8 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					output = log.read()
 					self.assertEqual(status, 0 if scenario == "approve" else 124, output)
 					self.assertEqual((root / "confirmed").exists(), scenario != "failure-before")
+					if scenario != "failure-before":
+						self.assertIn("[EGL selected] approved simulated teletext redraw passed", output)
 					if scenario == "approve":
 						self.assertIn("[EGL selected] stopped cleanly", output)
 					elif scenario == "failure-before":
@@ -342,6 +347,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 				"TRIAL_TEST_PYTHON": sys.executable, "TRIAL_TEST_SUPERVISOR": str(SUPERVISOR),
 				"TRIAL_TEST_EXECUTABLE": str(EXECUTABLE), "TRIAL_TEST_FONT": str(FONT),
 				"E2EGL_TEST_NATIVE_WINDOW": "1", "E2EGL_TEST_TRIAL_CONTINUE": str(root / "continue"),
+				"E2EGL_TEST_NOTIFY_APPROVAL": "1",
 			})
 			if scenario == "local-timeout":
 				env["E2EGL_TEST_TRIAL_LOCAL_STOP"] = "timeout"
@@ -392,6 +398,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 				output = log.read()
 				self.assertEqual(status, 0, output)
 				self.assertIn("Manual confirmation received", output)
+				self.assertIn("[EGL test] supervisor approval received", output)
 				if scenario == "local-timeout":
 					self.assertIn("[EGL test] supervised local stop timeout", output)
 					self.assertIn("supervisor_status=125", output)

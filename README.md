@@ -232,9 +232,12 @@ teletext only after presenting a frame, receiving that event, and configuring a
 fatal-error observer. The caller must serialize channel access and arrange its
 own fail-safe stop on fatal notification. A failed suspension, framebuffer lock,
 restoration or restart then notifies that observer.
-This protocol is not connected to the application's startup or launcher, and
-does not verify a new visible frame after teletext. The real trial refusal
-remains in force.
+The experimental launcher requests approval notification from the supervisor,
+but the application's startup does not consume it and still refuses the trial.
+An X11 test of the simulated startup connects the real supervisor approval to
+the EGL DC, rejects teletext before approval, and checks a redraw after
+simulated suspension and restart. The supervisor itself does not verify a new
+visible frame after teletext.
 The Enigma2 wrapper starts `tuxtxt_run_ui` on another thread and, after it returns,
 unlocks the framebuffer and emits `appClosed`. The wrapper ignores the library's
 return value. In GLES builds its C++ restoration status is available on the
@@ -499,7 +502,7 @@ the main renderer remains framebuffer. An experimental request is refused
 before graphics initialization and the launcher returns to framebuffer.
 A trial applies to one session only. It
 cannot recover from a kernel or system-wide hang. The launcher requests the
-supervisor's `--manual-confirm` mode: after the child signals readiness, a private
+supervisor's `--manual-confirm` and `--notify-approval` modes: after the child signals readiness, a private
 session FIFO accepts a separate operator approval. Until that approval arrives,
 the trial remains unconfirmed and subject to its original deadline; closing the
 child readiness channel or sending another byte cancels it, except for an
