@@ -161,6 +161,11 @@ framebuffer, so coexistence with a receiver's EGL provider is not established.
 The opt-in X11 tests compile the real `gFBDC` implementation with a simulated
 framebuffer and check both registration modes while a test EGL DC is registered
 and stopped. They do not prove physical device sharing or exclusive release.
+An isolated initializer test also constructs the non-published `gFBDC` with
+that simulated device at `graphic-1`, starts a real `gRC` at `graphic`, and
+registers and stops an X11 EGL DC before stopping `gRC` and the framebuffer.
+This tests an explicit test-only lifecycle, not application startup, real font
+initialization, real teletext, or a receiver's native provider.
 The intended integration should retain teletext in an experimental EGL image,
 with a coordinated display handover and a valid framebuffer lifetime. This
 handover is not implemented or validated on the receiver.

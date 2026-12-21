@@ -30,6 +30,39 @@ TestFramebuffer::~TestFramebuffer()
 	--m_live;
 }
 
+gMainDC *createRetainedFramebufferForTest()
+{
+	assert(!gAccel::getInstance() && !TestFramebuffer::live());
+	return new IsolatedgFBDC(false);
+}
+
+bool testFramebufferIsLive()
+{
+	return TestFramebuffer::live() == 1 && TestFramebuffer::getInstance();
+}
+
+void testEglWithRetainedFramebuffer(gRC &rc, gPixmap *pixmap, INativeWindowProvider &window)
+{
+	assert(testFramebufferIsLive());
+	TestFramebuffer *retained = TestFramebuffer::getInstance();
+	ePtr<gMainDC> current;
+	assert(gMainDC::getInstance(current) == -1);
+	ePtr<gEGLDC> egl = new gEGLDC(pixmap);
+	rc.invoke([&]() {
+		assert(egl->startWindow(window, [](const gUnmanagedSurface &) { return false; }));
+		assert(egl->registerAsMain());
+	});
+	assert(testFramebufferIsLive() && TestFramebuffer::getInstance() == retained);
+	assert(gMainDC::getInstance(current) == 0 && current.operator->() == egl.operator->());
+	current = nullptr;
+	rc.invoke([&]() {
+		assert(egl->stop());
+		assert(egl->unregisterAsMain());
+	});
+	assert(testFramebufferIsLive() && TestFramebuffer::getInstance() == retained);
+	assert(gMainDC::getInstance(current) == -1);
+}
+
 void testFramebufferRegistration(gRC &rc, gPixmap *pixmap, INativeWindowProvider &window)
 {
 	assert(!gAccel::getInstance());
@@ -45,24 +78,7 @@ void testFramebufferRegistration(gRC &rc, gPixmap *pixmap, INativeWindowProvider
 	}
 	{
 		ePtr<IsolatedgFBDC> framebuffer = new IsolatedgFBDC(false);
-		assert(TestFramebuffer::live() == 1 && TestFramebuffer::getInstance());
-		TestFramebuffer *retained = TestFramebuffer::getInstance();
-		assert(gMainDC::getInstance(current) == -1);
-		ePtr<gEGLDC> egl = new gEGLDC(pixmap);
-		rc.invoke([&]() {
-			assert(egl->startWindow(window, [](const gUnmanagedSurface &) { return false; }));
-			assert(egl->registerAsMain());
-		});
-		assert(TestFramebuffer::live() == 1 && TestFramebuffer::getInstance() == retained);
-		assert(gMainDC::getInstance(current) == 0 && current.operator->() == egl.operator->());
-		current = nullptr;
-		rc.invoke([&]() {
-			assert(egl->stop());
-			assert(egl->unregisterAsMain());
-		});
-		assert(TestFramebuffer::live() == 1 && TestFramebuffer::getInstance() == retained);
-		assert(gMainDC::getInstance(current) == -1);
-		egl = nullptr;
+		testEglWithRetainedFramebuffer(rc, pixmap, window);
 		framebuffer = nullptr;
 		assert(TestFramebuffer::live() == 0);
 	}

@@ -1,6 +1,7 @@
 #include <lib/base/init.h>
 #include <lib/base/init_num.h>
 #include <lib/gdi/grc.h>
+#include <lib/gdi/gmaindc.h>
 
 #include <cassert>
 #include <cstdio>
@@ -10,6 +11,9 @@
 #endif
 
 void testEglNative(gRC &rc);
+void testInitializedFramebufferWithEgl(gRC &rc);
+gMainDC *createRetainedFramebufferForTest();
+bool testFramebufferIsLive();
 
 namespace
 {
@@ -29,25 +33,65 @@ struct MockPrerequisite
 		prerequisiteActive = false;
 	}
 };
+
+struct RetainedFramebufferPrerequisite
+{
+	ePtr<gMainDC> framebuffer;
+
+	RetainedFramebufferPrerequisite() : framebuffer(createRetainedFramebufferForTest())
+	{
+		assert(testFramebufferIsLive() && !gRC::getInstance());
+	}
+
+	~RetainedFramebufferPrerequisite()
+	{
+		assert(testFramebufferIsLive() && !gRC::getInstance());
+	}
+};
 }
 
 void testIsolatedGraphicsInit()
 {
-	assert(!gRC::getInstance() && !prerequisiteActive);
-	eAutoInitP0<MockPrerequisite> prerequisite(eAutoInitNumbers::graphic - 1, "mock prerequisite");
-	eAutoInitPtr<gRC> render(eAutoInitNumbers::graphic, "isolated gRC");
-	eInit init;
+	{
+		assert(!gRC::getInstance() && !prerequisiteActive);
+		eAutoInitP0<MockPrerequisite> prerequisite(eAutoInitNumbers::graphic - 1, "mock prerequisite");
+		eAutoInitPtr<gRC> render(eAutoInitNumbers::graphic, "isolated gRC");
+		eInit init;
 
-	eInit::setRunlevel(eAutoInitNumbers::graphic - 1);
-	assert(prerequisiteActive && !gRC::getInstance());
-	eInit::setRunlevel(eAutoInitNumbers::graphic);
-	gRC *rc = gRC::getInstance();
-	assert(prerequisiteActive && rc);
-	testEglNative(*rc);
+		eInit::setRunlevel(eAutoInitNumbers::graphic - 1);
+		assert(prerequisiteActive && !gRC::getInstance());
+		eInit::setRunlevel(eAutoInitNumbers::graphic);
+		gRC *rc = gRC::getInstance();
+		assert(prerequisiteActive && rc);
+		testEglNative(*rc);
 
-	eInit::setRunlevel(eAutoInitNumbers::graphic - 1);
-	assert(prerequisiteActive && !gRC::getInstance());
-	eInit::setRunlevel(-1);
-	assert(!prerequisiteActive && !gRC::getInstance());
-	std::fprintf(stderr, "[EGL test] isolated eInit and real gRC lifecycle passed\n");
+		eInit::setRunlevel(eAutoInitNumbers::graphic - 1);
+		assert(prerequisiteActive && !gRC::getInstance());
+		eInit::setRunlevel(-1);
+		assert(!prerequisiteActive && !gRC::getInstance());
+		std::fprintf(stderr, "[EGL test] isolated eInit and real gRC lifecycle passed\n");
+	}
+
+	{
+		eAutoInitP0<RetainedFramebufferPrerequisite> prerequisite(
+			eAutoInitNumbers::graphic - 1, "retained framebuffer with simulated device");
+		eAutoInitPtr<gRC> render(eAutoInitNumbers::graphic, "isolated gRC");
+		eInit init;
+		ePtr<gMainDC> current;
+
+		eInit::setRunlevel(eAutoInitNumbers::graphic - 1);
+		assert(testFramebufferIsLive() && !gRC::getInstance());
+		assert(gMainDC::getInstance(current) == -1);
+		eInit::setRunlevel(eAutoInitNumbers::graphic);
+		gRC *rc = gRC::getInstance();
+		assert(testFramebufferIsLive() && rc);
+		testInitializedFramebufferWithEgl(*rc);
+
+		eInit::setRunlevel(eAutoInitNumbers::graphic - 1);
+		assert(testFramebufferIsLive() && !gRC::getInstance());
+		assert(gMainDC::getInstance(current) == -1);
+		eInit::setRunlevel(-1);
+		assert(!testFramebufferIsLive() && !gRC::getInstance());
+		std::fprintf(stderr, "[EGL test] isolated initialized framebuffer and EGL lifecycle passed\n");
+	}
 }

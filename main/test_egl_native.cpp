@@ -39,6 +39,7 @@
 void testTuxtxtWrapper(eApplication &app, const std::function<void()> &suspend,
 	const std::function<void()> &resume, const std::function<void()> &whileOpen);
 void testFramebufferRegistration(gRC &rc, gPixmap *pixmap, INativeWindowProvider &window);
+void testEglWithRetainedFramebuffer(gRC &rc, gPixmap *pixmap, INativeWindowProvider &window);
 
 namespace
 {
@@ -532,6 +533,19 @@ void testSupervisedStartup(gRC &rc, const char *scenario)
 	std::fprintf(stderr, "[EGL selected] stopped cleanly\n");
 	std::fflush(stderr);
 }
+}
+
+void testInitializedFramebufferWithEgl(gRC &rc)
+{
+	Display *anchor = XOpenDisplay(nullptr);
+	assert(anchor);
+	std::vector<uint32_t> pixels(16 * 16, 0);
+	gUnmanagedSurface surface(16, 16, 32);
+	surface.data = pixels.data();
+	ePtr<gPixmap> pixmap = new gPixmap(&surface);
+	X11TestWindow window;
+	testEglWithRetainedFramebuffer(rc, pixmap, window);
+	XCloseDisplay(anchor);
 }
 
 void testEglNative(gRC &rc)
