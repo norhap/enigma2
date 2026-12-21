@@ -136,6 +136,46 @@ public:
 	void setResolution(int, int, int) override {}
 };
 
+// Test-only model; this does not implement teletext or framebuffer ownership.
+class TestVisualTeletext
+{
+	enum class State { ready, open, failed };
+	gEGLDC &m_dc;
+	INativeWindowProvider &m_provider;
+	std::function<bool(const gUnmanagedSurface &)> m_fallback;
+	std::function<bool()> m_open;
+	std::function<bool()> m_close;
+	State m_state = State::ready;
+
+public:
+	TestVisualTeletext(gEGLDC &dc, INativeWindowProvider &provider,
+		std::function<bool(const gUnmanagedSurface &)> fallback,
+		std::function<bool()> open, std::function<bool()> close)
+		: m_dc(dc), m_provider(provider), m_fallback(fallback), m_open(open), m_close(close) {}
+
+	bool open()
+	{
+		if (m_state != State::ready)
+			return false;
+		m_state = State::failed;
+		if (!m_dc.stop() || !m_open())
+			return false;
+		m_state = State::open;
+		return true;
+	}
+
+	bool close()
+	{
+		if (m_state != State::open)
+			return false;
+		m_state = State::failed;
+		if (!m_close() || !m_dc.startWindow(m_provider, m_fallback))
+			return false;
+		m_state = State::ready;
+		return true;
+	}
+};
+
 // Test-only bootstrap. Selection is serialized before any desktop consumer.
 class TestStartupSelection
 {
@@ -831,6 +871,93 @@ void testEglNative(gRC &rc)
 		ePtr<gMainDC> current;
 		assert(gMainDC::getInstance(current) == -1);
 		std::fprintf(stderr, "[EGL test] simulated visual suspension passed\n");
+	}
+	{
+		ePtr<gEGLDC> visual = new gEGLDC(pixmap);
+		X11TestWindow window;
+		window.allowFallback = false;
+		int fallbackCalls = 0, opens = 0, closes = 0;
+		bool externalOpen = false, failOpen = false, failClose = false;
+		auto fallback = [&](const gUnmanagedSurface &) {
+			++fallbackCalls;
+			return false;
+		};
+		auto open = [&]() {
+			++opens;
+			assert(!externalOpen && visual->islocked());
+			if (failOpen)
+				return false;
+			externalOpen = true;
+			return true;
+		};
+		auto close = [&]() {
+			++closes;
+			assert(externalOpen && visual->islocked());
+			if (failClose)
+				return false;
+			externalOpen = false;
+			return true;
+		};
+		rc.invoke([&]() {
+			assert(visual->startWindow(window, fallback));
+			TestVisualTeletext teletext(*visual, window, fallback, open, close);
+			assert(!teletext.close());
+			assert(teletext.open());
+			assert(!teletext.open());
+			assert(opens == 1 && closes == 0 && externalOpen);
+			assert(teletext.close());
+			assert(!teletext.close());
+			assert(opens == 1 && closes == 1 && !externalOpen);
+			assert(!visual->islocked() && fallbackCalls == 0);
+		});
+		{
+			gPainter painter(visual);
+			painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+			painter.setForegroundColor(gRGB(0, 0, 255));
+			painter.fill(eRect(0, 0, 16, 16));
+			painter.flush();
+		}
+		rc.invoke([&]() {
+			assert(visual->isPresentingEGL());
+			window.checkColor(false);
+			window.failSuspend = true;
+			TestVisualTeletext failedStop(*visual, window, fallback, open, close);
+			assert(!failedStop.open());
+			assert(!failedStop.open() && !failedStop.close());
+			assert(opens == 1 && closes == 1 && !externalOpen);
+			assert(visual->islocked());
+			assert(visual->stop());
+			assert(visual->startWindow(window, fallback));
+
+			failOpen = true;
+			TestVisualTeletext failedOpen(*visual, window, fallback, open, close);
+			assert(!failedOpen.open());
+			assert(!failedOpen.close() && visual->islocked());
+			assert(opens == 2 && closes == 1 && !externalOpen);
+			failOpen = false;
+			assert(visual->startWindow(window, fallback));
+
+			TestVisualTeletext failedClose(*visual, window, fallback, open, close);
+			assert(failedClose.open());
+			failClose = true;
+			const int initBeforeClose = window.initCalls;
+			assert(!failedClose.close());
+			assert(!failedClose.close() && visual->islocked());
+			assert(window.initCalls == initBeforeClose && externalOpen);
+			failClose = false;
+			assert(close());
+			assert(visual->startWindow(window, fallback));
+
+			TestVisualTeletext failedRestart(*visual, window, fallback, open, close);
+			assert(failedRestart.open());
+			window.failInit = true;
+			assert(!failedRestart.close());
+			assert(!failedRestart.close() && !externalOpen && visual->islocked());
+			assert(fallbackCalls == 0);
+			window.failInit = false;
+			assert(visual->stop());
+		});
+		std::fprintf(stderr, "[EGL test] simulated teletext coordination passed\n");
 	}
 	testStartupSelection(rc, pixmap);
 	testStartupChannel(rc, pixmap);

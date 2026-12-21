@@ -219,6 +219,10 @@ then restarts EGL while keeping the main-DC registration. It checks stale and
 blocked drawing, without granting framebuffer fallback. Unlike the inspected
 OpenATV implementation, this test stops and recreates the EGL context; it does
 not exercise teletext or establish Vu+ compositor behavior.
+An additional test-only coordination model simulates opening and closing an
+external UI and checks that failures prevent subsequent transitions or an
+unsafe restart. It does not call the real teletext wrapper or implement
+framebuffer ownership; explicit cleanup in the test is simulated recovery.
 An X11 test models a teletext worker that either closes a pipe descriptor or
 returns without closing it. The experimental handover restarts EGL only when
 the test's simulated release callback confirms closure; it rejects the leaked
