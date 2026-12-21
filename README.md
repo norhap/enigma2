@@ -101,6 +101,10 @@ An X11 test-only startup selector models choosing the simulated framebuffer or
 EGL before publishing the main DC. It checks an existing-DC conflict before
 opening an EGL window, draws through a selected EGL DC, and rejects a failed
 startup with uncertain cleanup without constructing a framebuffer successor.
+It also checks that selecting EGL does not report readiness before the first
+successful frame, that a later presentation failure revokes readiness before
+the failure notification, and that failure on the first frame reports no
+readiness. Both presentation failures suspend drawing without fallback.
 The model does not exercise `eInit`, the real framebuffer, teletext, or
 concurrent consumers; it is not connected to application startup.
 Real startup has an additional ordering constraint: `eMain` advances the

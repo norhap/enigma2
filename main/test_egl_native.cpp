@@ -142,10 +142,12 @@ class TestStartupSelection
 	bool m_attempted = false;
 
 public:
+	enum class Event { ready, notReady, presentationFailure };
 	ePtr<TestMainDC> framebuffer;
 	ePtr<gEGLDC> egl;
 	bool cleanupSucceeded = true;
 	int fallbackCalls = 0;
+	std::vector<Event> events;
 
 	bool select(bool useEgl, gRC &rc, gPixmap *pixmap, X11TestWindow &window)
 	{
@@ -160,6 +162,13 @@ public:
 			return true;
 		}
 		egl = new gEGLDC(pixmap);
+		assert(egl->setReadinessObserver([this](bool ready) {
+			events.push_back(ready ? Event::ready : Event::notReady);
+		}));
+		assert(egl->setPresentationFailureObserver([this]() {
+			events.push_back(Event::presentationFailure);
+		}));
+		assert(egl->setSuspendOnPresentationFailure(true));
 		bool selected = false;
 		rc.invoke([&]() {
 			const bool started = egl->startWindow(window, [&](const gUnmanagedSurface &) {
@@ -206,6 +215,7 @@ void testStartupSelection(gRC &rc, gPixmap *pixmap)
 		assert(startup.select(true, rc, pixmap, window));
 		assert(!startup.framebuffer && startup.fallbackCalls == 0);
 		assert(gMainDC::getInstance(current) == 0 && current.operator->() == startup.egl.operator->());
+		assert(!startup.egl->isPresentingEGL() && startup.events.empty());
 		{
 			eWidget root(nullptr);
 			eWidgetDesktop desktop(eSize(16, 16));
@@ -217,7 +227,20 @@ void testStartupSelection(gRC &rc, gPixmap *pixmap)
 			desktop.paint();
 			rc.invoke([&]() {
 				assert(startup.egl->isPresentingEGL());
+				assert(startup.events.size() == 1 && startup.events[0] == TestStartupSelection::Event::ready);
 				window.checkColor(true);
+				glEnable(0);
+			});
+			{
+				gPainter painter(startup.egl);
+				painter.flush();
+			}
+			rc.invoke([&]() {
+				assert(!startup.egl->isPresentingEGL() && startup.egl->islocked());
+				assert(startup.events.size() == 3);
+				assert(startup.events[1] == TestStartupSelection::Event::notReady);
+				assert(startup.events[2] == TestStartupSelection::Event::presentationFailure);
+				assert(startup.fallbackCalls == 0 && !startup.framebuffer);
 			});
 		}
 		current = nullptr;
@@ -225,6 +248,34 @@ void testStartupSelection(gRC &rc, gPixmap *pixmap)
 			assert(startup.egl->stop());
 			assert(startup.egl->unregisterAsMain());
 		});
+		assert(startup.events.size() == 3);
+		startup.egl = nullptr;
+		assert(gMainDC::getInstance(current) == -1);
+	}
+	{
+		X11TestWindow window;
+		TestStartupSelection startup;
+		assert(startup.select(true, rc, pixmap, window));
+		assert(startup.events.empty() && !startup.egl->isPresentingEGL());
+		rc.invoke([&]() { glEnable(0); });
+		{
+			gPainter painter(startup.egl);
+			painter.flush();
+		}
+		rc.invoke([&]() {
+			assert(!startup.egl->isPresentingEGL() && startup.egl->islocked());
+			assert(startup.events.size() == 1);
+			assert(startup.events[0] == TestStartupSelection::Event::presentationFailure);
+			assert(startup.fallbackCalls == 0 && !startup.framebuffer);
+		});
+		assert(gMainDC::getInstance(current) == 0 && current.operator->() == startup.egl.operator->());
+		assert(!startup.select(false, rc, pixmap, window));
+		current = nullptr;
+		rc.invoke([&]() {
+			assert(startup.egl->stop());
+			assert(startup.egl->unregisterAsMain());
+		});
+		assert(startup.events.size() == 1);
 		startup.egl = nullptr;
 		assert(gMainDC::getInstance(current) == -1);
 	}
