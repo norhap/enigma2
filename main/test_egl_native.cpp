@@ -190,7 +190,7 @@ class TestStartupSelection
 	bool m_attempted = false;
 
 public:
-	enum class Event { ready, notReady, presentationFailure };
+	enum class Event { ready, notReady, presentationFailure, resolutionFailure };
 	ePtr<TestMainDC> framebuffer;
 	ePtr<gEGLDC> egl;
 	bool cleanupSucceeded = true;
@@ -223,6 +223,14 @@ public:
 		}));
 		assert(egl->setPresentationFailureObserver([this]() {
 			events.push_back(Event::presentationFailure);
+			if (channel) {
+				if (!channel->notifyFatal())
+					notificationFailed = true;
+				stopSignal->requestOrExit();
+			}
+		}));
+		assert(egl->setResolutionFailureObserver([this]() {
+			events.push_back(Event::resolutionFailure);
 			if (channel) {
 				if (!channel->notifyFatal())
 					notificationFailed = true;
@@ -436,6 +444,53 @@ void testStartupChannel(gRC &rc, gPixmap *pixmap)
 		assert(stopSignal.consume());
 		startup.egl = nullptr;
 		channel.close();
+		assert(close(acknowledgment[1]) == 0);
+	}
+	for (int scenario = 0; scenario < 3; ++scenario) {
+		const bool presented = scenario == 1;
+		const bool closedChannel = scenario == 2;
+		int sockets[2], acknowledgment[2];
+		assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0);
+		assert(pipe(acknowledgment) == 0);
+		gEGLTrialChannel channel;
+		gEGLTrialStopSignal stopSignal;
+		assert(channel.adopt(sockets[1], acknowledgment[0]) && stopSignal.init());
+		X11TestWindow window;
+		TestStartupSelection startup;
+		startup.channel = &channel;
+		startup.stopSignal = &stopSignal;
+		assert(startup.select(true, rc, pixmap, window));
+		if (closedChannel)
+			assert(close(sockets[0]) == 0);
+		unsigned char event = 0xff;
+		if (presented) {
+			{
+				gPainter painter(startup.egl);
+				painter.flush();
+			}
+			rc.invoke([&]() { assert(startup.egl->isPresentingEGL()); });
+			assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x01);
+		}
+		ePtr<gMainDC> current;
+		assert(gMainDC::getInstance(current) == 0);
+		current->setResolution(32, 16, 32);
+		assert(startup.egl->islocked() && !startup.egl->isPresentingEGL());
+		if (presented)
+			assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x00);
+		if (!closedChannel)
+			assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x02);
+		assert(stopSignal.consume() && startup.notificationFailed == closedChannel);
+		current->setResolution(16, 16, 32);
+		assert(!stopSignal.consume());
+		current = nullptr;
+		rc.invoke([&]() {
+			assert(startup.egl->stop());
+			assert(startup.egl->unregisterAsMain());
+		});
+		startup.egl = nullptr;
+		channel.close();
+		if (!closedChannel)
+			assert(close(sockets[0]) == 0);
 		assert(close(acknowledgment[1]) == 0);
 	}
 	ePtr<gMainDC> current;
@@ -2212,7 +2267,13 @@ void testEglNative(gRC &rc, bool testWrapper)
 		ePtr<gEGLDC> fixed = new gEGLDC(pixmap);
 		X11TestWindow fixedWindow;
 		std::vector<bool> fixedReadiness;
+		int resolutionFailures = 0;
 		assert(fixed->setReadinessObserver([&](bool ready) { fixedReadiness.push_back(ready); }));
+		assert(fixed->setResolutionFailureObserver([&]() {
+			++resolutionFailures;
+			assert(fixed->islocked() && !fixed->isPresentingEGL());
+			assert(fixedReadiness.size() == 2 && !fixedReadiness[1]);
+		}));
 		rc.invoke([&]() { assert(fixed->startWindow(fixedWindow, dcFallback)); });
 		{
 			gPainter painter(fixed);
@@ -2229,7 +2290,9 @@ void testEglNative(gRC &rc, bool testWrapper)
 			assert(!fixed->requestFixedResolution(mode[0], mode[1], mode[2]));
 			assert(fixed->islocked() && !fixed->isPresentingEGL());
 			assert(fixedReadiness.size() == 2 && !fixedReadiness[1]);
+			assert(resolutionFailures == 1 && !fixed->setResolutionFailureObserver({}));
 			assert(!fixed->requestFixedResolution(16, 16, 32));
+			assert(resolutionFailures == 1);
 			assert(!fixed->retryFallback());
 		});
 		stale.setForegroundColor(gRGB(0, 0, 255));

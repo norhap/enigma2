@@ -376,6 +376,10 @@ invalid mode revokes readiness and permanently suspends that DC; its caller must
 stop the trial instead of resizing the desktop. The `gMainDC` resolution method
 routes requests to this gate on the render thread. Tests exercise it with an
 isolated main DC and supervisor cancellation, not real startup or skin changes.
+An optional resolution-failure observer is called once after drawing is
+suspended, including before the first frame; the caller must arrange trial
+termination. A test connects it to a fatal supervisor notification and a local
+stop signal. This observer is not connected to production startup.
 `stopForFramebuffer()` checks native
 display release after teardown and blocks EGL restart until
 `finishFramebufferHandover()` is called on the render thread. Neither call

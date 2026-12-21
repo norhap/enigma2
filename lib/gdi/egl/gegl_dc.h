@@ -21,6 +21,7 @@ class gEGLDC : public gMainDC
 	std::atomic<PresentationState> m_presentationState{PresentationState::unavailable};
 	std::function<void(bool)> m_readinessObserver;
 	std::function<void()> m_presentationFailureObserver;
+	std::function<void()> m_resolutionFailureObserver;
 	bool m_readinessReported = false;
 	bool m_active = false;
 	bool m_resolutionRejected = false;
@@ -56,6 +57,9 @@ public:
 	// Called on the render thread after readiness is revoked and before EGL
 	// fallback cleanup. It must not re-enter the DC, block or throw.
 	bool setPresentationFailureObserver(std::function<void()> observer);
+	// Called once on the render thread after an unsupported resolution revokes
+	// readiness and suspends drawing. It must not re-enter the DC, block or throw.
+	bool setResolutionFailureObserver(std::function<void()> observer);
 	// Opt in before startup. A failed EGL presentation permanently suspends this
 	// DC without cleanup or fallback; the caller must stop it on the render thread.
 	bool setSuspendOnPresentationFailure(bool enabled);

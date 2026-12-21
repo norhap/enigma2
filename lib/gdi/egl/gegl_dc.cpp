@@ -77,6 +77,16 @@ bool gEGLDC::setPresentationFailureObserver(std::function<void()> observer)
 	return true;
 }
 
+bool gEGLDC::setResolutionFailureObserver(std::function<void()> observer)
+{
+	if (m_active || m_framebufferHandover || m_resolutionRejected) {
+		eWarning("[gEGLDC] cannot change resolution failure observer while active or rejected");
+		return false;
+	}
+	m_resolutionFailureObserver = std::move(observer);
+	return true;
+}
+
 bool gEGLDC::setSuspendOnPresentationFailure(bool enabled)
 {
 	if (m_active || m_framebufferHandover || m_presentationFailureSuspended) {
@@ -190,6 +200,8 @@ bool gEGLDC::requestFixedResolution(int width, int height, int bpp)
 	reportReadiness(false);
 	suspendDrawing();
 	eWarning("[gEGLDC] resolution %dx%dx%d requires stopping the EGL trial", width, height, bpp);
+	if (m_resolutionFailureObserver)
+		m_resolutionFailureObserver();
 	return false;
 }
 
