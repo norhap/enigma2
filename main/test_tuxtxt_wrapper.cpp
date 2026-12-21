@@ -18,6 +18,10 @@
 #error "Teletext wrapper tests require assertions"
 #endif
 
+class TestFramebuffer;
+TestFramebuffer *testLockRetainedFramebuffer();
+void testUnlockRetainedFramebuffer(TestFramebuffer *framebuffer);
+
 namespace
 {
 enum class Event { framebufferLock, lcdLock, uiStart, uiEnd, lcdUnlock, lcdUpdate, framebufferUnlock, closed };
@@ -30,6 +34,8 @@ bool finishWorker = false;
 std::thread::id workerThread;
 std::function<void()> suspendEgl;
 std::function<void()> resumeEgl;
+bool useRetainedFramebuffer = false;
+TestFramebuffer *lockedFramebuffer = nullptr;
 thread_local bool failThreadCreation = false;
 
 void record(Event event)
@@ -64,12 +70,21 @@ int TestTuxtxtFramebuffer::lock()
 	if (failLock)
 		return -1;
 	suspendEgl();
+	if (useRetainedFramebuffer) {
+		assert(!lockedFramebuffer);
+		lockedFramebuffer = testLockRetainedFramebuffer();
+	}
 	return 1;
 }
 
 void TestTuxtxtFramebuffer::unlock()
 {
 	record(Event::framebufferUnlock);
+	if (useRetainedFramebuffer) {
+		assert(lockedFramebuffer);
+		testUnlockRetainedFramebuffer(lockedFramebuffer);
+		lockedFramebuffer = nullptr;
+	}
 	resumeEgl();
 }
 
@@ -115,9 +130,12 @@ extern "C" void test_tuxtxt_close() {}
 extern "C" void test_tuxtxt_handlePressedKey(int) {}
 
 void testTuxtxtWrapper(eApplication &app, const std::function<void()> &suspend,
-	const std::function<void()> &resume, const std::function<void()> &whileOpen)
+	const std::function<void()> &resume, const std::function<void()> &whileOpen,
+	bool shareRetainedFramebuffer)
 {
 	assert(suspend && resume && whileOpen);
+	assert(!lockedFramebuffer && !useRetainedFramebuffer);
+	useRetainedFramebuffer = shareRetainedFramebuffer;
 	suspendEgl = suspend;
 	resumeEgl = resume;
 	const bool initializePython = !Py_IsInitialized();
@@ -182,5 +200,7 @@ void testTuxtxtWrapper(eApplication &app, const std::function<void()> &suspend,
 		Py_Finalize();
 	suspendEgl = {};
 	resumeEgl = {};
+	assert(!lockedFramebuffer);
+	useRetainedFramebuffer = false;
 	std::fprintf(stderr, "[EGL test] real teletext wrapper with simulated devices passed\n");
 }

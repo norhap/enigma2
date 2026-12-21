@@ -15,6 +15,7 @@ class TestFramebuffer
 	std::vector<unsigned char> m_data;
 	fb_cmap m_cmap = {};
 	uint16_t m_red[256] = {}, m_green[256] = {}, m_blue[256] = {}, m_trans[256] = {};
+	bool m_locked = false;
 	static TestFramebuffer *m_instance;
 	static int m_live;
 public:
@@ -35,8 +36,10 @@ public:
 	int waitVSync() { return 0; }
 	void blit() {}
 	int blitChecked() { return 0; }
-	bool supportsEGLFallback32() const { return true; }
-	int islocked() { return 0; }
+	bool supportsEGLFallback32() const { return !m_locked; }
+	int lock() { if (m_locked) return -1; m_locked = true; return 1; }
+	void unlock() { m_locked = false; }
+	int islocked() const { return m_locked; }
 };
 
 template <typename T> class TestNoAutoInitPtr

@@ -27,6 +27,7 @@ TestFramebuffer::TestFramebuffer() : m_data(720 * 576 * 4), lfb(m_data.data())
 
 TestFramebuffer::~TestFramebuffer()
 {
+	assert(!islocked());
 	--m_live;
 }
 
@@ -39,6 +40,26 @@ gMainDC *createRetainedFramebufferForTest()
 bool testFramebufferIsLive()
 {
 	return TestFramebuffer::live() == 1 && TestFramebuffer::getInstance();
+}
+
+bool testRetainedFramebufferIsLocked()
+{
+	return testFramebufferIsLive() && TestFramebuffer::getInstance()->islocked();
+}
+
+TestFramebuffer *testLockRetainedFramebuffer()
+{
+	assert(testFramebufferIsLive());
+	TestFramebuffer *framebuffer = TestFramebuffer::getInstance();
+	assert(framebuffer->lock() >= 0);
+	return framebuffer;
+}
+
+void testUnlockRetainedFramebuffer(TestFramebuffer *framebuffer)
+{
+	assert(testFramebufferIsLive() && framebuffer == TestFramebuffer::getInstance());
+	assert(framebuffer->islocked());
+	framebuffer->unlock();
 }
 
 void testEglWithRetainedFramebuffer(gRC &rc, gPixmap *pixmap, INativeWindowProvider &window)

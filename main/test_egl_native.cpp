@@ -37,10 +37,12 @@
 #endif
 
 void testTuxtxtWrapper(eApplication &app, const std::function<void()> &suspend,
-	const std::function<void()> &resume, const std::function<void()> &whileOpen);
+	const std::function<void()> &resume, const std::function<void()> &whileOpen,
+	bool shareRetainedFramebuffer);
 void testFramebufferRegistration(gRC &rc, gPixmap *pixmap, INativeWindowProvider &window);
 void testEglWithRetainedFramebuffer(gRC &rc, gPixmap *pixmap, INativeWindowProvider &window);
 bool testFramebufferIsLive();
+bool testRetainedFramebufferIsLocked();
 
 namespace
 {
@@ -566,6 +568,8 @@ static void testVisualTeletextWrapper(gRC &rc, gPixmap *pixmap,
 	rc.invoke([&]() { window.checkColor(true); });
 	auto suspend = [&]() {
 		checkFramebuffer();
+		if (retainedFramebuffer)
+			assert(!testRetainedFramebufferIsLocked());
 		rc.invoke([&]() {
 			assert(visual->stop());
 			assert(!window.allowsFramebufferFallback());
@@ -574,6 +578,8 @@ static void testVisualTeletextWrapper(gRC &rc, gPixmap *pixmap,
 	};
 	auto resume = [&]() {
 		checkFramebuffer();
+		if (retainedFramebuffer)
+			assert(!testRetainedFramebufferIsLocked());
 		rc.invoke([&]() {
 			assert(visual->startWindow(window, fallback));
 			++resumptions;
@@ -581,6 +587,8 @@ static void testVisualTeletextWrapper(gRC &rc, gPixmap *pixmap,
 	};
 	auto whileOpen = [&]() {
 		checkFramebuffer();
+		if (retainedFramebuffer)
+			assert(testRetainedFramebufferIsLocked());
 		assert(visual->islocked());
 		ePtr<gMainDC> current;
 		assert(gMainDC::getInstance(current) == 0 && current.operator->() == visual.operator->());
@@ -593,9 +601,11 @@ static void testVisualTeletextWrapper(gRC &rc, gPixmap *pixmap,
 		++openChecks;
 	};
 	assert(eApp);
-	testTuxtxtWrapper(*eApp, suspend, resume, whileOpen);
+	testTuxtxtWrapper(*eApp, suspend, resume, whileOpen, retainedFramebuffer);
 	assert(suspensions == 3 && resumptions == 3 && openChecks == 2 && fallbackCalls == 0);
 	checkFramebuffer();
+	if (retainedFramebuffer)
+		assert(!testRetainedFramebufferIsLocked());
 	{
 		gPainter painter(visual);
 		painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
@@ -614,7 +624,7 @@ static void testVisualTeletextWrapper(gRC &rc, gPixmap *pixmap,
 	checkFramebuffer();
 	std::fprintf(stderr, "[EGL test] teletext wrapper with simulated EGL coordination passed\n");
 	if (retainedFramebuffer)
-		std::fprintf(stderr, "[EGL test] retained framebuffer and teletext wrapper lifecycle passed\n");
+		std::fprintf(stderr, "[EGL test] shared simulated framebuffer teletext lifecycle passed\n");
 }
 
 void testInitializedFramebufferWithEgl(gRC &rc)

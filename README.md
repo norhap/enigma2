@@ -165,9 +165,10 @@ An isolated initializer test also constructs the non-published `gFBDC` with
 that simulated device at `graphic-1`, starts a real `gRC` at `graphic`, and
 registers and stops an X11 EGL DC before stopping `gRC` and the framebuffer.
 While that framebuffer is retained, the real teletext wrapper is also exercised
-with its own simulated framebuffer and LCD. Test-only callbacks suspend and
-resume the X11 EGL DC; the framebuffer devices used by the two fixtures are
-separate simulations, not a shared physical device.
+with a simulated LCD. Its test-only framebuffer adapter locks and unlocks the
+same simulated framebuffer owned by the isolated `gFBDC`, while callbacks
+suspend and resume the X11 EGL DC. The simulated lock does not perform device
+I/O or establish physical ownership.
 This tests an explicit test-only lifecycle, not application startup, real font
 initialization, real teletext, or a receiver's native provider.
 The intended integration should retain teletext in an experimental EGL image,
