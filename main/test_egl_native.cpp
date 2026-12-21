@@ -148,6 +148,9 @@ public:
 	bool cleanupSucceeded = true;
 	int fallbackCalls = 0;
 	std::vector<Event> events;
+	gEGLTrialChannel *channel = nullptr;
+	gEGLTrialStopSignal *stopSignal = nullptr;
+	bool notificationFailed = false;
 
 	bool select(bool useEgl, gRC &rc, gPixmap *pixmap, X11TestWindow &window)
 	{
@@ -162,11 +165,21 @@ public:
 			return true;
 		}
 		egl = new gEGLDC(pixmap);
+		assert(!channel || stopSignal);
 		assert(egl->setReadinessObserver([this](bool ready) {
 			events.push_back(ready ? Event::ready : Event::notReady);
+			if (channel && !channel->notify(ready)) {
+				notificationFailed = true;
+				stopSignal->requestOrExit();
+			}
 		}));
 		assert(egl->setPresentationFailureObserver([this]() {
 			events.push_back(Event::presentationFailure);
+			if (channel) {
+				if (!channel->notifyFatal())
+					notificationFailed = true;
+				stopSignal->requestOrExit();
+			}
 		}));
 		assert(egl->setSuspendOnPresentationFailure(true));
 		bool selected = false;
@@ -295,6 +308,90 @@ void testStartupSelection(gRC &rc, gPixmap *pixmap)
 		startup.egl = nullptr;
 		assert(gMainDC::getInstance(current) == -1);
 	}
+}
+
+void testStartupChannel(gRC &rc, gPixmap *pixmap)
+{
+	using Ack = gEGLTrialChannel::Acknowledgment;
+	{
+		int sockets[2], acknowledgment[2];
+		assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0);
+		assert(pipe(acknowledgment) == 0);
+		gEGLTrialChannel channel;
+		gEGLTrialStopSignal stopSignal;
+		assert(channel.adopt(sockets[1], acknowledgment[0]) && stopSignal.init());
+		X11TestWindow window;
+		TestStartupSelection startup;
+		startup.channel = &channel;
+		startup.stopSignal = &stopSignal;
+		assert(startup.select(true, rc, pixmap, window));
+		unsigned char event = 0xff;
+		assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == -1);
+		assert(errno == EAGAIN || errno == EWOULDBLOCK);
+		assert(channel.checkAcknowledgment() == Ack::pending);
+		{
+			gPainter painter(startup.egl);
+			painter.flush();
+		}
+		rc.invoke([&]() { assert(startup.egl->isPresentingEGL()); });
+		assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x01);
+		event = 0x06;
+		assert(write(acknowledgment[1], &event, 1) == 1);
+		assert(channel.checkAcknowledgment() == Ack::acknowledged);
+		rc.invoke([&]() { glEnable(0); });
+		{
+			gPainter painter(startup.egl);
+			painter.flush();
+		}
+		rc.invoke([&]() {
+			assert(startup.egl->islocked() && !startup.egl->isPresentingEGL());
+			assert(!startup.notificationFailed && startup.fallbackCalls == 0 && !startup.framebuffer);
+		});
+		assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x00);
+		assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x02);
+		assert(stopSignal.consume());
+		rc.invoke([&]() {
+			assert(startup.egl->stop());
+			assert(startup.egl->unregisterAsMain());
+		});
+		startup.egl = nullptr;
+		channel.close();
+		assert(close(sockets[0]) == 0 && close(acknowledgment[1]) == 0);
+	}
+	{
+		int sockets[2], acknowledgment[2];
+		assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0);
+		assert(pipe(acknowledgment) == 0);
+		gEGLTrialChannel channel;
+		gEGLTrialStopSignal stopSignal;
+		assert(channel.adopt(sockets[1], acknowledgment[0]) && stopSignal.init());
+		X11TestWindow window;
+		TestStartupSelection startup;
+		startup.channel = &channel;
+		startup.stopSignal = &stopSignal;
+		assert(startup.select(true, rc, pixmap, window));
+		assert(close(sockets[0]) == 0);
+		{
+			gPainter painter(startup.egl);
+			painter.flush();
+		}
+		rc.invoke([&]() {
+			assert(startup.egl->isPresentingEGL());
+			assert(startup.notificationFailed && startup.fallbackCalls == 0 && !startup.framebuffer);
+		});
+		assert(stopSignal.consume());
+		assert(!startup.select(false, rc, pixmap, window));
+		rc.invoke([&]() {
+			assert(startup.egl->stop());
+			assert(startup.egl->unregisterAsMain());
+		});
+		assert(stopSignal.consume());
+		startup.egl = nullptr;
+		channel.close();
+		assert(close(acknowledgment[1]) == 0);
+	}
+	ePtr<gMainDC> current;
+	assert(gMainDC::getInstance(current) == -1);
 }
 }
 
@@ -551,6 +648,7 @@ void testEglNative(gRC &rc)
 		assert(gMainDC::getInstance(current) == -1);
 	}
 	testStartupSelection(rc, pixmap);
+	testStartupChannel(rc, pixmap);
 	ePtr<gEGLDC> dc = new gEGLDC(pixmap);
 	std::vector<bool> readiness;
 	const char *trialContinuePath = std::getenv("E2EGL_TEST_TRIAL_CONTINUE");

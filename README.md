@@ -105,6 +105,11 @@ It also checks that selecting EGL does not report readiness before the first
 successful frame, that a later presentation failure revokes readiness before
 the failure notification, and that failure on the first frame reports no
 readiness. Both presentation failures suspend drawing without fallback.
+Another X11 fixture connects this simulated selection to the trial channel and
+a simulated peer: it checks readiness, acknowledgment, revocation and fatal
+event ordering, as well as a lost readiness channel requesting a stop. The
+fixture explicitly performs the stop; requesting it does not stop rendering,
+and this is not a test of the actual supervisor process or hardware release.
 The model does not exercise `eInit`, the real framebuffer, teletext, or
 concurrent consumers; it is not connected to application startup.
 Real startup has an additional ordering constraint: `eMain` advances the
