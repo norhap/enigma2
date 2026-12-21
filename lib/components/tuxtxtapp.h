@@ -8,15 +8,26 @@
 #include <lib/python/python.h>
 #include <lib/python/connections.h>
 
+#if defined(ENABLE_GLES_SHADERS) && !defined(SWIG)
+#include <lib/gdi/gmaindc.h>
+#endif
+
 class eTSMPEGDecoder;
 
 class eTuxtxtApp: private eThread, public sigc::trackable
 {
 #if defined(ENABLE_GLES_SHADERS) && !defined(SWIG)
 public:
-	enum class FramebufferRestoreStatus { notStarted, pending, lockFailed, noDetectedErrors, restoreFailed };
+	enum class FramebufferRestoreStatus {
+		notStarted, pending, lockFailed, noDetectedErrors, restoreFailed,
+		graphicsSuspendFailed, graphicsResumeFailed
+	};
 private:
 	FramebufferRestoreStatus m_framebufferRestoreStatus = FramebufferRestoreStatus::notStarted;
+	ePtr<gMainDC> m_visualMainDC;
+	bool m_visualTransition = false;
+	bool resumeVisualGraphics(bool framebufferRestored);
+	void finishVisualTransition();
 #endif
 #ifndef SWIG
 	int pid;

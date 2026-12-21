@@ -45,13 +45,14 @@ EGLPainterRegistry &eglPainterRegistry()
 	return registry;
 }
 
+}
+
 gEGLDC *findEGLDC(gDC *dc)
 {
 	auto &registry = eglPainterRegistry();
 	std::lock_guard<std::mutex> guard(registry.mutex);
 	auto it = registry.contexts.find(dc);
 	return it == registry.contexts.end() ? nullptr : it->second;
-}
 }
 
 void registerEGLDC(gEGLDC *dc)

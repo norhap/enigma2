@@ -14,6 +14,7 @@
 class gEGLDC : public gMainDC
 {
 	enum class PresentationState { unavailable, egl, fallback };
+	enum class TeletextState { idle, suspended, failed };
 
 	gEGLFallbackPresenter m_presenter;
 	std::atomic<std::uint64_t> m_drawingGeneration{1};
@@ -31,6 +32,7 @@ class gEGLDC : public gMainDC
 	std::thread::id m_mainRegistrationOwner;
 	INativeWindowProvider *m_mainRegistrationProvider = nullptr;
 	bool m_framebufferHandover = false;
+	TeletextState m_teletextState = TeletextState::idle;
 	std::thread::id m_handoverOwner;
 	INativeWindowProvider *m_provider = nullptr;
 	gUnmanagedSurface *m_surface = nullptr;
@@ -98,6 +100,10 @@ public:
 	// Call on the same thread, only after the external framebuffer user has
 	// released its lock; permits a subsequent startWindow() and redraw.
 	bool finishFramebufferHandover();
+	// Render thread only. Visual suspension does not confirm display ownership.
+	bool suspendForTeletext();
+	// A failed restoration prevents restart; success still requires a full redraw.
+	bool resumeAfterTeletext(bool framebufferRestored);
 	bool lastPresentSucceeded() const { return m_presentationState.load() != PresentationState::unavailable; }
 	bool usingFallback() const { return m_presentationState.load() == PresentationState::fallback; }
 	// True only after a successful EGL presentation, not startup or fallback.
@@ -111,3 +117,5 @@ public:
 
 void registerEGLDC(gEGLDC *dc);
 void unregisterEGLDC(gEGLDC *dc);
+// The caller must retain dc for the entire use of the returned pointer.
+gEGLDC *findEGLDC(gDC *dc);

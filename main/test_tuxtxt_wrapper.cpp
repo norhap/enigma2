@@ -163,17 +163,9 @@ void testTuxtxtWrapper(eApplication &app, const std::function<void()> &suspend,
 			++closed;
 		});
 
-		failLock = true;
-		assert(teletext.startUi() == 0);
-		assert(closed == 1);
-		assert(restoration.back() == RestoreStatus::lockFailed);
-		assert((events == std::vector<Event>{Event::framebufferLock, Event::closed}));
-		failLock = false;
-		events.clear();
-
 		failThreadCreation = true;
 		assert(teletext.startUi() == 0);
-		assert(!failThreadCreation && closed == 2);
+		assert(!failThreadCreation && closed == 1);
 		assert(restoration.back() == RestoreStatus::noDetectedErrors);
 		assert((events == std::vector<Event>{
 			Event::framebufferLock, Event::lcdLock, Event::lcdUnlock, Event::lcdUpdate,
@@ -195,15 +187,16 @@ void testTuxtxtWrapper(eApplication &app, const std::function<void()> &suspend,
 				assert((events == std::vector<Event>{Event::framebufferLock, Event::lcdLock, Event::uiStart}));
 			}
 			whileOpen();
+			assert(teletext.startUi() == -1);
 			{
 				std::lock_guard<std::mutex> guard(mutex);
 				finishWorker = true;
 			}
 			changed.notify_one();
 			const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-			while (closed != cycle + 3 && std::chrono::steady_clock::now() < deadline)
+			while (closed != cycle + 2 && std::chrono::steady_clock::now() < deadline)
 				app.iterate(50);
-			assert(closed == cycle + 3);
+			assert(closed == cycle + 2);
 			assert(restoration.back() == RestoreStatus::noDetectedErrors);
 			assert((events == std::vector<Event>{
 				Event::framebufferLock, Event::lcdLock, Event::uiStart, Event::uiEnd,
@@ -211,8 +204,22 @@ void testTuxtxtWrapper(eApplication &app, const std::function<void()> &suspend,
 			events.clear();
 		}
 	}
+	if (initializePython)
+		Py_Finalize();
+	suspendEgl = {};
+	resumeEgl = {};
+	assert(!lockedFramebuffer);
+	useRetainedFramebuffer = false;
+	std::fprintf(stderr, "[EGL test] real teletext wrapper with simulated devices passed\n");
+}
+
+void testTuxtxtRestoreFailure()
+{
+	assert(!lockedFramebuffer && !useRetainedFramebuffer);
+	const bool initializePython = !Py_IsInitialized();
+	if (initializePython)
+		Py_Initialize();
 	{
-		useRetainedFramebuffer = false;
 		IsolatedTuxtxtApp teletext;
 		using RestoreStatus = IsolatedTuxtxtApp::FramebufferRestoreStatus;
 		int closed = 0;
@@ -228,13 +235,57 @@ void testTuxtxtWrapper(eApplication &app, const std::function<void()> &suspend,
 		assert(closed == 1 && !failThreadCreation);
 		failRestoration = false;
 		events.clear();
-		useRetainedFramebuffer = shareRetainedFramebuffer;
 	}
 	if (initializePython)
 		Py_Finalize();
 	suspendEgl = {};
 	resumeEgl = {};
-	assert(!lockedFramebuffer);
-	useRetainedFramebuffer = false;
-	std::fprintf(stderr, "[EGL test] real teletext wrapper with simulated devices passed\n");
+}
+
+void testTuxtxtSuspendFailure()
+{
+	assert(!lockedFramebuffer && !useRetainedFramebuffer);
+	const bool initializePython = !Py_IsInitialized();
+	if (initializePython)
+		Py_Initialize();
+	{
+		IsolatedTuxtxtApp teletext;
+		using RestoreStatus = IsolatedTuxtxtApp::FramebufferRestoreStatus;
+		int closed = 0;
+		teletext.appClosed.connect([&]() {
+			++closed;
+			assert(teletext.framebufferRestoreStatus() == RestoreStatus::graphicsSuspendFailed);
+		});
+		assert(events.empty());
+		assert(teletext.startUi() == 0);
+		assert(closed == 1 && events.empty());
+	}
+	if (initializePython)
+		Py_Finalize();
+}
+
+void testTuxtxtLockFailure()
+{
+	assert(!lockedFramebuffer && !useRetainedFramebuffer);
+	const bool initializePython = !Py_IsInitialized();
+	if (initializePython)
+		Py_Initialize();
+	{
+		IsolatedTuxtxtApp teletext;
+		using RestoreStatus = IsolatedTuxtxtApp::FramebufferRestoreStatus;
+		int closed = 0;
+		teletext.appClosed.connect([&]() {
+			++closed;
+			assert(teletext.framebufferRestoreStatus() == RestoreStatus::lockFailed);
+			record(Event::closed);
+		});
+		failLock = true;
+		assert(teletext.startUi() == 0);
+		assert(closed == 1);
+		assert((events == std::vector<Event>{Event::framebufferLock, Event::closed}));
+		failLock = false;
+		events.clear();
+	}
+	if (initializePython)
+		Py_Finalize();
 }

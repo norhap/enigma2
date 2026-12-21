@@ -59,7 +59,7 @@ void gEGLDC::resumeDrawing()
 
 bool gEGLDC::setReadinessObserver(std::function<void(bool)> observer)
 {
-	if (m_active || m_framebufferHandover) {
+	if (m_active || m_framebufferHandover || m_teletextState != TeletextState::idle) {
 		eWarning("[gEGLDC] cannot change readiness observer while active");
 		return false;
 	}
@@ -69,7 +69,7 @@ bool gEGLDC::setReadinessObserver(std::function<void(bool)> observer)
 
 bool gEGLDC::setPresentationFailureObserver(std::function<void()> observer)
 {
-	if (m_active || m_framebufferHandover) {
+	if (m_active || m_framebufferHandover || m_teletextState != TeletextState::idle) {
 		eWarning("[gEGLDC] cannot change presentation failure observer while active");
 		return false;
 	}
@@ -79,7 +79,7 @@ bool gEGLDC::setPresentationFailureObserver(std::function<void()> observer)
 
 bool gEGLDC::setResolutionFailureObserver(std::function<void()> observer)
 {
-	if (m_active || m_framebufferHandover || m_resolutionRejected) {
+	if (m_active || m_framebufferHandover || m_teletextState != TeletextState::idle || m_resolutionRejected) {
 		eWarning("[gEGLDC] cannot change resolution failure observer while active or rejected");
 		return false;
 	}
@@ -89,7 +89,7 @@ bool gEGLDC::setResolutionFailureObserver(std::function<void()> observer)
 
 bool gEGLDC::setSuspendOnPresentationFailure(bool enabled)
 {
-	if (m_active || m_framebufferHandover || m_presentationFailureSuspended) {
+	if (m_active || m_framebufferHandover || m_teletextState != TeletextState::idle || m_presentationFailureSuspended) {
 		eWarning("[gEGLDC] cannot change presentation failure policy while active or suspended by failure");
 		return false;
 	}
@@ -139,7 +139,7 @@ gEGLDC::MainStartResult gEGLDC::startAsMain(gRC &rc, INativeWindowProvider &prov
 			result = MainStartResult::mainPresent;
 			return;
 		}
-		if (m_active || m_framebufferHandover || m_mainRegistrationProvider) {
+		if (m_active || m_framebufferHandover || m_teletextState != TeletextState::idle || m_mainRegistrationProvider) {
 			eWarning("[gEGLDC] main startup requires an idle DC");
 			return;
 		}
@@ -155,7 +155,7 @@ gEGLDC::MainStartResult gEGLDC::startAsMain(gRC &rc, INativeWindowProvider &prov
 bool gEGLDC::unregisterAsMain()
 {
 	if (m_mainRegistrationOwner != std::this_thread::get_id() ||
-		m_active || m_framebufferHandover || !m_mainRegistrationProvider ||
+		m_active || m_framebufferHandover || m_teletextState == TeletextState::suspended || !m_mainRegistrationProvider ||
 		!m_mainRegistrationProvider->allowsFramebufferFallback()) {
 		eWarning("[gEGLDC] cannot unregister the main DC before confirmed release on the render thread");
 		return false;
@@ -183,7 +183,8 @@ gEGLDC::MainStopResult gEGLDC::stopAsMain(gRC &rc)
 		ePtr<gMainDC> current;
 		if (gMainDC::getInstance(current) != 0 || current.operator->() != this ||
 			m_mainRegistrationOwner != std::this_thread::get_id() ||
-			!m_mainRegistrationProvider || m_framebufferHandover) {
+			!m_mainRegistrationProvider || m_framebufferHandover ||
+			m_teletextState == TeletextState::suspended) {
 			eWarning("[gEGLDC] main shutdown requires this registered DC");
 			return;
 		}
@@ -209,7 +210,8 @@ void gEGLDC::reportReadiness(bool ready)
 bool gEGLDC::startWindow(INativeWindowProvider &provider,
 	std::function<bool(const gUnmanagedSurface &)> fallback)
 {
-	if (m_active || m_framebufferHandover || m_resolutionRejected || m_presentationFailureSuspended || !validSurface() || !fallback) {
+	if (m_active || m_framebufferHandover || m_teletextState != TeletextState::idle ||
+		m_resolutionRejected || m_presentationFailureSuspended || !validSurface() || !fallback) {
 		eWarning("[gEGLDC] active, handed over, suspended by failure, resolution rejected, or invalid surface or fallback");
 		return false;
 	}
@@ -292,7 +294,7 @@ bool gEGLDC::stop()
 
 bool gEGLDC::stopForFramebuffer()
 {
-	if (!m_active || !onOwnerThread("stopForFramebuffer"))
+	if (!m_active || m_teletextState != TeletextState::idle || !onOwnerThread("stopForFramebuffer"))
 		return false;
 	INativeWindowProvider *provider = m_provider;
 	const std::thread::id owner = m_owner;
@@ -315,6 +317,47 @@ bool gEGLDC::finishFramebufferHandover()
 	}
 	m_framebufferHandover = false;
 	m_handoverOwner = std::thread::id();
+	return true;
+}
+
+bool gEGLDC::suspendForTeletext()
+{
+	if (!m_active || !onOwnerThread("suspendForTeletext") ||
+		m_teletextState != TeletextState::idle || !m_mainRegistrationProvider ||
+		m_mainRegistrationProvider != m_provider || m_presenter.usingFallback() ||
+		m_readinessObserver || islocked() || !matchesSurface()) {
+		eWarning("[gEGLDC] cannot suspend the main graphics for teletext");
+		return false;
+	}
+	if (!stop()) {
+		m_teletextState = TeletextState::failed;
+		eWarning("[gEGLDC] teletext suspension failed");
+		return false;
+	}
+	m_teletextState = TeletextState::suspended;
+	return true;
+}
+
+bool gEGLDC::resumeAfterTeletext(bool framebufferRestored)
+{
+	if (m_mainRegistrationOwner != std::this_thread::get_id() ||
+		m_teletextState != TeletextState::suspended || !m_mainRegistrationProvider) {
+		eWarning("[gEGLDC] no teletext suspension on the owning render thread");
+		return false;
+	}
+	if (!framebufferRestored) {
+		m_teletextState = TeletextState::failed;
+		eWarning("[gEGLDC] framebuffer access or restoration is uncertain; EGL remains stopped");
+		return false;
+	}
+	INativeWindowProvider *provider = m_mainRegistrationProvider;
+	m_teletextState = TeletextState::idle;
+	if (!startWindow(*provider, [](const gUnmanagedSurface &) { return false; }) ||
+		usingFallback()) {
+		m_teletextState = TeletextState::failed;
+		eWarning("[gEGLDC] graphics restart after teletext failed");
+		return false;
+	}
 	return true;
 }
 

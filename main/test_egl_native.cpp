@@ -39,6 +39,9 @@
 void testTuxtxtWrapper(eApplication &app, const std::function<void()> &suspend,
 	const std::function<void()> &resume, const std::function<void()> &whileOpen,
 	bool shareRetainedFramebuffer);
+void testTuxtxtRestoreFailure();
+void testTuxtxtSuspendFailure();
+void testTuxtxtLockFailure();
 void testFramebufferRegistration(gRC &rc, gPixmap *pixmap, INativeWindowProvider &window);
 void testEglWithRetainedFramebuffer(gRC &rc, gPixmap *pixmap, INativeWindowProvider &window);
 bool testFramebufferIsLive();
@@ -618,7 +621,7 @@ void testSupervisedStartup(gRC &rc, const char *scenario)
 }
 
 static void testVisualTeletextWrapper(gRC &rc, gPixmap *pixmap,
-	std::vector<uint32_t> &pixels, bool retainedFramebuffer)
+	std::vector<uint32_t> &pixels, bool retainedFramebuffer, bool lockFailure = false)
 {
 	auto checkFramebuffer = [&]() {
 		if (retainedFramebuffer)
@@ -628,11 +631,7 @@ static void testVisualTeletextWrapper(gRC &rc, gPixmap *pixmap,
 	ePtr<gEGLDC> visual = new gEGLDC(pixmap);
 	X11TestWindow window;
 	window.allowFallback = false;
-	int fallbackCalls = 0, suspensions = 0, resumptions = 0, openChecks = 0;
-	auto fallback = [&](const gUnmanagedSurface &) {
-		++fallbackCalls;
-		return false;
-	};
+	int suspensions = 0, resumptions = 0, openChecks = 0;
 	assert(visual->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
 	{
 		gPainter painter(visual);
@@ -646,20 +645,18 @@ static void testVisualTeletextWrapper(gRC &rc, gPixmap *pixmap,
 		checkFramebuffer();
 		if (retainedFramebuffer)
 			assert(!testRetainedFramebufferIsLocked());
-		rc.invoke([&]() {
-			assert(visual->stop());
-			assert(!window.allowsFramebufferFallback());
-			++suspensions;
-		});
+		assert(visual->islocked());
+		assert(visual->stopAsMain(rc) == gEGLDC::MainStopResult::invalidState);
+		rc.invoke([&]() { assert(!visual->unregisterAsMain()); });
+		assert(!window.allowsFramebufferFallback());
+		++suspensions;
 	};
 	auto resume = [&]() {
 		checkFramebuffer();
 		if (retainedFramebuffer)
 			assert(!testRetainedFramebufferIsLocked());
-		rc.invoke([&]() {
-			assert(visual->startWindow(window, fallback));
-			++resumptions;
-		});
+		assert(visual->islocked());
+		++resumptions;
 	};
 	auto whileOpen = [&]() {
 		checkFramebuffer();
@@ -678,7 +675,7 @@ static void testVisualTeletextWrapper(gRC &rc, gPixmap *pixmap,
 	};
 	assert(eApp);
 	testTuxtxtWrapper(*eApp, suspend, resume, whileOpen, retainedFramebuffer);
-	assert(suspensions == 3 && resumptions == 3 && openChecks == 2 && fallbackCalls == 0);
+	assert(suspensions == 3 && resumptions == 3 && openChecks == 2);
 	checkFramebuffer();
 	if (retainedFramebuffer)
 		assert(!testRetainedFramebufferIsLocked());
@@ -693,6 +690,15 @@ static void testVisualTeletextWrapper(gRC &rc, gPixmap *pixmap,
 		assert(visual->isPresentingEGL());
 		window.checkColor(false);
 	});
+	if (lockFailure)
+		testTuxtxtLockFailure();
+	else if (retainedFramebuffer)
+		testTuxtxtRestoreFailure();
+	else {
+		window.failSuspend = true;
+		testTuxtxtSuspendFailure();
+	}
+	assert(visual->islocked());
 	assert(visual->stopAsMain(rc) == gEGLDC::MainStopResult::unregisterPending);
 	ePtr<gMainDC> current;
 	assert(gMainDC::getInstance(current) == 0 && current.operator->() == visual.operator->());
@@ -700,6 +706,13 @@ static void testVisualTeletextWrapper(gRC &rc, gPixmap *pixmap,
 	window.allowFallback = true;
 	assert(visual->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
 	assert(gMainDC::getInstance(current) == -1);
+	{
+		ePtr<gEGLDC> guarded = new gEGLDC(pixmap);
+		assert(guarded->setReadinessObserver([](bool) {}));
+		assert(guarded->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
+		rc.invoke([&]() { assert(!guarded->suspendForTeletext() && !guarded->islocked()); });
+		assert(guarded->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+	}
 	checkFramebuffer();
 	std::fprintf(stderr, "[EGL test] teletext wrapper with simulated EGL coordination passed\n");
 	if (retainedFramebuffer)
@@ -1153,8 +1166,10 @@ void testEglNative(gRC &rc, bool testWrapper)
 		});
 		std::fprintf(stderr, "[EGL test] simulated teletext coordination passed\n");
 	}
-	if (testWrapper)
+	if (testWrapper) {
 		testVisualTeletextWrapper(rc, pixmap, pixels, false);
+		testVisualTeletextWrapper(rc, pixmap, pixels, false, true);
+	}
 	testStartupSelection(rc, pixmap);
 	testStartupChannel(rc, pixmap);
 	ePtr<gEGLDC> dc = new gEGLDC(pixmap);

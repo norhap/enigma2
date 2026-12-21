@@ -176,8 +176,9 @@ In GLES builds, `unlockForEGL()` also reports detected framebuffer restoration
 failures, including a failed blit during mode restoration. It returns false for
 an absent lock or a previous unsafe framebuffer operation. A true result is not proof that
 teletext or another process released the display; callers must serialize
-framebuffer users and establish that separately. The teletext wrapper does not
-yet coordinate display handover.
+framebuffer users and establish that separately. The experimental teletext
+integration described below coordinates visual suspension, not exclusive
+display handover.
 The opt-in `test_gfbdc_no_gles` host diagnostic exercises initialization,
 resizing, and the fixed-info failure path using the real `gFBDC` implementation
 with a simulated framebuffer in a separate non-GLES build. It must also run
@@ -204,17 +205,27 @@ and stopped. They do not prove physical device sharing or exclusive release.
 An isolated initializer test also constructs the non-published `gFBDC` with
 that simulated device at `graphic-1`, starts a real `gRC` at `graphic`, and
 registers and stops an X11 EGL DC before stopping `gRC` and the framebuffer.
-While that framebuffer is retained, the real teletext wrapper is also exercised
-with a simulated LCD. Its test-only framebuffer adapter locks and unlocks the
-same simulated framebuffer owned by the isolated `gFBDC`, while callbacks
-suspend and resume an X11 EGL DC selected through `startAsMain`; shutdown uses
+While that framebuffer is retained, an X11 test exercises the real teletext
+wrapper with a simulated LCD and framebuffer adapter. The wrapper suspends and
+restarts the selected EGL DC around the simulated lock; shutdown uses
 `stopAsMain` and waits for simulated release confirmation. The simulated lock
 does not perform device I/O or establish physical ownership.
 This tests an explicit test-only lifecycle, not application startup, real font
 initialization, real teletext, or a receiver's native provider.
-The intended integration should retain teletext in an experimental EGL image,
-with a coordinated display handover and a valid framebuffer lifetime. This
-handover is not implemented or validated on the receiver.
+The experimental wrapper now suspends the EGL main DC on the render thread
+before locking the retained framebuffer and restarts it after detected
+framebuffer restoration succeeds. It requests a full desktop redraw and
+prevents overlapping EGL teletext transitions. A failed suspension, framebuffer
+lock, detected restoration or restart is logged; a failed lock or restoration
+does not restart EGL because framebuffer ownership remains uncertain.
+This stops and recreates the EGL context, unlike the OpenATV suspension path.
+Neither it nor `unlockForEGL()` confirms that TuxTxt closed its descriptors.
+This is visual coordination rather than confirmed exclusive display handover;
+it has not been validated on the receiver. Automatic startup still creates the
+framebuffer main DC and refuses an EGL trial.
+The current trial supervisor treats readiness revocation as failure, so this
+visual transition rejects DCs configured with a readiness observer. Supervisor
+coordination is still required before EGL trials can support teletext.
 The Enigma2 wrapper starts `tuxtxt_run_ui` on another thread and, after it returns,
 unlocks the framebuffer and emits `appClosed`. The wrapper ignores the library's
 return value. In GLES builds its C++ restoration status is available on the
@@ -270,13 +281,41 @@ cleanup cycles. The tested Linux `libtuxtxt.so` SHA-256 was
 `afbde4daa42bd322cfe11dae364d3f042602a93bca3009f157d4f68f6c2b8b63`.
 This confirms the behavior of that synthetic cleanup, not the receiver binary
 or a complete teletext UI session.
-The inspected public OpenATV implementation either locks an existing framebuffer
-and hides the native window or suspends the main graphics when no `fbClass`
-exists. Its Vu+ suspension destroys the native window while retaining the
-display registration and context. This is a useful reference for visual
-coexistence, but neither the observed working teletext nor a null native-window
-pointer proves exclusive physical display release. The exact branch exercised
-by the receiver was not established.
+The [inspected OpenATV teletext wrapper](https://github.com/openatv/enigma2/blob/ce26fe9251cc5a6a24ee59d7f2b28b3d0d6eea3a/lib/components/tuxtxtapp.cpp)
+locks an existing framebuffer and requests that the native window be hidden;
+if there is no `fbClass`, it suspends the main graphics instead. At this
+revision the EGL visibility override applies only to the Vu+ MIPS provider, not
+the ARM Vu+ provider. The latter is not among the platforms that create an
+`fbClass` in the EGL DC constructor, although another instance could exist.
+On the suspension path the ARM Vu+ provider destroys its native window while
+retaining display registration; OpenATV also retains the EGL display and
+context. This is a useful reference for visual coexistence, but neither the
+observed working teletext nor a null native-window pointer proves exclusive
+physical display release. The exact source and branch exercised by the
+receiver were not established.
+An [OpenPLi OE Qt integration reference](https://github.com/norhap/openpli-oe-core/blob/8ff2792d3ec0b5f4236c76ec05db782f02a8ef90/meta-openpli/recipes-qt/qt5/qtbase-git/0002-eglfs-brcm-nexus-platform.patch)
+describes NXPL registration as exclusive use of a Nexus display and says the
+client can use that display again after unregistering. The reference separates
+window destruction from platform unregistration. The experimental Vu+ NXPL
+provider currently destroys the window on suspend but only unregisters the
+platform in its destructor when explicitly enabled. The reference does not
+establish that `/dev/fb0` is safe to use, describe failure reporting for the
+void unregistration call, or verify its behavior on the receiver. It therefore
+does not justify enabling framebuffer handover.
+The public Vu+ Duo 4K SE driver archive used by the build
+(`libgles-vuduo4kse-17.1-20210527.r0.tar.gz`, SHA-256
+`b20224f50c25ac4c6710b3de490667143017ca3306c7d13d4fa476113feff1e9`)
+contains EGL and GLES headers but no NXPL or Nexus headers. Its binary alone
+does not validate the reference's release semantics. An earlier receiver
+snapshot found `libnxpl.so` matched this archive; this does not establish
+current installation or runtime behavior.
+Public implementations differ: an
+[OE Alliance RetroArch context](https://github.com/oe-alliance/oe-alliance-core/blob/d3c15d5d33b2dee93ad9b68340ed6eee565e02d6/meta-oe/recipes-emulators/retroarch/files/bcm_nxpl_ctx.c)
+retains native objects until process exit in its classic Vu+ profile, whereas
+an [OpenPLi Vu+ Kodi backend](https://github.com/OpenPLi/openpli-oe-core/blob/b36ff8a39b1d4ccd8eb1eb140556c3e2bfe8e63c/meta-openpli/recipes-mediacenter/libkodibackend/files/v3d-nexus.c)
+explicitly destroys the window, unregisters the platform and leaves the client.
+These are different applications and configurations; neither establishes safe
+teletext handover or repeated teardown and restart on this receiver.
 An X11 test models visual suspension separately from exclusive framebuffer
 fallback: it stops the experimental EGL DC, displays a separate test window,
 then restarts EGL while keeping the main-DC registration. It checks stale and
@@ -292,9 +331,9 @@ with fake framebuffer, LCD and TuxTxt entry points. It checks its existing
 framebuffer lock failure, worker-thread startup and main-loop close notification.
 It injects a real thread-creation failure, checks cleanup, then starts the
 teletext worker successfully.
-Test-only callbacks also stop and restart an X11 EGL DC at the fake framebuffer
-lock and unlock points, and check drawing before, during and after two UI cycles.
-The callbacks are not part of the production wrapper. This does not access a
+The X11 test checks the production wrapper's EGL suspension and restart around
+two simulated UI cycles, including a failed worker start, overlapping starts,
+failed suspension, lock and framebuffer restoration. It does not access a
 physical device or establish framebuffer ownership on Vu+.
 An X11 test models a teletext worker that either closes a pipe descriptor or
 returns without closing it. The experimental handover restarts EGL only when
