@@ -1597,6 +1597,70 @@ void testEglNative(gRC &rc)
 		framebufferHandover.reset();
 	});
 
+	for (bool closeBeforeReturn : {true, false}) {
+		int simulatedDisplay[2];
+		assert(pipe(simulatedDisplay) == 0);
+		bool uiFinished = false, descriptorClosed = false, framebufferOwned = false;
+		int restartAttempts = 0;
+		std::unique_ptr<Handover> teletextHandover;
+		rc.invoke([&]() {
+			assert(dc->startWindow(dcWindow, dcFallback));
+			teletextHandover.reset(new Handover(*dc,
+				[&]() {
+					assert(!framebufferOwned);
+					framebufferOwned = true;
+					return Result::acquired;
+				},
+				[&]() {
+					assert(framebufferOwned && uiFinished);
+					if (!descriptorClosed)
+						return false;
+					framebufferOwned = false;
+					return true;
+				},
+				[&]() {
+					++restartAttempts;
+					assert(!framebufferOwned);
+					return dc->startWindow(dcWindow, dcFallback);
+				}));
+			assert(teletextHandover->acquire() == Result::acquired);
+		});
+		std::thread simulatedUi([&]() {
+			if (closeBeforeReturn) {
+				assert(close(simulatedDisplay[1]) == 0);
+				descriptorClosed = true;
+			}
+			uiFinished = true;
+		});
+		simulatedUi.join();
+		assert(uiFinished);
+		if (!descriptorClosed)
+			assert(fcntl(simulatedDisplay[1], F_GETFD) >= 0);
+		rc.invoke([&]() {
+			assert(teletextHandover->releaseAndRestart() == closeBeforeReturn);
+			if (closeBeforeReturn) {
+				assert(!framebufferOwned && restartAttempts == 1);
+				assert(dc->stop());
+			} else {
+				assert(framebufferOwned && restartAttempts == 0);
+				assert(!teletextHandover->releaseAndRestart());
+				assert(!dc->startWindow(dcWindow, dcFallback));
+			}
+		});
+		if (!descriptorClosed) {
+			assert(close(simulatedDisplay[1]) == 0);
+			framebufferOwned = false;
+			rc.invoke([&]() {
+				assert(dc->finishFramebufferHandover()); // Simulated external recovery.
+				assert(dc->startWindow(dcWindow, dcFallback));
+				assert(dc->stop());
+			});
+		}
+		rc.invoke([&]() { teletextHandover.reset(); });
+		assert(close(simulatedDisplay[0]) == 0);
+	}
+	std::fprintf(stderr, "[EGL test] simulated teletext handover passed\n");
+
 	rc.invoke([&]() { assert(dc->startWindow(dcWindow, dcFallback)); });
 	{
 		gPainter painter(dc);

@@ -138,7 +138,40 @@ startup and shutdown across `graphic`, and continued initialization after a
 component reports failure through its own state. It does not start the actual
 render thread, choose a backend, or access graphics hardware.
 Teletext directly locks `fbClass`, and the crash screen also looks up
-`gMainDC`. An EGL startup design must account for these consumers and their
+`gMainDC`. `gFBDC` constructs and owns the `fbClass` instance, but
+`fbClass` does not clear its singleton pointer when destroyed. Consequently,
+removing a framebuffer DC can leave `fbClass::getInstance()` pointing to a
+destroyed object. Clearing that pointer alone would not make teletext safe:
+its start and completion paths dereference the singleton without a null check,
+and active users must be synchronized with any framebuffer teardown.
+The eventual integration should preserve teletext with a coordinated display
+handover and a valid framebuffer lifetime throughout its use. If that cannot be
+made safe, temporarily disabling teletext only for an explicitly selected EGL
+trial is a possible interim option; the ordinary framebuffer path must retain
+teletext. Neither approach is implemented.
+The Enigma2 wrapper starts `tuxtxt_run_ui` on another thread and, after it returns,
+unlocks the framebuffer and emits `appClosed`. The wrapper ignores the library's
+return value, while `fbClass::unlock()` does not report whether restoration
+succeeded. `fbClass::lock()` is not a cross-process display-ownership check.
+The wrapper also ignores failure from `run()` after locking the framebuffer and
+LCD and marking the UI as running; in that case there may be no worker completion
+to trigger the normal unlock and `appClosed` path.
+As a reference, the public
+[OpenPLi tuxtxt source](https://github.com/OpenPLi/tuxtxt/blob/1402795d660955757d87967b8ff1e3790625f9c1/tuxtxt/tuxtxt.c#L178)
+opens the framebuffer separately, and some early returns after opening it bypass
+the normal close. The receiver reports `libtuxtxt32bpp0` version
+`2.0+git82+14027950+1402795d66-r0`, whose abbreviated revision matches that
+public commit; the reported SHA-256 of its installed library is
+`54aabb6a7e35a56d6c35f15fe48ccf8f39888f32d0203983d78701bca6977e0d`.
+The package version alone does not establish that its binary was built from
+unmodified source or confirm its exact behavior. A thread completion or
+`appClosed` alone must not be treated as proof of display release.
+An X11 test models a teletext worker that either closes a pipe descriptor or
+returns without closing it. The experimental handover restarts EGL only when
+the test's simulated release callback confirms closure; it rejects the leaked
+descriptor case despite worker completion. The pipe and closure confirmation
+are test fixtures, not a way to verify real teletext or Vu+ display release.
+An EGL startup design must account for these consumers and their
 lifetimes, not merely suppress the framebuffer DC. It must select and publish
 exactly one usable main DC before desktop consumers can access it, serialize
 render-thread startup and shutdown, and preserve the existing framebuffer
