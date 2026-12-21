@@ -158,9 +158,11 @@ manual-blit disable can still return a descriptor, and that `unlock()` clears
 its lock even when mode and palette restoration fail. In GLES builds, detected
 manual-blit transition, mode-restoration, or palette-restoration failures during
 lock/unlock disable the experimental EGL framebuffer fallback for the remaining
-lifetime of that framebuffer instance. Normal lock/unlock behavior is unchanged.
-This only covers reported failures; it does not verify operations whose return
-values are ignored or confirm exclusive ownership. Run the diagnostic in an
+lifetime of that framebuffer instance. A failed variable-screen-info query or a
+reported mode mismatch during `SetMode` also disables it. Normal lock/unlock
+behavior is unchanged. This does not cover every failure: in particular, a
+failed fixed-screen-info query remains a separate unresolved issue. It does not
+confirm exclusive ownership. Run the diagnostic in an
 isolated environment with no physical framebuffer. These observations do not
 test a receiver or establish an exclusive ownership protocol.
 The experimental `gFBDC(false)` constructor retains framebuffer ownership

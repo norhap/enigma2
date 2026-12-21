@@ -249,7 +249,11 @@ int fbClass::SetMode(int nxRes, int nyRes, int nbpp)
 	m_number_of_pages = screeninfo.yres_virtual / nyRes;
 	eDebug("[fb] %d page(s) available!", m_number_of_pages);
 
-	ioctl(fbFd, FBIOGET_VSCREENINFO, &screeninfo);
+	if (ioctl(fbFd, FBIOGET_VSCREENINFO, &screeninfo) < 0) {
+#ifdef ENABLE_GLES_SHADERS
+		disableEGLFallback();
+#endif
+	}
 
 	if ((screeninfo.xres != (unsigned int)nxRes) || (screeninfo.yres != (unsigned int)nyRes) ||
 		(screeninfo.bits_per_pixel != (unsigned int)nbpp))
@@ -257,6 +261,9 @@ int fbClass::SetMode(int nxRes, int nyRes, int nbpp)
 		eDebug("[fb] SetMode failed: wanted: %dx%dx%d, got %dx%dx%d",
 			nxRes, nyRes, nbpp,
 			screeninfo.xres, screeninfo.yres, screeninfo.bits_per_pixel);
+#ifdef ENABLE_GLES_SHADERS
+		disableEGLFallback();
+#endif
 	}
 	xRes=screeninfo.xres;
 	yRes=screeninfo.yres;
@@ -329,7 +336,7 @@ void fbClass::disableEGLFallback()
 {
 	if (!m_eglFallbackUnsafe) {
 		m_eglFallbackUnsafe = true;
-		eWarning("[fb] EGL fallback disabled after a framebuffer lock or restore failure");
+		eWarning("[fb] EGL fallback disabled after a framebuffer operation failure");
 	}
 }
 
