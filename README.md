@@ -171,6 +171,13 @@ returns without closing it. The experimental handover restarts EGL only when
 the test's simulated release callback confirms closure; it rejects the leaked
 descriptor case despite worker completion. The pipe and closure confirmation
 are test fixtures, not a way to verify real teletext or Vu+ display release.
+The optional `tests/test_tuxtxt_early_exit.sh` diagnostic runs the Linux
+`libtuxtxt32bpp` from the private test prefix under Bubblewrap, with a temporary
+regular file in place of the framebuffer and no input devices. It requires a C
+compiler and a working Bubblewrap user namespace; it refuses to run without the
+isolation. The diagnostic checks that the library opened the fake framebuffer,
+then reports whether its descriptor remains open after the no-input-device exit.
+This tests that Linux library and path only, not the receiver binary or display.
 An EGL startup design must account for these consumers and their
 lifetimes, not merely suppress the framebuffer DC. It must select and publish
 exactly one usable main DC before desktop consumers can access it, serialize
