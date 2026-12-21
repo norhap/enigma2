@@ -99,6 +99,9 @@ if ENABLE_VUPL_EGL_PROVIDER
 VUPL_PROVIDER_TEST = test_vupl_provider$(EXEEXT)
 endif
 
+test_gfbdc_registration.o: $(top_srcdir)/main/test_gfbdc_registration.cpp \
+	$(top_srcdir)/main/test_gfbdc_shims.h
+
 if ENABLE_EGL_NATIVE_TESTS
 NATIVE_TEST_OBJECTS = test_egl_native.o test_egl_init.o test_egl_isolated_init.o test_tuxtxt_wrapper.o test_tuxtxt_wrapper_real.o test_gfbdc_registration.o test_gfbdc_real.o
 NATIVE_TEST_LIBS = $(EGL_TEST_X11_LIBS) -Wl,--wrap=pthread_create
@@ -112,13 +115,31 @@ test_egl_init.o: $(top_srcdir)/main/test_egl_init.cpp
 test_egl_isolated_init.o: $(top_srcdir)/lib/base/init.cpp
 	$(AM_V_CXX)$(CXX) $(AM_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) $(EINIT_TEST_RENAMES) -c -o $@ $<
 
-test_tuxtxt_wrapper_real.o: $(top_srcdir)/lib/components/tuxtxtapp.cpp $(top_srcdir)/main/test_tuxtxt_shims.h
+test_egl_native.o: $(top_srcdir)/main/test_egl_native.cpp \
+	$(top_srcdir)/lib/gdi/egl/gegl_dc.h $(top_srcdir)/lib/gdi/egl/gegl_trial_channel.h
+
+test_gfbdc_registration.o: $(top_srcdir)/lib/gdi/egl/gegl_dc.h
+
+test_tuxtxt_wrapper.o: $(top_srcdir)/main/test_tuxtxt_wrapper.cpp \
+	$(top_srcdir)/main/test_tuxtxt_shims.h $(top_srcdir)/lib/components/tuxtxtapp.h
+
+test_tuxtxt_wrapper_real.o: $(top_srcdir)/lib/components/tuxtxtapp.cpp \
+	$(top_srcdir)/main/test_tuxtxt_shims.h $(top_srcdir)/lib/components/tuxtxtapp.h \
+	$(top_srcdir)/lib/gdi/egl/gegl_dc.h
 	$(AM_V_CXX)$(CXX) $(AM_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) -include $(top_srcdir)/main/test_tuxtxt_shims.h \
 		-DeTuxtxtApp=IsolatedTuxtxtApp -Dinit_eTuxtxtApp=init_isolated_tuxtxt \
 		-Dtuxtxt_run_ui=test_tuxtxt_run_ui -Dtuxtxt_init=test_tuxtxt_init \
 		-Dtuxtxt_start=test_tuxtxt_start -Dtuxtxt_stop=test_tuxtxt_stop \
 		-Dtuxtxt_close=test_tuxtxt_close -Dtuxtxt_handlePressedKey=test_tuxtxt_handlePressedKey \
 		-c -o $@ $<
+endif
+
+if ENABLE_GLES_SHADERS
+test_glyph_dispatch.o: $(top_srcdir)/main/test_glyph_dispatch.cpp \
+	$(top_srcdir)/lib/gdi/egl/gegl_trial_channel.h
+
+test_render_thread.o: $(top_srcdir)/main/test_render_thread.cpp \
+	$(top_srcdir)/lib/gdi/egl/gegl_trial_channel.h
 endif
 
 test_gfbdc_real.o: $(top_srcdir)/lib/gdi/gfbdc.cpp $(top_srcdir)/lib/gdi/gfbdc.h $(top_srcdir)/main/test_gfbdc_shims.h
