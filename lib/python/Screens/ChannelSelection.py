@@ -245,9 +245,6 @@ class ChannelContextMenu(Screen):
 							else:
 								append_when_current_valid(current, menu, (_("Do center DVB subs on this service"), self.addCenterDVBSubsFlag), level=2)
 
-					if not eDVBDB.getInstance().isCrypted(eServiceReference(current.toString())):
-						append_when_current_valid(current, menu, (_("Add BISS CaID to service"), self.setBISS), level=0)
-
 					if BoxInfo.getItem("AISubs"):
 						if eDVBDB.getInstance().getFlag(eServiceReference(current.toString())) & FLAG_NO_AI_TRANSLATION:
 							append_when_current_valid(current, menu, (_("Translate Subs On This Service"), self.removeNoAITranslationFlag))
@@ -259,7 +256,7 @@ class ChannelContextMenu(Screen):
 							bouquetCnt = 0
 						else:
 							bouquetCnt = len(bouquets)
-						if not self.inBouquet or bouquetCnt > 1:
+						if not csel.movemode and (not self.inBouquet or bouquetCnt > 1):
 							append_when_current_valid(current, menu, (_("Add service to bouquet"), self.addServiceToBouquetSelected), level=0, key="5")
 							self.addFunction = self.addServiceToBouquetSelected
 						if not self.inBouquet:
@@ -340,12 +337,12 @@ class ChannelContextMenu(Screen):
 							append_when_current_valid(current, menu, (_("Enable bouquet edit"), self.bouquetMarkStart), level=0)
 						else:
 							append_when_current_valid(current, menu, (_("Enable favourites edit"), self.bouquetMarkStart), level=0)
-					if current_sel_flags & eServiceReference.isGroup:
-						append_when_current_valid(current, menu, (_("Edit alternatives"), self.editAlternativeServices), level=2)
-						append_when_current_valid(current, menu, (_("Show alternatives"), self.showAlternativeServices), level=2)
-						append_when_current_valid(current, menu, (_("Remove all alternatives"), self.removeAlternativeServices), level=2)
-					elif not current_sel_flags & eServiceReference.isMarker:
-						append_when_current_valid(current, menu, (_("Add alternatives"), self.addAlternativeServices), level=2)
+						if current_sel_flags & eServiceReference.isGroup:
+							append_when_current_valid(current, menu, (_("Edit alternatives"), self.editAlternativeServices), level=2)
+							append_when_current_valid(current, menu, (_("Show alternatives"), self.showAlternativeServices), level=2)
+							append_when_current_valid(current, menu, (_("Remove all alternatives"), self.removeAlternativeServices), level=2)
+						elif not current_sel_flags & eServiceReference.isMarker:
+							append_when_current_valid(current, menu, (_("Add alternatives"), self.addAlternativeServices), level=2)
 			else:
 				if csel.bouquet_mark_edit == EDIT_BOUQUET:
 					if haveBouquets:
@@ -366,9 +363,6 @@ class ChannelContextMenu(Screen):
 		eDVBDB.getInstance().addCAID(eServiceReference(self.csel.getCurrentSelection().toString()), value)
 		eDVBDB.getInstance().reloadBouquets()
 		self.close()
-
-	def setBISS(self):
-		self.setCAID(0x2600)
 
 	def set3DMode(self, value):
 		playingref = self.session.nav.getCurrentlyPlayingServiceReference()
@@ -739,7 +733,7 @@ class ChannelContextMenu(Screen):
 			return 0
 
 	def toggleMoveModeSelect(self):
-		if self.inBouquet and self.csel.servicelist.getCurrent() and self.csel.servicelist.getCurrent().valid():
+		if self.inBouquet and self.csel.bouquet_mark_edit == OFF and self.csel.servicelist.getCurrent() and self.csel.servicelist.getCurrent().valid():
 			self.csel.toggleMoveMode(True)
 			self.close()
 		else:

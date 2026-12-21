@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-26 18:21+0100\n"
+"POT-Creation-Date: 2026-12-29 23:01+0100\n"
 "PO-Revision-Date: 2024-10-30 17:31+0100\n"
 "Last-Translator: Kuatto\n"
 "Language-Team: Álvaro <mi casa>\n"
@@ -1721,9 +1721,6 @@ msgstr "Añadir temporizador automático\nAhora (pulse prolongadamente)"
 
 msgid "Add autotimer\nPrime time (Press long)"
 msgstr "Añadir temporizador automático\nHora de máxima audiencia (pulse prolongado)"
-
-msgid "Add BISS CaID to service"
-msgstr "Añadir CaID BISS al canal"
 
 msgid "Add Bookmark"
 msgstr "Añadir Marcador"
@@ -19373,6 +19370,9 @@ msgstr "Ejecución finalizada!"
 
 msgid "Update has completed."
 msgstr "La actualización se ha completado."
+
+msgid "Update IPToSAT before stopping timeshift."
+msgstr "Actualiza IPToSAT antes de detener el timeshift."
 
 msgid "Update succeeded!\nYour Bootloader is now up-to-date!"
 msgstr "¡Actualización exitosa!\n¡Tu gestor de arranque ya está actualizado!"
