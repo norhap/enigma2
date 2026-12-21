@@ -287,7 +287,12 @@ int fbClass::SetMode(int nxRes, int nyRes, int nbpp)
 #endif
 
 	memset(lfb, 0, stride*yRes);
+#ifdef ENABLE_GLES_SHADERS
+	if (blitChecked() < 0)
+		disableEGLFallback();
+#else
 	blit();
+#endif
 	return 0;
 }
 
@@ -431,6 +436,22 @@ void fbClass::unlock()
 	(void)paletteResult;
 #endif
 }
+
+#ifdef ENABLE_GLES_SHADERS
+bool fbClass::unlockForEGL()
+{
+	if (!locked) {
+		eWarning("[fb] cannot check restoration without a framebuffer lock");
+		return false;
+	}
+	unlock();
+	if (m_eglFallbackUnsafe) {
+		eWarning("[fb] framebuffer restoration is not safe for EGL handover");
+		return false;
+	}
+	return true;
+}
+#endif
 
 void fbClass::enableManualBlit()
 {

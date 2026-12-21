@@ -35,6 +35,9 @@ bool failManualDisable = false;
 bool failManualEnable = false;
 bool failFixedInfo = false;
 bool failOpen = false;
+#ifdef ENABLE_GLES_SHADERS
+bool failBlit = false;
+#endif
 int fixedInfoFailures = 0;
 #ifdef ENABLE_GLES_SHADERS
 bool failGetMode = false;
@@ -115,8 +118,15 @@ extern "C" int __wrap_ioctl(int fd, unsigned long request, ...)
 		return -1;
 	}
 	assert(fd == fakeFd);
-	if (request == FBIO_BLIT)
+	if (request == FBIO_BLIT) {
+#ifdef ENABLE_GLES_SHADERS
+		if (failBlit) {
+			errno = EIO;
+			return -1;
+		}
+#endif
 		return 0;
+	}
 
 	if (request == FBIOGET_VSCREENINFO) {
 		va_list args;
@@ -221,7 +231,12 @@ int main()
 #endif
 		const int initialModeCalls = modeCalls;
 		const int initialPaletteCalls = paletteCalls;
+#ifdef ENABLE_GLES_SHADERS
+		assert(framebuffer.unlockForEGL());
+		assert(!framebuffer.unlockForEGL());
+#else
 		framebuffer.unlock();
+#endif
 		assert(!framebuffer.islocked());
 		assert(modeCalls == initialModeCalls + 1 && paletteCalls == initialPaletteCalls + 1);
 #ifdef ENABLE_GLES_SHADERS
@@ -232,7 +247,11 @@ int main()
 		assert(framebuffer.lock() == fakeFd);
 		assert(manualFailures == 1 && framebuffer.islocked());
 		failManualDisable = false;
+#ifdef ENABLE_GLES_SHADERS
+		assert(!framebuffer.unlockForEGL());
+#else
 		framebuffer.unlock();
+#endif
 		assert(!framebuffer.islocked());
 #ifdef ENABLE_GLES_SHADERS
 		assert(!framebuffer.supportsEGLFallback32());
@@ -250,7 +269,11 @@ int main()
 #endif
 		assert(framebuffer.lock() == fakeFd);
 		failManualEnable = true;
+#ifdef ENABLE_GLES_SHADERS
+		assert(!framebuffer.unlockForEGL());
+#else
 		framebuffer.unlock();
+#endif
 		failManualEnable = false;
 		assert(manualFailures == 2 && !framebuffer.islocked());
 #ifdef ENABLE_GLES_SHADERS
@@ -266,7 +289,11 @@ int main()
 #endif
 		assert(framebuffer.lock() == fakeFd);
 		failMode = true;
+#ifdef ENABLE_GLES_SHADERS
+		assert(!framebuffer.unlockForEGL());
+#else
 		framebuffer.unlock();
+#endif
 		failMode = false;
 		assert(modeFailures == 2);
 		assert(!framebuffer.islocked());
@@ -283,7 +310,11 @@ int main()
 #endif
 		assert(framebuffer.lock() == fakeFd);
 		failPalette = true;
+#ifdef ENABLE_GLES_SHADERS
+		assert(!framebuffer.unlockForEGL());
+#else
 		framebuffer.unlock();
+#endif
 		failPalette = false;
 		assert(paletteFailures == 1);
 		assert(!framebuffer.islocked());
@@ -327,7 +358,7 @@ int main()
 		assert(framebuffer.supportsEGLFallback32());
 		assert(framebuffer.lock() == fakeFd);
 		failGetMode = true;
-		framebuffer.unlock();
+		assert(!framebuffer.unlockForEGL());
 		failGetMode = false;
 		assert(getModeFailures == 1 && !framebuffer.islocked());
 		assert(!framebuffer.supportsEGLFallback32());
@@ -339,10 +370,20 @@ int main()
 		assert(framebuffer.supportsEGLFallback32());
 		assert(framebuffer.lock() == fakeFd);
 		mismatchMode = true;
-		framebuffer.unlock();
+		assert(!framebuffer.unlockForEGL());
 		mismatchMode = false;
 		assert(!framebuffer.islocked());
 		assert(!framebuffer.supportsEGLFallback32());
+	}
+	{
+		fbClass framebuffer(fakeDevice);
+		assert(framebuffer.SetMode(4, 4, 32) == 0);
+		assert(framebuffer.supportsEGLFallback32());
+		assert(framebuffer.lock() == fakeFd);
+		failBlit = true;
+		assert(!framebuffer.unlockForEGL());
+		failBlit = false;
+		assert(!framebuffer.islocked() && !framebuffer.supportsEGLFallback32());
 	}
 	std::fprintf(stderr, "[fb test] unconfirmed framebuffer modes disable EGL fallback\n");
 #endif

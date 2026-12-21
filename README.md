@@ -172,6 +172,12 @@ test a receiver or establish an exclusive ownership protocol.
 When the framebuffer device is unavailable, `lock()` fails without marking
 the framebuffer as locked. This does not distinguish an occupied framebuffer
 from other errors or establish display ownership.
+In GLES builds, `unlockForEGL()` also reports detected framebuffer restoration
+failures, including a failed blit during mode restoration. It returns false for
+an absent lock or a previous unsafe framebuffer operation. A true result is not proof that
+teletext or another process released the display; callers must serialize
+framebuffer users and establish that separately. The teletext wrapper does not
+yet use this experimental check.
 The opt-in `test_gfbdc_no_gles` host diagnostic exercises initialization,
 resizing, and the fixed-info failure path using the real `gFBDC` implementation
 with a simulated framebuffer in a separate non-GLES build. It must also run

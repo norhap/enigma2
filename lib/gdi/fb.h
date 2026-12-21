@@ -49,6 +49,9 @@ public:
 #ifdef ENABLE_GLES_SHADERS
 	int blitChecked();
 	bool supportsEGLFallback32() const;
+	// Reports detected framebuffer errors, not external or display ownership.
+	// Must be serialized with lock(), unlock() and all framebuffer users.
+	bool unlockForEGL();
 #endif
 	unsigned int Stride() { return stride; }
 	fb_cmap *CMAP() { return &cmap; }
