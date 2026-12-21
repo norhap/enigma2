@@ -86,7 +86,9 @@ The tests also simulate a busy framebuffer and an external user releasing it
 before EGL restarts; they do not call `fbClass::lock()` or prove thread safety.
 An experimental `gEGLDC` uses a stable, software-owned 32-bit pixmap for CPU
 drawing and presents on flush through that handover. It is not selected as the
-main DC and does not implement GPU-accelerated drawing. Its lifecycle must run
+main DC during normal startup and does not implement GPU-accelerated drawing.
+An explicit constructor option registers it as `gMainDC` for isolated tests;
+it does not change backend selection or enable a receiver trial. Its lifecycle must run
 on the graphics thread; after suspension, discarded work requires painter state
 reset and a redraw with a new painter. EGL painter commands carry an internal
 generation without changing the public graphics object layouts; commands from
@@ -160,8 +162,9 @@ supervisor descriptors before initializing graphics, then refuses the trial
 until the main renderer is connected. Normal framebuffer startup is unchanged.
 An isolated fixed-resolution gate accepts the current mode only. A changed or
 invalid mode revokes readiness and permanently suspends that DC; its caller must
-stop the trial instead of resizing the desktop. Tests cover this gate and
-supervisor cancellation, but it is not connected to `gMainDC` or skin changes.
+stop the trial instead of resizing the desktop. The `gMainDC` resolution method
+routes requests to this gate on the render thread. Tests exercise it with an
+isolated main DC and supervisor cancellation, not real startup or skin changes.
 `stopForFramebuffer()` checks native
 display release after teardown and blocks EGL restart until
 `finishFramebufferHandover()` is called on the render thread. Neither call

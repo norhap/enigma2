@@ -278,6 +278,49 @@ void testEglNative(gRC &rc)
 	gUnmanagedSurface cpuSurface(16, 16, 32);
 	cpuSurface.data = pixels.data();
 	ePtr<gPixmap> pixmap = new gPixmap(&cpuSurface);
+	{
+		ePtr<gMainDC> mainDC;
+		assert(gMainDC::getInstance(mainDC) == -1);
+		ePtr<gEGLDC> eglMain = new gEGLDC(pixmap, true);
+		assert(gMainDC::getInstance(mainDC) == 0 && mainDC.operator->() == eglMain.operator->());
+		{
+			ePtr<gEGLDC> other = new gEGLDC(pixmap);
+		}
+		ePtr<gMainDC> current;
+		assert(gMainDC::getInstance(current) == 0 && current.operator->() == eglMain.operator->());
+		current = nullptr;
+
+		X11TestWindow mainWindow;
+		std::vector<bool> mainReadiness;
+		assert(eglMain->setReadinessObserver([&](bool ready) { mainReadiness.push_back(ready); }));
+		rc.invoke([&]() {
+			assert(eglMain->startWindow(mainWindow, [](const gUnmanagedSurface &) { return false; }));
+		});
+		{
+			eWidget root(nullptr);
+			eWidgetDesktop desktop(eSize(16, 16));
+			desktop.setDC(mainDC);
+			root.resize(eSize(4, 4));
+			root.setBackgroundColor(gRGB(255, 0, 0));
+			desktop.addRootWidget(&root);
+			root.show();
+			desktop.paint();
+			rc.invoke([&]() {
+				assert(eglMain->isPresentingEGL());
+				assert(mainReadiness.size() == 1 && mainReadiness[0]);
+				mainWindow.checkColor(true);
+			});
+		}
+		mainDC->setResolution(16, 16, 32);
+		assert(!eglMain->islocked());
+		mainDC->setResolution(32, 16, 32);
+		assert(eglMain->islocked());
+		assert(mainReadiness.size() == 2 && !mainReadiness[1]);
+		rc.invoke([&]() { assert(eglMain->stop()); });
+		mainDC = nullptr;
+		eglMain = nullptr;
+		assert(gMainDC::getInstance(current) == -1);
+	}
 	ePtr<gEGLDC> dc = new gEGLDC(pixmap);
 	std::vector<bool> readiness;
 	const char *trialContinuePath = std::getenv("E2EGL_TEST_TRIAL_CONTINUE");

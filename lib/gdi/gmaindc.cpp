@@ -15,14 +15,22 @@ gMainDC::gMainDC()
 	m_instance = this;
 }
 
-gMainDC::gMainDC(gPixmap *pixmap) : gDC(pixmap)
+gMainDC::gMainDC(gPixmap *pixmap) : gMainDC(pixmap, true)
 {
-	ASSERT(m_instance == 0);
-	m_instance = this;
+}
+
+gMainDC::gMainDC(gPixmap *pixmap, bool registerInstance) : gDC(pixmap)
+{
+	if (registerInstance)
+	{
+		ASSERT(m_instance == 0);
+		m_instance = this;
+	}
 }
 
 gMainDC::~gMainDC()
 {
-	m_instance = 0;
+	if (m_instance == this)
+		m_instance = 0;
 }
 

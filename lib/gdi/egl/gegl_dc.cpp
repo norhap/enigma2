@@ -5,7 +5,11 @@
 #include <limits>
 #include <utility>
 
-gEGLDC::gEGLDC(gPixmap *pixmap) : gDC(pixmap)
+gEGLDC::gEGLDC(gPixmap *pixmap) : gEGLDC(pixmap, false)
+{
+}
+
+gEGLDC::gEGLDC(gPixmap *pixmap, bool registerAsMain) : gMainDC(pixmap, registerAsMain)
 {
 	registerEGLDC(this);
 }
@@ -85,6 +89,18 @@ bool gEGLDC::setSuspendOnPresentationFailure(bool enabled)
 	}
 	m_suspendOnPresentationFailure = enabled;
 	return true;
+}
+
+void gEGLDC::setResolution(int width, int height, int bpp)
+{
+	gRC *rc = gRC::getInstance();
+	if (!rc) {
+		eWarning("[gEGLDC] cannot request resolution without a render thread");
+		return;
+	}
+	rc->invoke([this, width, height, bpp]() {
+		requestFixedResolution(width, height, bpp);
+	});
 }
 
 void gEGLDC::reportReadiness(bool ready)

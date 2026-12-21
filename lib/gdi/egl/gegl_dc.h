@@ -1,17 +1,17 @@
 #pragma once
 
 #include <lib/gdi/egl/gegl_fallback_presenter.h>
-#include <lib/gdi/grc.h>
+#include <lib/gdi/gmaindc.h>
 #include <atomic>
 #include <cstdint>
 #include <functional>
 #include <thread>
 
 // CPU drawing to a stable, software-owned 32-bit surface, presented through
-// EGL or a supplied fallback. This is not a main DC or a framebuffer driver.
+// EGL or a supplied fallback. Registration as the main DC is explicit.
 // Lifecycle calls belong on gRC's render thread, serialized with drawing.
 // After suspension, callers must reset painter state and redraw discarded work.
-class gEGLDC : public gDC
+class gEGLDC : public gMainDC
 {
 	enum class PresentationState { unavailable, egl, fallback };
 
@@ -45,6 +45,7 @@ class gEGLDC : public gDC
 
 public:
 	explicit gEGLDC(gPixmap *pixmap);
+	gEGLDC(gPixmap *pixmap, bool registerAsMain);
 	~gEGLDC() override;
 	gEGLDC(const gEGLDC &) = delete;
 	gEGLDC &operator=(const gEGLDC &) = delete;
@@ -57,6 +58,7 @@ public:
 	// Opt in before startup. A failed EGL presentation permanently suspends this
 	// DC without cleanup or fallback; the caller must stop it on the render thread.
 	bool setSuspendOnPresentationFailure(bool enabled);
+	void setResolution(int width, int height, int bpp = 32) override;
 	// Provider, fallback captures and surface storage must remain valid until
 	// stop succeeds and queued operations have drained, even if start fails.
 	bool startWindow(INativeWindowProvider &provider,
