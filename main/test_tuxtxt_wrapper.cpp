@@ -8,6 +8,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <functional>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -26,6 +27,8 @@ bool failLock = false;
 bool workerStarted = false;
 bool finishWorker = false;
 std::thread::id workerThread;
+std::function<void()> suspendEgl;
+std::function<void()> resumeEgl;
 
 void record(Event event)
 {
@@ -43,12 +46,16 @@ TestTuxtxtFramebuffer *TestTuxtxtFramebuffer::getInstance()
 int TestTuxtxtFramebuffer::lock()
 {
 	record(Event::framebufferLock);
-	return failLock ? -1 : 1;
+	if (failLock)
+		return -1;
+	suspendEgl();
+	return 1;
 }
 
 void TestTuxtxtFramebuffer::unlock()
 {
 	record(Event::framebufferUnlock);
+	resumeEgl();
 }
 
 TestTuxtxtLCD *TestTuxtxtLCD::getInstance()
@@ -92,8 +99,12 @@ extern "C" int test_tuxtxt_stop() { return 0; }
 extern "C" void test_tuxtxt_close() {}
 extern "C" void test_tuxtxt_handlePressedKey(int) {}
 
-void testTuxtxtWrapper(eApplication &app)
+void testTuxtxtWrapper(eApplication &app, const std::function<void()> &suspend,
+	const std::function<void()> &resume, const std::function<void()> &whileOpen)
 {
+	assert(suspend && resume && whileOpen);
+	suspendEgl = suspend;
+	resumeEgl = resume;
 	const bool initializePython = !Py_IsInitialized();
 	if (initializePython)
 		Py_Initialize();
@@ -127,6 +138,10 @@ void testTuxtxtWrapper(eApplication &app)
 				assert(changed.wait_for(lock, std::chrono::seconds(5), [] { return workerStarted; }));
 				assert(workerThread != mainThread);
 				assert((events == std::vector<Event>{Event::framebufferLock, Event::lcdLock, Event::uiStart}));
+			}
+			whileOpen();
+			{
+				std::lock_guard<std::mutex> guard(mutex);
 				finishWorker = true;
 			}
 			changed.notify_one();
@@ -142,5 +157,7 @@ void testTuxtxtWrapper(eApplication &app)
 	}
 	if (initializePython)
 		Py_Finalize();
+	suspendEgl = {};
+	resumeEgl = {};
 	std::fprintf(stderr, "[EGL test] real teletext wrapper with simulated devices passed\n");
 }

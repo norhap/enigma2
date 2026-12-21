@@ -226,7 +226,10 @@ framebuffer ownership; explicit cleanup in the test is simulated recovery.
 An isolated test also compiles the actual teletext wrapper under renamed symbols
 with fake framebuffer, LCD and TuxTxt entry points. It checks its existing
 framebuffer lock failure, worker-thread startup and main-loop close notification.
-It does not connect this wrapper to EGL or access a physical device.
+Test-only callbacks also stop and restart an X11 EGL DC at the fake framebuffer
+lock and unlock points, and check drawing before, during and after two UI cycles.
+The callbacks are not part of the production wrapper. This does not access a
+physical device or establish framebuffer ownership on Vu+.
 An X11 test models a teletext worker that either closes a pipe descriptor or
 returns without closing it. The experimental handover restarts EGL only when
 the test's simulated release callback confirms closure; it rejects the leaked
