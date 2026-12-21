@@ -27,6 +27,7 @@ void testFramebufferFallback();
 #ifdef ENABLE_EGL_NATIVE_TESTS
 void testEglNative(gRC &rc);
 void testIsolatedGraphicsInit();
+void testTuxtxtWrapper(eApplication &app);
 #endif
 
 namespace
@@ -61,6 +62,7 @@ void testRenderThread(const char *executable)
 	if (std::getenv("E2EGL_TEST_ISOLATED_INIT")) {
 		assert(!std::getenv("E2EGL_TEST_SELECTED_STARTUP"));
 		assert(!std::getenv("E2EGL_TEST_TRIAL_CONTINUE"));
+		testTuxtxtWrapper(app);
 		testIsolatedGraphicsInit();
 		return;
 	}

@@ -1,0 +1,146 @@
+#define eTuxtxtApp IsolatedTuxtxtApp
+#include "test_tuxtxt_shims.h"
+#undef eTuxtxtApp
+#undef fbClass
+#undef eDBoxLCD
+
+#include <cassert>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+#ifdef NDEBUG
+#error "Teletext wrapper tests require assertions"
+#endif
+
+namespace
+{
+enum class Event { framebufferLock, lcdLock, uiStart, uiEnd, lcdUnlock, lcdUpdate, framebufferUnlock, closed };
+std::mutex mutex;
+std::condition_variable changed;
+std::vector<Event> events;
+bool failLock = false;
+bool workerStarted = false;
+bool finishWorker = false;
+std::thread::id workerThread;
+
+void record(Event event)
+{
+	std::lock_guard<std::mutex> guard(mutex);
+	events.push_back(event);
+}
+}
+
+TestTuxtxtFramebuffer *TestTuxtxtFramebuffer::getInstance()
+{
+	static TestTuxtxtFramebuffer framebuffer;
+	return &framebuffer;
+}
+
+int TestTuxtxtFramebuffer::lock()
+{
+	record(Event::framebufferLock);
+	return failLock ? -1 : 1;
+}
+
+void TestTuxtxtFramebuffer::unlock()
+{
+	record(Event::framebufferUnlock);
+}
+
+TestTuxtxtLCD *TestTuxtxtLCD::getInstance()
+{
+	static TestTuxtxtLCD lcd;
+	return &lcd;
+}
+
+int TestTuxtxtLCD::lock()
+{
+	record(Event::lcdLock);
+	return 0;
+}
+
+void TestTuxtxtLCD::unlock()
+{
+	record(Event::lcdUnlock);
+}
+
+void TestTuxtxtLCD::update()
+{
+	record(Event::lcdUpdate);
+}
+
+extern "C" int test_tuxtxt_run_ui(int pid, int demux)
+{
+	std::unique_lock<std::mutex> lock(mutex);
+	assert(pid == 0 && demux == 0);
+	workerThread = std::this_thread::get_id();
+	events.push_back(Event::uiStart);
+	workerStarted = true;
+	changed.notify_one();
+	changed.wait(lock, [] { return finishWorker; });
+	events.push_back(Event::uiEnd);
+	return 0;
+}
+
+extern "C" int test_tuxtxt_init() { return 0; }
+extern "C" void test_tuxtxt_start(int, int) {}
+extern "C" int test_tuxtxt_stop() { return 0; }
+extern "C" void test_tuxtxt_close() {}
+extern "C" void test_tuxtxt_handlePressedKey(int) {}
+
+void testTuxtxtWrapper(eApplication &app)
+{
+	const bool initializePython = !Py_IsInitialized();
+	if (initializePython)
+		Py_Initialize();
+	{
+		IsolatedTuxtxtApp teletext;
+		teletext.resetPid();
+		const std::thread::id mainThread = std::this_thread::get_id();
+		int closed = 0;
+		teletext.appClosed.connect([&]() {
+			assert(std::this_thread::get_id() == mainThread);
+			record(Event::closed);
+			++closed;
+		});
+
+		failLock = true;
+		assert(teletext.startUi() == 0);
+		assert(closed == 1);
+		assert((events == std::vector<Event>{Event::framebufferLock, Event::closed}));
+		failLock = false;
+		events.clear();
+
+		for (int cycle = 0; cycle < 2; ++cycle) {
+			{
+				std::lock_guard<std::mutex> guard(mutex);
+				workerStarted = false;
+				finishWorker = false;
+			}
+			assert(teletext.startUi() == 0);
+			{
+				std::unique_lock<std::mutex> lock(mutex);
+				assert(changed.wait_for(lock, std::chrono::seconds(5), [] { return workerStarted; }));
+				assert(workerThread != mainThread);
+				assert((events == std::vector<Event>{Event::framebufferLock, Event::lcdLock, Event::uiStart}));
+				finishWorker = true;
+			}
+			changed.notify_one();
+			const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+			while (closed != cycle + 2 && std::chrono::steady_clock::now() < deadline)
+				app.iterate(50);
+			assert(closed == cycle + 2);
+			assert((events == std::vector<Event>{
+				Event::framebufferLock, Event::lcdLock, Event::uiStart, Event::uiEnd,
+				Event::lcdUnlock, Event::lcdUpdate, Event::framebufferUnlock, Event::closed}));
+			events.clear();
+		}
+	}
+	if (initializePython)
+		Py_Finalize();
+	std::fprintf(stderr, "[EGL test] real teletext wrapper with simulated devices passed\n");
+}

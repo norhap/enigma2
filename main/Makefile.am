@@ -86,8 +86,8 @@ enigma2$(EXEEXT): $(enigma2_OBJECTS) $(enigma2_DEPENDENCIES) $(enigma2_LDADD_WHO
 	$(AM_V_CXXLD)$(CXXLD) $(AM_CXXFLAGS) $(CXXFLAGS) $(AM_LDFLAGS) $(LDFLAGS) -o $@ $(enigma2_LDFLAGS) $(enigma2_OBJECTS) \
 		-Wl,--whole-archive $(enigma2_LDADD_WHOLE) -Wl,--no-whole-archive $(enigma2_LDADD) $(LIBS)
 
-EXTRA_DIST = test_glyph_dispatch.cpp test_render_thread.cpp test_graphics_abi.cpp test_graphics_abi_host.cpp test_graphics_external_abi.cpp test_graphics_legacy_abi.cpp test_graphics_opcode_abi.cpp test_graphics_init.cpp test_font_atlas.cpp test_gles_shader.cpp test_gles_texture.cpp test_gles_upload.cpp test_gles_cache.cpp test_egl_renderer.cpp test_egl_context.cpp test_egl_presenter.cpp test_egl_native.cpp test_egl_init.cpp test_vuplus_provider.cpp test_vupl_provider.cpp test_vupl_include/eglvuplus.h test_fb_fallback.cpp
-CLEANFILES = test_glyph_dispatch.o test_render_thread.o test_graphics_abi.o test_graphics_abi_host.o test_graphics_abi_host$(EXEEXT) test_graphics_external_abi.o test_graphics_legacy_abi.so test_graphics_opcode_abi.o test_graphics_init$(EXEEXT) test_font_atlas.o test_gles_shader.o test_gles_texture.o test_gles_upload.o test_gles_cache.o test_egl_renderer.o test_egl_context.o test_egl_presenter.o test_egl_native.o test_egl_init.o test_egl_isolated_init.o test_fb_fallback.o enigma-test.o test_glyph_dispatch$(EXEEXT) test_vuplus_provider$(EXEEXT) test_vupl_provider$(EXEEXT)
+EXTRA_DIST = test_glyph_dispatch.cpp test_render_thread.cpp test_graphics_abi.cpp test_graphics_abi_host.cpp test_graphics_external_abi.cpp test_graphics_legacy_abi.cpp test_graphics_opcode_abi.cpp test_graphics_init.cpp test_font_atlas.cpp test_gles_shader.cpp test_gles_texture.cpp test_gles_upload.cpp test_gles_cache.cpp test_egl_renderer.cpp test_egl_context.cpp test_egl_presenter.cpp test_egl_native.cpp test_egl_init.cpp test_tuxtxt_wrapper.cpp test_tuxtxt_shims.h test_vuplus_provider.cpp test_vupl_provider.cpp test_vupl_include/eglvuplus.h test_fb_fallback.cpp
+CLEANFILES = test_glyph_dispatch.o test_render_thread.o test_graphics_abi.o test_graphics_abi_host.o test_graphics_abi_host$(EXEEXT) test_graphics_external_abi.o test_graphics_legacy_abi.so test_graphics_opcode_abi.o test_graphics_init$(EXEEXT) test_font_atlas.o test_gles_shader.o test_gles_texture.o test_gles_upload.o test_gles_cache.o test_egl_renderer.o test_egl_context.o test_egl_presenter.o test_egl_native.o test_egl_init.o test_egl_isolated_init.o test_tuxtxt_wrapper.o test_tuxtxt_wrapper_real.o test_fb_fallback.o enigma-test.o test_glyph_dispatch$(EXEEXT) test_vuplus_provider$(EXEEXT) test_vupl_provider$(EXEEXT)
 
 if ENABLE_GLES_SHADERS
 SHADER_TEST_OBJECTS = test_gles_shader.o test_gles_texture.o test_gles_upload.o test_gles_cache.o test_egl_renderer.o test_egl_context.o test_egl_presenter.o test_fb_fallback.o
@@ -100,7 +100,7 @@ VUPL_PROVIDER_TEST = test_vupl_provider$(EXEEXT)
 endif
 
 if ENABLE_EGL_NATIVE_TESTS
-NATIVE_TEST_OBJECTS = test_egl_native.o test_egl_init.o test_egl_isolated_init.o
+NATIVE_TEST_OBJECTS = test_egl_native.o test_egl_init.o test_egl_isolated_init.o test_tuxtxt_wrapper.o test_tuxtxt_wrapper_real.o
 NATIVE_TEST_LIBS = $(EGL_TEST_X11_LIBS)
 EINIT_TEST_RENAMES = -DeInit=IsolatedEInit -DeAutoInit=IsolatedEAutoInit \
 	-DeAutoInitP0=IsolatedEAutoInitP0 -DeAutoInitP1=IsolatedEAutoInitP1 \
@@ -111,6 +111,14 @@ test_egl_init.o: $(top_srcdir)/main/test_egl_init.cpp
 
 test_egl_isolated_init.o: $(top_srcdir)/lib/base/init.cpp
 	$(AM_V_CXX)$(CXX) $(AM_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) $(EINIT_TEST_RENAMES) -c -o $@ $<
+
+test_tuxtxt_wrapper_real.o: $(top_srcdir)/lib/components/tuxtxtapp.cpp $(top_srcdir)/main/test_tuxtxt_shims.h
+	$(AM_V_CXX)$(CXX) $(AM_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) -include $(top_srcdir)/main/test_tuxtxt_shims.h \
+		-DeTuxtxtApp=IsolatedTuxtxtApp -Dinit_eTuxtxtApp=init_isolated_tuxtxt \
+		-Dtuxtxt_run_ui=test_tuxtxt_run_ui -Dtuxtxt_init=test_tuxtxt_init \
+		-Dtuxtxt_start=test_tuxtxt_start -Dtuxtxt_stop=test_tuxtxt_stop \
+		-Dtuxtxt_close=test_tuxtxt_close -Dtuxtxt_handlePressedKey=test_tuxtxt_handlePressedKey \
+		-c -o $@ $<
 endif
 
 enigma-test.o: enigma.o
