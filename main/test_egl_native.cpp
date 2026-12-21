@@ -393,6 +393,101 @@ void testStartupChannel(gRC &rc, gPixmap *pixmap)
 	ePtr<gMainDC> current;
 	assert(gMainDC::getInstance(current) == -1);
 }
+
+void testSupervisedStartup(gRC &rc, const char *scenario)
+{
+	const bool failBefore = !std::strcmp(scenario, "failure-before");
+	const bool failAfter = !std::strcmp(scenario, "failure-after");
+	assert(failBefore || failAfter || !std::strcmp(scenario, "approve"));
+	const char *selectedPath = std::getenv("E2EGL_TEST_SELECTED_MARKER");
+	const char *firstFramePath = std::getenv("E2EGL_TEST_FIRST_FRAME");
+	const char *continuePath = std::getenv("E2EGL_TEST_TRIAL_CONTINUE");
+	assert(selectedPath && firstFramePath && continuePath);
+
+	std::vector<uint32_t> pixels(16 * 16, 0);
+	gUnmanagedSurface surface(16, 16, 32);
+	surface.data = pixels.data();
+	ePtr<gPixmap> pixmap = new gPixmap(&surface);
+	gEGLTrialChannel channel;
+	gEGLTrialStopSignal stopSignal;
+	assert(channel.adoptFromEnvironment() && stopSignal.init());
+	X11TestWindow window;
+	TestStartupSelection startup;
+	startup.channel = &channel;
+	startup.stopSignal = &stopSignal;
+	assert(startup.select(true, rc, pixmap, window));
+	assert(startup.events.empty() && !startup.egl->isPresentingEGL());
+	assert(channel.checkAcknowledgment() == gEGLTrialChannel::Acknowledgment::pending);
+	ePtr<gMainDC> mainDC;
+	assert(gMainDC::getInstance(mainDC) == 0 && mainDC.operator->() == startup.egl.operator->());
+
+	const int marker = open(selectedPath, O_WRONLY | O_CREAT | O_EXCL, 0600);
+	assert(marker >= 0 && close(marker) == 0);
+	auto waitForFile = [](const char *path) {
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+		while (access(path, F_OK) != 0) {
+			assert(errno == ENOENT && std::chrono::steady_clock::now() < deadline);
+			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		}
+	};
+	waitForFile(firstFramePath);
+	{
+		eWidget root(nullptr);
+		eWidgetDesktop desktop(eSize(16, 16));
+		desktop.setDC(mainDC);
+		root.resize(eSize(4, 4));
+		root.setBackgroundColor(gRGB(255, 0, 0));
+		desktop.addRootWidget(&root);
+		root.show();
+		if (failBefore) {
+			std::fprintf(stderr, "[EGL selected] failing before first frame\n");
+			std::fflush(stderr);
+			rc.invoke([&]() { glEnable(0); });
+		}
+		desktop.paint();
+		rc.invoke([&]() {
+			if (!failBefore) {
+				assert(startup.egl->isPresentingEGL());
+				window.checkColor(true);
+			}
+		});
+	}
+	if (failBefore) {
+		std::this_thread::sleep_for(std::chrono::seconds(5));
+		assert(false && "supervisor did not stop the failed first frame");
+	}
+
+	using Ack = gEGLTrialChannel::Acknowledgment;
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+	Ack acknowledgment;
+	do {
+		acknowledgment = channel.checkAcknowledgment();
+		assert(acknowledgment != Ack::failed && std::chrono::steady_clock::now() < deadline);
+		if (acknowledgment == Ack::pending)
+			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+	} while (acknowledgment == Ack::pending);
+	waitForFile(continuePath);
+	if (failAfter) {
+		std::fprintf(stderr, "[EGL selected] failing after approval\n");
+		std::fflush(stderr);
+		rc.invoke([&]() { glEnable(0); });
+		{
+			gPainter painter(startup.egl);
+			painter.flush();
+		}
+		std::this_thread::sleep_for(std::chrono::seconds(5));
+		assert(false && "supervisor did not stop the failed selected startup");
+	}
+	mainDC = nullptr;
+	rc.invoke([&]() {
+		assert(startup.egl->stop());
+		assert(startup.egl->unregisterAsMain());
+	});
+	startup.egl = nullptr;
+	assert(channel.finish());
+	std::fprintf(stderr, "[EGL selected] stopped cleanly\n");
+	std::fflush(stderr);
+}
 }
 
 void testEglNative(gRC &rc)
@@ -400,6 +495,11 @@ void testEglNative(gRC &rc)
 	// Keep the X server from resetting between independently owned test windows.
 	Display *anchor = XOpenDisplay(nullptr);
 	assert(anchor);
+	if (const char *scenario = std::getenv("E2EGL_TEST_SELECTED_STARTUP")) {
+		testSupervisedStartup(rc, scenario);
+		XCloseDisplay(anchor);
+		return;
+	}
 	uint8_t pixel = 0;
 	gRGB palette[] = {gRGB(255, 0, 0, 0), gRGB(0, 0, 255, 0)};
 	gUnmanagedSurface surface(1, 1, 8);

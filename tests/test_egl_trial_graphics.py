@@ -123,6 +123,62 @@ class EglTrialGraphicsTest(unittest.TestCase):
 			self.assertFalse((Path(state) / "confirmed").exists())
 			self.assertFalse((Path(state) / "approve").exists())
 
+	def test_supervised_selected_startup(self):
+		if EXECUTABLE is None or FONT is None:
+			self.skipTest("requires graphics test executable and font")
+		for scenario in ("approve", "failure-before", "failure-after"):
+			with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as state, tempfile.TemporaryFile(mode="w+t", encoding="utf-8", errors="replace") as log:
+				root = Path(state)
+				env = os.environ.copy()
+				env.update({
+					"E2EGL_SUPERVISOR_STATE_DIR": state,
+					"E2EGL_TEST_NATIVE_WINDOW": "1",
+					"E2EGL_TEST_SELECTED_STARTUP": scenario,
+					"E2EGL_TEST_SELECTED_MARKER": str(root / "selected"),
+					"E2EGL_TEST_FIRST_FRAME": str(root / "first-frame"),
+					"E2EGL_TEST_TRIAL_CONTINUE": str(root / "continue"),
+				})
+				process = subprocess.Popen(
+					[sys.executable, str(SUPERVISOR), "--manual-confirm", "30", str(EXECUTABLE), str(FONT)],
+					env=env, stdout=log, stderr=subprocess.STDOUT,
+				)
+				try:
+					self.wait_for(root / "selected", process)
+					time.sleep(0.1)
+					self.assertIsNone(process.poll(), "selected startup exited before first frame")
+					self.assertFalse((root / "approve").exists())
+					self.assertFalse((root / "confirmed").exists())
+					(root / "first-frame").touch()
+					if scenario != "failure-before":
+						self.wait_for(root / "approve", process)
+						self.assertFalse((root / "confirmed").exists())
+						self.approve(root / "approve", process)
+						self.wait_for(root / "confirmed", process)
+						(root / "continue").touch()
+					status = process.wait(timeout=45)
+					log.seek(0)
+					output = log.read()
+					self.assertEqual(status, 0 if scenario == "approve" else 124, output)
+					self.assertEqual((root / "confirmed").exists(), scenario != "failure-before")
+					if scenario == "approve":
+						self.assertIn("[EGL selected] stopped cleanly", output)
+					elif scenario == "failure-before":
+						self.assertIn("[EGL selected] failing before first frame", output)
+						self.assertIn("Confirmation channel closed or invalid", output)
+					else:
+						self.assertIn("[EGL selected] failing after approval", output)
+						self.assertIn("Child reported fatal or invalid trial event", output)
+				except (AssertionError, subprocess.TimeoutExpired) as error:
+					self.fail_with_trial_output(error, log)
+				finally:
+					if process.poll() is None:
+						process.terminate()
+						try:
+							process.wait(timeout=5)
+						except subprocess.TimeoutExpired:
+							process.kill()
+							process.wait()
+
 	def test_supervised_graphics_readiness_and_revocation(self):
 		if EXECUTABLE is None or FONT is None:
 			self.skipTest("requires graphics test executable and font")

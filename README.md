@@ -110,6 +110,11 @@ a simulated peer: it checks readiness, acknowledgment, revocation and fatal
 event ordering, as well as a lost readiness channel requesting a stop. The
 fixture explicitly performs the stop; requesting it does not stop rendering,
 and this is not a test of the actual supervisor process or hardware release.
+An additional X11 test mode runs the simulated selector under the actual
+supervisor. It holds the first frame until the test verifies that approval is
+unavailable, then exercises normal confirmation, failure before the first
+frame and fatal failure after approval. This remains a test executable and
+does not select the application's renderer or establish hardware recovery.
 The model does not exercise `eInit`, the real framebuffer, teletext, or
 concurrent consumers; it is not connected to application startup.
 Real startup has an additional ordering constraint: `eMain` advances the
