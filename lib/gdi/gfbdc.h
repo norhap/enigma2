@@ -43,6 +43,12 @@ public:
 	virtual ~gFBDC();
 	int islocked() const { return fb->islocked(); }
 };
+
+#ifdef ENABLE_GLES_SHADERS
+// Before graphics initialization, select an unpublished auto-initialized
+// framebuffer for this process. Call only while startup is serialized.
+bool prepareEGLFramebufferAutoInit();
+#endif
 #endif
 #ifdef HAVE_OSDANIMATION
 void setAnimation_current(int a);

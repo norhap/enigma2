@@ -189,6 +189,14 @@ it normally. It does not change automatic initialization or select EGL. A caller
 must prevent concurrent framebuffer instances and retain the object while any
 framebuffer user exists. Construction still initializes and modifies the
 framebuffer, so coexistence with a receiver's EGL provider is not established.
+With GLES enabled, `prepareEGLFramebufferAutoInit()` can explicitly select
+an unpublished automatic framebuffer before graphics startup. The selection
+is fixed for the process after automatic initialization begins, including any
+subsequent reinitialization. The caller must serialize startup and prevent
+other framebuffer instances. The real startup does not call this helper and
+continues to reject EGL trials. Tests exercise the selection and runlevel
+sequence with an isolated automatic-initializer shim and simulated framebuffer;
+they do not exercise physical framebuffer initialization or display ownership.
 The experimental `gEGLDC::startAsMain` performs serialized EGL startup and
 main-DC registration on the render thread without presenting a framebuffer
 fallback. Its caller must first establish safe display ownership. A successful

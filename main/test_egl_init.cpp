@@ -12,7 +12,9 @@
 
 void testEglNative(gRC &rc, bool testWrapper);
 void testInitializedFramebufferWithEgl(gRC &rc);
-gMainDC *createRetainedFramebufferForTest();
+bool prepareIsolatedEGLFramebufferAutoInit();
+void startRetainedFramebufferForTest();
+void stopRetainedFramebufferForTest();
 bool testFramebufferIsLive();
 
 namespace
@@ -36,16 +38,16 @@ struct MockPrerequisite
 
 struct RetainedFramebufferPrerequisite
 {
-	ePtr<gMainDC> framebuffer;
-
-	RetainedFramebufferPrerequisite() : framebuffer(createRetainedFramebufferForTest())
+	RetainedFramebufferPrerequisite()
 	{
+		startRetainedFramebufferForTest();
 		assert(testFramebufferIsLive() && !gRC::getInstance());
 	}
 
 	~RetainedFramebufferPrerequisite()
 	{
 		assert(testFramebufferIsLive() && !gRC::getInstance());
+		stopRetainedFramebufferForTest();
 	}
 };
 }
@@ -63,6 +65,7 @@ void testIsolatedGraphicsInit()
 		eInit::setRunlevel(eAutoInitNumbers::graphic);
 		gRC *rc = gRC::getInstance();
 		assert(prerequisiteActive && rc);
+		assert(!prepareIsolatedEGLFramebufferAutoInit());
 		testEglNative(*rc, false);
 
 		eInit::setRunlevel(eAutoInitNumbers::graphic - 1);
@@ -73,6 +76,7 @@ void testIsolatedGraphicsInit()
 	}
 
 	{
+		assert(prepareIsolatedEGLFramebufferAutoInit());
 		eAutoInitP0<RetainedFramebufferPrerequisite> prerequisite(
 			eAutoInitNumbers::graphic - 1, "retained framebuffer with simulated device");
 		eAutoInitPtr<gRC> render(eAutoInitNumbers::graphic, "isolated gRC");

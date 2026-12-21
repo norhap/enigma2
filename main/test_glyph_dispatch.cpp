@@ -16,6 +16,7 @@ void testRenderThread(const char *executable);
 void testFontAtlas();
 #ifdef ENABLE_EGL_NATIVE_TESTS
 void testFramebufferFixedInfoFailure(bool duringResize);
+void testFramebufferAutoInitialization(const char *mode);
 #endif
 #ifdef ENABLE_GLES_SHADERS
 void testGlesShader();
@@ -117,6 +118,10 @@ void checkColors(const char *text, int marked, const std::vector<gRGB> &expected
 int main(int argc, char **argv)
 {
 #ifdef ENABLE_EGL_NATIVE_TESTS
+	if (const char *mode = std::getenv("E2EGL_TEST_AUTO_FRAMEBUFFER")) {
+		testFramebufferAutoInitialization(mode);
+		return 0;
+	}
 	if (const char *failure = std::getenv("E2EGL_TEST_FBDC_FIXED_INFO_FAILURE")) {
 		assert(!std::strcmp(failure, "startup") || !std::strcmp(failure, "resize"));
 		testFramebufferFixedInfoFailure(!std::strcmp(failure, "resize"));

@@ -47,8 +47,11 @@ public:
 
 template <typename T> class TestNoAutoInitPtr
 {
+	ePtr<T> m_instance;
 public:
 	TestNoAutoInitPtr(int, const char *) {}
+	void startForTest() { if (!m_instance) m_instance = new T(); }
+	void stopForTest() { m_instance = nullptr; }
 };
 
 #define eAutoInitPtr TestNoAutoInitPtr

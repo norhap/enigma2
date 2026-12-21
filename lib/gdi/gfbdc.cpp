@@ -428,7 +428,57 @@ void gFBDC::reloadSettings()
 	setPalette();
 }
 
+#ifdef ENABLE_GLES_SHADERS
+namespace
+{
+bool autoFramebufferUnpublished = false;
+bool autoFramebufferStarted = false;
+
+bool registerAutoFramebufferAsMain()
+{
+	autoFramebufferStarted = true;
+	return !autoFramebufferUnpublished;
+}
+
+class gFBDCAutoInitDC : public gFBDC
+{
+public:
+	gFBDCAutoInitDC() : gFBDC(registerAutoFramebufferAsMain()) {}
+};
+}
+
+bool prepareEGLFramebufferAutoInit()
+{
+	if (autoFramebufferUnpublished) {
+		eWarning("[gFBDC] unpublished automatic framebuffer is already selected");
+		return false;
+	}
+	ePtr<gMainDC> current;
+	if (autoFramebufferStarted || gRC::getInstance() ||
+		gMainDC::getInstance(current) == 0) {
+		eWarning("[gFBDC] cannot select unpublished framebuffer after graphics startup");
+		return false;
+	}
+	autoFramebufferUnpublished = true;
+	return true;
+}
+
+eAutoInitPtr<gFBDCAutoInitDC> init_gFBDC(eAutoInitNumbers::graphic-1, "GFBDC");
+
+#ifdef E2_TEST_GFBDC_AUTO_INIT
+void testStartFramebufferAutoInit()
+{
+	init_gFBDC.startForTest();
+}
+
+void testStopFramebufferAutoInit()
+{
+	init_gFBDC.stopForTest();
+}
+#endif
+#else
 eAutoInitPtr<gFBDC> init_gFBDC(eAutoInitNumbers::graphic-1, "GFBDC");
+#endif
 
 #ifdef HAVE_OSDANIMATION
 void setAnimation_current(int a) {

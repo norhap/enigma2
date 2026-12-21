@@ -9,6 +9,7 @@
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #ifdef NDEBUG
 #error "Framebuffer registration tests require assertions"
@@ -36,10 +37,53 @@ TestFramebuffer::~TestFramebuffer()
 }
 
 #ifdef ENABLE_EGL_NATIVE_TESTS
-gMainDC *createRetainedFramebufferForTest()
+bool prepareIsolatedEGLFramebufferAutoInit();
+void testStartFramebufferAutoInit();
+void testStopFramebufferAutoInit();
+
+void testFramebufferAutoInitialization(const char *mode)
+{
+	const bool unpublished = !std::strcmp(mode, "unpublished");
+	assert(unpublished || !std::strcmp(mode, "normal"));
+	assert(!gAccel::getInstance() && !gRC::getInstance() && !TestFramebuffer::live());
+	ePtr<gMainDC> current;
+	assert(gMainDC::getInstance(current) == -1);
+	{
+		ePtr<IsolatedgFBDC> existing = new IsolatedgFBDC;
+		assert(!prepareIsolatedEGLFramebufferAutoInit());
+		existing = nullptr;
+	}
+	assert(!TestFramebuffer::live() && gMainDC::getInstance(current) == -1);
+	if (unpublished) {
+		assert(prepareIsolatedEGLFramebufferAutoInit());
+		assert(!prepareIsolatedEGLFramebufferAutoInit());
+	}
+	for (int cycle = 0; cycle != 2; ++cycle) {
+		testStartFramebufferAutoInit();
+		assert(TestFramebuffer::live() == 1);
+		if (unpublished)
+			assert(gMainDC::getInstance(current) == -1);
+		else
+			assert(gMainDC::getInstance(current) == 0);
+		assert(!prepareIsolatedEGLFramebufferAutoInit());
+		current = nullptr;
+		testStopFramebufferAutoInit();
+		assert(!TestFramebuffer::live() && gMainDC::getInstance(current) == -1);
+		assert(!prepareIsolatedEGLFramebufferAutoInit());
+	}
+	std::fprintf(stderr, "[fb test] simulated automatic framebuffer %s passed\n", mode);
+}
+
+void startRetainedFramebufferForTest()
 {
 	assert(!gAccel::getInstance() && !TestFramebuffer::live());
-	return new IsolatedgFBDC(false);
+	testStartFramebufferAutoInit();
+	assert(TestFramebuffer::live() == 1);
+}
+
+void stopRetainedFramebufferForTest()
+{
+	testStopFramebufferAutoInit();
 }
 
 bool testFramebufferIsLive()
