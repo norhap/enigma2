@@ -158,9 +158,9 @@ The Enigma2 wrapper starts `tuxtxt_run_ui` on another thread and, after it retur
 unlocks the framebuffer and emits `appClosed`. The wrapper ignores the library's
 return value, while `fbClass::unlock()` does not report whether restoration
 succeeded. `fbClass::lock()` is not a cross-process display-ownership check.
-The wrapper also ignores failure from `run()` after locking the framebuffer and
-LCD and marking the UI as running; in that case there may be no worker completion
-to trigger the normal unlock and `appClosed` path.
+If the teletext worker cannot start after locking the framebuffer and LCD, the
+wrapper now unlocks both and emits `appClosed`. The underlying thread state is
+also restored after a failed `pthread_create`, allowing a later start attempt.
 As a reference, the public
 [OpenPLi tuxtxt source](https://github.com/OpenPLi/tuxtxt/blob/1402795d660955757d87967b8ff1e3790625f9c1/tuxtxt/tuxtxt.c#L178)
 opens the framebuffer separately, and some early returns after opening it bypass
@@ -226,6 +226,8 @@ framebuffer ownership; explicit cleanup in the test is simulated recovery.
 An isolated test also compiles the actual teletext wrapper under renamed symbols
 with fake framebuffer, LCD and TuxTxt entry points. It checks its existing
 framebuffer lock failure, worker-thread startup and main-loop close notification.
+It injects a real thread-creation failure, checks cleanup, then starts the
+teletext worker successfully.
 Test-only callbacks also stop and restart an X11 EGL DC at the fake framebuffer
 lock and unlock points, and check drawing before, during and after two UI cycles.
 The callbacks are not part of the production wrapper. This does not access a

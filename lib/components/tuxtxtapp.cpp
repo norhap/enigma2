@@ -36,7 +36,14 @@ eTuxtxtApp::~eTuxtxtApp()
 
 void eTuxtxtApp::recvEvent(const int &evt)
 {
+	finishUi();
+}
+
+void eTuxtxtApp::finishUi()
+{
+	pthread_mutex_lock( &cacheChangeLock );
 	uiRunning = false;
+	pthread_mutex_unlock( &cacheChangeLock );
 	eDBoxLCD::getInstance()->unlock();
 	eDBoxLCD::getInstance()->update();
 	fbClass::getInstance()->unlock();
@@ -51,7 +58,11 @@ int eTuxtxtApp::startUi()
 		pthread_mutex_lock( &cacheChangeLock );
 		uiRunning = true;
 		pthread_mutex_unlock( &cacheChangeLock );
-		run();
+		if (run() < 0)
+		{
+			eWarning("[eTuxtxtApp] failed to start teletext thread");
+			finishUi();
+		}
 	}
 	else
 	{

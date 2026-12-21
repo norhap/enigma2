@@ -1010,7 +1010,7 @@ void testEglNative(gRC &rc)
 		};
 		assert(eApp);
 		testTuxtxtWrapper(*eApp, suspend, resume, whileOpen);
-		assert(suspensions == 2 && resumptions == 2 && openChecks == 2 && fallbackCalls == 0);
+		assert(suspensions == 3 && resumptions == 3 && openChecks == 2 && fallbackCalls == 0);
 		{
 			gPainter painter(visual);
 			painter.resetClip(gRegion(eRect(0, 0, 16, 16)));

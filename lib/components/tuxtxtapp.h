@@ -22,6 +22,7 @@ class eTuxtxtApp: private eThread, public sigc::trackable
 
 	eFixedMessagePump<int> messagePump;
 	void recvEvent(const int &evt);
+	void finishUi();
 
 	void thread();
 	void thread_finished();
