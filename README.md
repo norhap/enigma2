@@ -179,6 +179,12 @@ it normally. It does not change automatic initialization or select EGL. A caller
 must prevent concurrent framebuffer instances and retain the object while any
 framebuffer user exists. Construction still initializes and modifies the
 framebuffer, so coexistence with a receiver's EGL provider is not established.
+The experimental `gEGLDC::startAsMain` performs serialized EGL startup and
+main-DC registration on the render thread without presenting a framebuffer
+fallback. Its caller must first establish safe display ownership. A successful
+registration is not a displayed frame. A stopped
+startup failure does not prove display release; pending cleanup must retain
+the provider and surface. The actual Enigma2 startup does not call this helper.
 The opt-in X11 tests compile the real `gFBDC` implementation with a simulated
 framebuffer and check both registration modes while a test EGL DC is registered
 and stopped. They do not prove physical device sharing or exclusive release.

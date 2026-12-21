@@ -47,6 +47,8 @@ class gEGLDC : public gMainDC
 	void reportReadiness(bool ready);
 
 public:
+	enum class MainStartResult { selected, mainPresent, invalidState, failedStopped, cleanupPending };
+
 	explicit gEGLDC(gPixmap *pixmap);
 	~gEGLDC() override;
 	gEGLDC(const gEGLDC &) = delete;
@@ -68,6 +70,11 @@ public:
 	// main DC to other threads. The caller must serialize backend selection.
 	// The provider must outlive the main registration.
 	bool registerAsMain();
+	// Serialize selection before exposing any main DC; the caller must first
+	// establish safe display ownership. Keep this DC, the controller, provider
+	// and surface alive through registration or pending cleanup. Selected means
+	// registered, not presented; a stopped failure does not confirm release.
+	MainStartResult startAsMain(gRC &rc, INativeWindowProvider &provider);
 	// Render thread only, after stop() succeeds. Stop submissions and serialize
 	// all main-DC users first. The provider may be queried again on retry.
 	bool unregisterAsMain();

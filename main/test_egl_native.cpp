@@ -193,8 +193,7 @@ public:
 	enum class Event { ready, notReady, presentationFailure, resolutionFailure };
 	ePtr<TestMainDC> framebuffer;
 	ePtr<gEGLDC> egl;
-	bool cleanupSucceeded = true;
-	int fallbackCalls = 0;
+	gEGLDC::MainStartResult result = gEGLDC::MainStartResult::invalidState;
 	std::vector<Event> events;
 	gEGLTrialChannel *channel = nullptr;
 	gEGLTrialStopSignal *stopSignal = nullptr;
@@ -238,18 +237,8 @@ public:
 			}
 		}));
 		assert(egl->setSuspendOnPresentationFailure(true));
-		bool selected = false;
-		rc.invoke([&]() {
-			const bool started = egl->startWindow(window, [&](const gUnmanagedSurface &) {
-				++fallbackCalls;
-				return false;
-			});
-			if (started && !egl->usingFallback() && egl->registerAsMain())
-				selected = true;
-			else
-				cleanupSucceeded = egl->stop();
-		});
-		return selected;
+		result = egl->startAsMain(rc, window);
+		return result == gEGLDC::MainStartResult::selected;
 	}
 };
 
@@ -273,6 +262,10 @@ void testStartupSelection(gRC &rc, gPixmap *pixmap)
 		TestStartupSelection startup;
 		assert(!startup.select(true, rc, pixmap, window));
 		assert(!startup.egl && window.initCalls == 0);
+		ePtr<gEGLDC> candidate = new gEGLDC(pixmap);
+		assert(candidate->startAsMain(rc, window) == gEGLDC::MainStartResult::mainPresent);
+		assert(window.initCalls == 0);
+		candidate = nullptr;
 		assert(gMainDC::getInstance(current) == 0 && current.operator->() == existing.operator->());
 		current = nullptr;
 		existing = nullptr;
@@ -280,9 +273,31 @@ void testStartupSelection(gRC &rc, gPixmap *pixmap)
 	}
 	{
 		X11TestWindow window;
+		ePtr<gEGLDC> candidate = new gEGLDC(pixmap);
+		rc.invoke([&]() {
+			assert(candidate->startWindow(window, [](const gUnmanagedSurface &) { return false; }));
+		});
+		assert(candidate->startAsMain(rc, window) == gEGLDC::MainStartResult::invalidState);
+		assert(window.initCalls == 1 && gMainDC::getInstance(current) == -1);
+		rc.invoke([&]() { assert(candidate->stop()); });
+		candidate = nullptr;
+	}
+	for (const bool releaseConfirmed : {false, true}) {
+		X11TestWindow window;
+		window.failInit = true;
+		window.allowFallback = releaseConfirmed;
+		ePtr<gEGLDC> candidate = new gEGLDC(pixmap);
+		assert(candidate->startAsMain(rc, window) == gEGLDC::MainStartResult::failedStopped);
+		assert(!candidate->usingFallback() && window.allowsFramebufferFallback() == releaseConfirmed);
+		assert(gMainDC::getInstance(current) == -1);
+		candidate = nullptr;
+	}
+	{
+		X11TestWindow window;
 		TestStartupSelection startup;
 		assert(startup.select(true, rc, pixmap, window));
-		assert(!startup.framebuffer && startup.fallbackCalls == 0);
+		assert(startup.egl->startAsMain(rc, window) == gEGLDC::MainStartResult::mainPresent);
+		assert(!startup.framebuffer && !startup.egl->usingFallback());
 		assert(gMainDC::getInstance(current) == 0 && current.operator->() == startup.egl.operator->());
 		assert(!startup.egl->isPresentingEGL() && startup.events.empty());
 		{
@@ -309,7 +324,7 @@ void testStartupSelection(gRC &rc, gPixmap *pixmap)
 				assert(startup.events.size() == 3);
 				assert(startup.events[1] == TestStartupSelection::Event::notReady);
 				assert(startup.events[2] == TestStartupSelection::Event::presentationFailure);
-				assert(startup.fallbackCalls == 0 && !startup.framebuffer);
+				assert(!startup.egl->usingFallback() && !startup.framebuffer);
 			});
 		}
 		current = nullptr;
@@ -335,7 +350,7 @@ void testStartupSelection(gRC &rc, gPixmap *pixmap)
 			assert(!startup.egl->isPresentingEGL() && startup.egl->islocked());
 			assert(startup.events.size() == 1);
 			assert(startup.events[0] == TestStartupSelection::Event::presentationFailure);
-			assert(startup.fallbackCalls == 0 && !startup.framebuffer);
+			assert(!startup.egl->usingFallback() && !startup.framebuffer);
 		});
 		assert(gMainDC::getInstance(current) == 0 && current.operator->() == startup.egl.operator->());
 		assert(!startup.select(false, rc, pixmap, window));
@@ -355,10 +370,12 @@ void testStartupSelection(gRC &rc, gPixmap *pixmap)
 		window.suspendFailures = 3;
 		TestStartupSelection startup;
 		assert(!startup.select(true, rc, pixmap, window));
-		assert(!startup.cleanupSucceeded && window.suspendCalls == 3);
-		assert(!startup.framebuffer && startup.fallbackCalls == 0);
+		assert(startup.result == gEGLDC::MainStartResult::cleanupPending && window.suspendCalls == 3);
+		assert(!startup.framebuffer && !startup.egl->usingFallback());
 		assert(gMainDC::getInstance(current) == -1);
 		assert(!startup.select(false, rc, pixmap, window));
+		assert(startup.egl->startAsMain(rc, window) == gEGLDC::MainStartResult::invalidState);
+		assert(window.suspendCalls == 3);
 		rc.invoke([&]() { assert(startup.egl->stop()); });
 		assert(!window.allowsFramebufferFallback());
 		startup.egl = nullptr;
@@ -401,7 +418,7 @@ void testStartupChannel(gRC &rc, gPixmap *pixmap)
 		}
 		rc.invoke([&]() {
 			assert(startup.egl->islocked() && !startup.egl->isPresentingEGL());
-			assert(!startup.notificationFailed && startup.fallbackCalls == 0 && !startup.framebuffer);
+			assert(!startup.notificationFailed && !startup.egl->usingFallback() && !startup.framebuffer);
 		});
 		assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x00);
 		assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x02);
@@ -433,7 +450,7 @@ void testStartupChannel(gRC &rc, gPixmap *pixmap)
 		}
 		rc.invoke([&]() {
 			assert(startup.egl->isPresentingEGL());
-			assert(startup.notificationFailed && startup.fallbackCalls == 0 && !startup.framebuffer);
+			assert(startup.notificationFailed && !startup.egl->usingFallback() && !startup.framebuffer);
 		});
 		assert(stopSignal.consume());
 		assert(!startup.select(false, rc, pixmap, window));

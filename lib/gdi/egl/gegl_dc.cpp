@@ -126,6 +126,32 @@ bool gEGLDC::registerAsMain()
 	return true;
 }
 
+gEGLDC::MainStartResult gEGLDC::startAsMain(gRC &rc, INativeWindowProvider &provider)
+{
+	if (gRC::getInstance() != &rc) {
+		eWarning("[gEGLDC] main startup requires the active render controller");
+		return MainStartResult::invalidState;
+	}
+	MainStartResult result = MainStartResult::invalidState;
+	rc.invoke([&]() {
+		ePtr<gMainDC> current;
+		if (gMainDC::getInstance(current) == 0) {
+			result = MainStartResult::mainPresent;
+			return;
+		}
+		if (m_active || m_framebufferHandover || m_mainRegistrationProvider) {
+			eWarning("[gEGLDC] main startup requires an idle DC");
+			return;
+		}
+		const bool started = startWindow(provider, [](const gUnmanagedSurface &) { return false; });
+		if (started && !usingFallback() && registerAsMain())
+			result = MainStartResult::selected;
+		else
+			result = stop() ? MainStartResult::failedStopped : MainStartResult::cleanupPending;
+	});
+	return result;
+}
+
 bool gEGLDC::unregisterAsMain()
 {
 	if (m_mainRegistrationOwner != std::this_thread::get_id() ||
