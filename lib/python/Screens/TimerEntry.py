@@ -606,7 +606,8 @@ class TimerLog(Screen, HelpableScreen):
 		Screen.__init__(self, session)
 		HelpableScreen.__init__(self)
 		self.timer = timer
-		self.logEntries = timer.log_entries[:]
+		self.originalLogEntries = timer.log_entries[:]
+		self.logEntries = self.originalLogEntries[:]
 		self["actions"] = HelpableNumberActionMap(self, ["OkCancelActions", "NavigationActions", "ColorActions"], {
 			"ok": (self.keyCancel, _("Cancel any changes and close the log and the screen")),
 			"cancel": (self.keyCancel, _("Cancel any changes and close the log and the screen")),
@@ -648,7 +649,7 @@ class TimerLog(Screen, HelpableScreen):
 		cur = self["loglist"].getCurrent()
 		if cur is None:
 			return
-		self.logEntries.remove(cur[1])
+		del self.logEntries[self["loglist"].getCurrentIndex()]
 		self["loglist"].setList(self.fillLogList())
 		self.updateText()
 
@@ -661,10 +662,18 @@ class TimerLog(Screen, HelpableScreen):
 		self.close((False,))
 
 	def keySave(self):
-		if self.timer.log_entries != self.logEntries:
-			self.timer.log_entries = self.logEntries
+		if self.logEntries != self.originalLogEntries:
+			count = len(self.originalLogEntries)
+			if self.timer.log_entries[:count] != self.originalLogEntries:
+				self.session.open(MessageBox, _("The timer log has changed. Close and reopen it before saving."), MessageBox.TYPE_ERROR)
+				return
+			self.timer.log_entries[:count] = self.logEntries
+			timerManager = getattr(self.timer, "Timer", None)
+			if timerManager is not None:
+				timerManager.saveTimers()
 			self.close((True, self.timer))
-		self.close((False,))
+		else:
+			self.close((False,))
 
 	def keyTop(self):
 		self["loglist"].instance.moveSelection(self["loglist"].instance.moveTop)

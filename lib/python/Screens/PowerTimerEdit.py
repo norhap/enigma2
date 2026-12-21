@@ -214,7 +214,7 @@ class PowerTimerEditList(Screen):
 	def showLog(self):
 		cur = self["timerlist"].getCurrent()
 		if cur:
-			self.session.openWithCallback(self.finishedEdit, TimerLog, cur)
+			self.session.open(TimerLog, cur)
 
 	def openEdit(self):
 		cur = self["timerlist"].getCurrent()

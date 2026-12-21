@@ -263,7 +263,7 @@ class TimerEditList(Screen, ProtectedScreen):
 	def showLog(self):
 		cur = self["timerlist"].getCurrent()
 		if cur and not cur.external:
-			self.session.openWithCallback(self.finishedEdit, TimerLog, cur)
+			self.session.open(TimerLog, cur)
 		else:
 			return 0
 
@@ -451,7 +451,7 @@ class TimerSanityConflict(Screen):
 	def showLog(self):
 		selected_timer = self["timerlist"].getCurrent()
 		if selected_timer and not selected_timer.external:
-			self.session.openWithCallback(self.editTimerCallBack, TimerLog, selected_timer)
+			self.session.open(TimerLog, selected_timer)
 		else:
 			return 0
 
