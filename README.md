@@ -185,6 +185,10 @@ fallback. Its caller must first establish safe display ownership. A successful
 registration is not a displayed frame. A stopped
 startup failure does not prove display release; pending cleanup must retain
 the provider and surface. The actual Enigma2 startup does not call this helper.
+`stopAsMain` pairs it with serialized shutdown and unregisters only after the
+provider confirms release. Cleanup or unregistration can remain pending and
+must not trigger framebuffer use. Callers must stop submissions and serialize
+all main-DC users first; this does not prove receiver display ownership.
 The opt-in X11 tests compile the real `gFBDC` implementation with a simulated
 framebuffer and check both registration modes while a test EGL DC is registered
 and stopped. They do not prove physical device sharing or exclusive release.

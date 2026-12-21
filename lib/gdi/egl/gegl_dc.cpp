@@ -171,6 +171,32 @@ bool gEGLDC::unregisterAsMain()
 	return true;
 }
 
+gEGLDC::MainStopResult gEGLDC::stopAsMain(gRC &rc)
+{
+	if (gRC::getInstance() != &rc) {
+		eWarning("[gEGLDC] main shutdown requires the active render controller");
+		return MainStopResult::invalidState;
+	}
+	ePtr<gEGLDC> keepAlive(this);
+	MainStopResult result = MainStopResult::invalidState;
+	rc.invoke([&]() {
+		ePtr<gMainDC> current;
+		if (gMainDC::getInstance(current) != 0 || current.operator->() != this ||
+			m_mainRegistrationOwner != std::this_thread::get_id() ||
+			!m_mainRegistrationProvider || m_framebufferHandover) {
+			eWarning("[gEGLDC] main shutdown requires this registered DC");
+			return;
+		}
+		if (!stop())
+			result = MainStopResult::cleanupPending;
+		else if (!unregisterAsMain())
+			result = MainStopResult::unregisterPending;
+		else
+			result = MainStopResult::stopped;
+	});
+	return result;
+}
+
 void gEGLDC::reportReadiness(bool ready)
 {
 	if (m_readinessReported == ready)

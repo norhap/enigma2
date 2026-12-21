@@ -48,6 +48,7 @@ class gEGLDC : public gMainDC
 
 public:
 	enum class MainStartResult { selected, mainPresent, invalidState, failedStopped, cleanupPending };
+	enum class MainStopResult { stopped, invalidState, cleanupPending, unregisterPending };
 
 	explicit gEGLDC(gPixmap *pixmap);
 	~gEGLDC() override;
@@ -78,6 +79,10 @@ public:
 	// Render thread only, after stop() succeeds. Stop submissions and serialize
 	// all main-DC users first. The provider may be queried again on retry.
 	bool unregisterAsMain();
+	// Stop submissions and serialize all main-DC users before calling. The DC,
+	// controller, provider and surface must remain alive until stopped. Pending
+	// cleanup or unregistration must not trigger framebuffer use.
+	MainStopResult stopAsMain(gRC &rc);
 	// Provider, fallback captures and surface storage must remain valid until
 	// stop succeeds and queued operations have drained, even if start fails.
 	bool startWindow(INativeWindowProvider &provider,

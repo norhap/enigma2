@@ -260,6 +260,7 @@ void testStartupSelection(gRC &rc, gPixmap *pixmap)
 		assert(!startup.egl && window.initCalls == 0);
 		ePtr<gEGLDC> candidate = new gEGLDC(pixmap);
 		assert(candidate->startAsMain(rc, window) == gEGLDC::MainStartResult::mainPresent);
+		assert(candidate->stopAsMain(rc) == gEGLDC::MainStopResult::invalidState);
 		assert(window.initCalls == 0);
 		candidate = nullptr;
 		assert(gMainDC::getInstance(current) == 0 && current.operator->() == existing.operator->());
@@ -274,7 +275,8 @@ void testStartupSelection(gRC &rc, gPixmap *pixmap)
 			assert(candidate->startWindow(window, [](const gUnmanagedSurface &) { return false; }));
 		});
 		assert(candidate->startAsMain(rc, window) == gEGLDC::MainStartResult::invalidState);
-		assert(window.initCalls == 1 && gMainDC::getInstance(current) == -1);
+		assert(candidate->stopAsMain(rc) == gEGLDC::MainStopResult::invalidState);
+		assert(window.initCalls == 1 && window.suspendCalls == 0 && gMainDC::getInstance(current) == -1);
 		rc.invoke([&]() { assert(candidate->stop()); });
 		candidate = nullptr;
 	}
@@ -324,10 +326,7 @@ void testStartupSelection(gRC &rc, gPixmap *pixmap)
 			});
 		}
 		current = nullptr;
-		rc.invoke([&]() {
-			assert(startup.egl->stop());
-			assert(startup.egl->unregisterAsMain());
-		});
+		assert(startup.egl->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
 		assert(startup.events.size() == 3);
 		startup.egl = nullptr;
 		assert(gMainDC::getInstance(current) == -1);
@@ -351,13 +350,37 @@ void testStartupSelection(gRC &rc, gPixmap *pixmap)
 		assert(gMainDC::getInstance(current) == 0 && current.operator->() == startup.egl.operator->());
 		assert(!startup.select(false, rc, pixmap, window));
 		current = nullptr;
-		rc.invoke([&]() {
-			assert(startup.egl->stop());
-			assert(startup.egl->unregisterAsMain());
-		});
+		assert(startup.egl->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
 		assert(startup.events.size() == 1);
 		startup.egl = nullptr;
 		assert(gMainDC::getInstance(current) == -1);
+	}
+	{
+		X11TestWindow window;
+		TestStartupSelection startup;
+		assert(startup.select(true, rc, pixmap, window));
+		window.suspendFailures = 1;
+		assert(startup.egl->stopAsMain(rc) == gEGLDC::MainStopResult::cleanupPending);
+		assert(gMainDC::getInstance(current) == 0 && current.operator->() == startup.egl.operator->());
+		current = nullptr;
+		assert(startup.egl->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+		assert(gMainDC::getInstance(current) == -1);
+		startup.egl = nullptr;
+	}
+	{
+		X11TestWindow window;
+		TestStartupSelection startup;
+		assert(startup.select(true, rc, pixmap, window));
+		window.allowFallback = false;
+		assert(startup.egl->stopAsMain(rc) == gEGLDC::MainStopResult::unregisterPending);
+		assert(gMainDC::getInstance(current) == 0 && current.operator->() == startup.egl.operator->());
+		current = nullptr;
+		assert(startup.egl->stopAsMain(rc) == gEGLDC::MainStopResult::unregisterPending);
+		window.allowFallback = true;
+		assert(startup.egl->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+		assert(gMainDC::getInstance(current) == -1);
+		assert(startup.egl->stopAsMain(rc) == gEGLDC::MainStopResult::invalidState);
+		startup.egl = nullptr;
 	}
 	{
 		X11TestWindow window;
@@ -419,10 +442,7 @@ void testStartupChannel(gRC &rc, gPixmap *pixmap)
 		assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x00);
 		assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x02);
 		assert(stopSignal.consume());
-		rc.invoke([&]() {
-			assert(startup.egl->stop());
-			assert(startup.egl->unregisterAsMain());
-		});
+		assert(startup.egl->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
 		startup.egl = nullptr;
 		channel.close();
 		assert(close(sockets[0]) == 0 && close(acknowledgment[1]) == 0);
@@ -450,10 +470,7 @@ void testStartupChannel(gRC &rc, gPixmap *pixmap)
 		});
 		assert(stopSignal.consume());
 		assert(!startup.select(false, rc, pixmap, window));
-		rc.invoke([&]() {
-			assert(startup.egl->stop());
-			assert(startup.egl->unregisterAsMain());
-		});
+		assert(startup.egl->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
 		assert(stopSignal.consume());
 		startup.egl = nullptr;
 		channel.close();
@@ -496,10 +513,7 @@ void testStartupChannel(gRC &rc, gPixmap *pixmap)
 		current->setResolution(16, 16, 32);
 		assert(!stopSignal.consume());
 		current = nullptr;
-		rc.invoke([&]() {
-			assert(startup.egl->stop());
-			assert(startup.egl->unregisterAsMain());
-		});
+		assert(startup.egl->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
 		startup.egl = nullptr;
 		channel.close();
 		if (!closedChannel)
@@ -595,10 +609,7 @@ void testSupervisedStartup(gRC &rc, const char *scenario)
 		assert(false && "supervisor did not stop the failed selected startup");
 	}
 	mainDC = nullptr;
-	rc.invoke([&]() {
-		assert(startup.egl->stop());
-		assert(startup.egl->unregisterAsMain());
-	});
+	assert(startup.egl->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
 	startup.egl = nullptr;
 	assert(channel.finish());
 	std::fprintf(stderr, "[EGL selected] stopped cleanly\n");

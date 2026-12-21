@@ -78,10 +78,7 @@ void testEglWithRetainedFramebuffer(gRC &rc, gPixmap *pixmap, INativeWindowProvi
 	assert(testFramebufferIsLive() && TestFramebuffer::getInstance() == retained);
 	assert(gMainDC::getInstance(current) == 0 && current.operator->() == egl.operator->());
 	current = nullptr;
-	rc.invoke([&]() {
-		assert(egl->stop());
-		assert(egl->unregisterAsMain());
-	});
+	assert(egl->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
 	assert(testFramebufferIsLive() && TestFramebuffer::getInstance() == retained);
 	assert(gMainDC::getInstance(current) == -1);
 }
