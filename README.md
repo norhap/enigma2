@@ -92,8 +92,10 @@ tests only after EGL starts, and refuses an existing main DC. Backend selection
 must be serialized before exposing the DC to other threads. Explicit unregister
 requires successful stop and provider confirmation that the native display was
 released; submissions and main-DC users must be serialized by the caller.
-If release is uncertain, the caller must keep the DC alive and not select
-another backend; this mechanism does not prove that the Vu+ display is released.
+Registration retains the DC until explicit unregister, including if release
+is uncertain. The provider must remain alive until unregister and is queried
+again on retry; surface storage and callbacks still require caller-managed
+lifetimes. This mechanism does not prove that the Vu+ display is released.
 X11 exercises this with a simulated successor, not a physical framebuffer.
 This does not change
 normal selection or enable a receiver trial. Its lifecycle must run

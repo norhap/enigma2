@@ -110,22 +110,28 @@ bool gEGLDC::registerAsMain()
 		eWarning("[gEGLDC] a main DC is already registered");
 		return false;
 	}
+	AddRef();
 	m_mainRegistrationOwner = std::this_thread::get_id();
+	m_mainRegistrationProvider = m_provider;
 	return true;
 }
 
 bool gEGLDC::unregisterAsMain()
 {
 	if (m_mainRegistrationOwner != std::this_thread::get_id() ||
-		m_active || m_framebufferHandover || !m_nativeReleaseConfirmed) {
+		m_active || m_framebufferHandover || !m_mainRegistrationProvider ||
+		!m_mainRegistrationProvider->allowsFramebufferFallback()) {
 		eWarning("[gEGLDC] cannot unregister the main DC before confirmed release on the render thread");
 		return false;
 	}
+	ePtr<gEGLDC> keepAlive(this);
 	if (!unregisterInstance()) {
 		eWarning("[gEGLDC] this DC is not the registered main DC");
 		return false;
 	}
 	m_mainRegistrationOwner = std::thread::id();
+	m_mainRegistrationProvider = nullptr;
+	Release();
 	return true;
 }
 
@@ -145,6 +151,11 @@ bool gEGLDC::startWindow(INativeWindowProvider &provider,
 		eWarning("[gEGLDC] active, handed over, suspended by failure, resolution rejected, or invalid surface or fallback");
 		return false;
 	}
+	if (m_mainRegistrationProvider &&
+		(m_mainRegistrationProvider != &provider || m_mainRegistrationOwner != std::this_thread::get_id())) {
+		eWarning("[gEGLDC] registered main DC requires its original provider and render thread");
+		return false;
+	}
 	if (eglGetCurrentContext() != EGL_NO_CONTEXT) {
 		eWarning("[gEGLDC] cannot start while another context is current");
 		return false;
@@ -157,7 +168,6 @@ bool gEGLDC::startWindow(INativeWindowProvider &provider,
 	m_height = m_surface->y;
 	m_stride = m_surface->stride;
 	m_active = true;
-	m_nativeReleaseConfirmed = false;
 	m_presentationState.store(PresentationState::unavailable);
 	const bool started = m_presenter.startWindow(provider, m_width, m_height, *m_surface, std::move(fallback));
 	if (started && m_presenter.usingFallback())
@@ -207,7 +217,6 @@ bool gEGLDC::stop()
 	suspendDrawing();
 	if (!m_presenter.stop())
 		return false;
-	m_nativeReleaseConfirmed = m_provider && m_provider->allowsFramebufferFallback();
 	m_active = false;
 	m_owner = std::thread::id();
 	m_provider = nullptr;

@@ -368,16 +368,25 @@ void testEglNative(gRC &rc)
 
 		ePtr<gEGLDC> uncertain = new gEGLDC(pixmap);
 		X11TestWindow uncertainWindow;
+		X11TestWindow replacementWindow;
 		rc.invoke([&]() {
 			assert(uncertain->startWindow(uncertainWindow, [](const gUnmanagedSurface &) { return false; }));
 			assert(uncertain->registerAsMain());
 			uncertainWindow.allowFallback = false;
 			assert(uncertain->stop());
 			assert(!uncertain->unregisterAsMain());
+			assert(!uncertain->startWindow(replacementWindow, [](const gUnmanagedSurface &) { return false; }));
+			assert(replacementWindow.initCalls == 0);
 		});
-		assert(gMainDC::getInstance(current) == 0 && current.operator->() == uncertain.operator->());
-		current = nullptr;
+		assert(!uncertain->startWindow(uncertainWindow, [](const gUnmanagedSurface &) { return false; }));
+		gEGLDC *uncertainRaw = uncertain;
 		uncertain = nullptr;
+		assert(gMainDC::getInstance(current) == 0 && current.operator->() == uncertainRaw);
+		current = nullptr;
+		rc.invoke([&]() {
+			uncertainWindow.allowFallback = true;
+			assert(uncertainRaw->unregisterAsMain());
+		});
 		assert(gMainDC::getInstance(current) == -1);
 	}
 	ePtr<gEGLDC> dc = new gEGLDC(pixmap);

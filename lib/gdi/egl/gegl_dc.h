@@ -28,7 +28,7 @@ class gEGLDC : public gMainDC
 	bool m_presentationFailureSuspended = false;
 	std::thread::id m_owner;
 	std::thread::id m_mainRegistrationOwner;
-	bool m_nativeReleaseConfirmed = false;
+	INativeWindowProvider *m_mainRegistrationProvider = nullptr;
 	bool m_framebufferHandover = false;
 	std::thread::id m_handoverOwner;
 	INativeWindowProvider *m_provider = nullptr;
@@ -62,9 +62,10 @@ public:
 	void setResolution(int width, int height, int bpp = 32) override;
 	// Render thread only, after successful EGL startup and before exposing the
 	// main DC to other threads. The caller must serialize backend selection.
+	// The provider must outlive the main registration.
 	bool registerAsMain();
-	// Render thread only, after stop() succeeds and native display release is
-	// confirmed. Stop submissions and serialize all main-DC users first.
+	// Render thread only, after stop() succeeds. Stop submissions and serialize
+	// all main-DC users first. The provider may be queried again on retry.
 	bool unregisterAsMain();
 	// Provider, fallback captures and surface storage must remain valid until
 	// stop succeeds and queued operations have drained, even if start fails.
