@@ -57,6 +57,11 @@ extern "C" int __wrap_open(const char *path, int, ...)
 	return -1;
 }
 
+extern "C" int __wrap_open64(const char *path, int flags, ...)
+{
+	return __wrap_open(path, flags);
+}
+
 extern "C" int __wrap_close(int fd)
 {
 	assert(fd == fakeFd);
@@ -67,6 +72,13 @@ extern "C" void *__wrap_mmap(void *, size_t length, int, int, int fd, off_t)
 {
 	assert(fd == fakeFd && length <= sizeof(framebufferMemory));
 	return framebufferMemory;
+}
+
+extern "C" void *__wrap_mmap64(void *address, size_t length, int protection,
+	int flags, int fd, off64_t offset)
+{
+	assert(offset == 0);
+	return __wrap_mmap(address, length, protection, flags, fd, 0);
 }
 
 extern "C" int __wrap_msync(void *address, size_t length, int)

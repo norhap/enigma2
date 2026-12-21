@@ -147,7 +147,8 @@ test_graphics_init$(EXEEXT): $(top_srcdir)/main/test_graphics_init.cpp $(top_src
 
 test_fb_lock$(EXEEXT): $(top_srcdir)/main/test_fb_lock.cpp $(top_srcdir)/lib/gdi/fb.cpp
 	$(AM_V_CXXLD)$(CXXLD) $(AM_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) $(AM_LDFLAGS) $(LDFLAGS) -o $@ $^ \
-		-Wl,--wrap=open -Wl,--wrap=close -Wl,--wrap=ioctl -Wl,--wrap=mmap -Wl,--wrap=msync -Wl,--wrap=munmap
+		-Wl,--wrap=open -Wl,--wrap=open64 -Wl,--wrap=close -Wl,--wrap=ioctl \
+		-Wl,--wrap=mmap -Wl,--wrap=mmap64 -Wl,--wrap=msync -Wl,--wrap=munmap
 
 test_vuplus_provider$(EXEEXT): $(top_srcdir)/main/test_vuplus_provider.cpp $(top_srcdir)/lib/gdi/egl/platform/vuplus/vuplus_window_provider.cpp
 	$(AM_V_CXXLD)$(CXXLD) $(AM_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) $(AM_LDFLAGS) $(LDFLAGS) -o $@ $^
