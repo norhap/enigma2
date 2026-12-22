@@ -5,6 +5,7 @@
 
 #include <lib/gdi/accel.h>
 #ifdef ENABLE_GLES_SHADERS
+#include <lib/gdi/egl/gegl_dc.h>
 #include <lib/gdi/egl/gframebuffer_copy.h>
 #endif
 
@@ -479,6 +480,14 @@ bool getEGLFramebufferAutoInitSize(eSize &size)
 	}
 	size = current;
 	return true;
+}
+
+bool createEGLFramebufferTrialDC(gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out)
+{
+	eSize size;
+	if (!getEGLFramebufferAutoInitSize(size))
+		return false;
+	return gEGLDC::createSupervisedSoftwareDC(size, notifier, out);
 }
 
 #ifdef E2_TEST_GFBDC_AUTO_INIT

@@ -105,7 +105,8 @@ NATIVE_TEST_LIBS = $(EGL_TEST_X11_LIBS) -Wl,--wrap=pthread_create
 GFBDC_TEST_EGL_HEADER = $(top_srcdir)/lib/gdi/egl/gegl_dc.h
 GFBDC_AUTO_INIT_TEST_FLAGS = -DE2_TEST_GFBDC_AUTO_INIT \
 	-DprepareEGLFramebufferAutoInit=prepareIsolatedEGLFramebufferAutoInit \
-	-DgetEGLFramebufferAutoInitSize=getIsolatedEGLFramebufferAutoInitSize
+	-DgetEGLFramebufferAutoInitSize=getIsolatedEGLFramebufferAutoInitSize \
+	-DcreateEGLFramebufferTrialDC=createIsolatedEGLFramebufferTrialDC
 EINIT_TEST_RENAMES = -DeInit=IsolatedEInit -DeAutoInit=IsolatedEAutoInit \
 	-DeAutoInitP0=IsolatedEAutoInitP0 -DeAutoInitP1=IsolatedEAutoInitP1 \
 	-DeAutoInitPtr=IsolatedEAutoInitPtr
@@ -145,7 +146,7 @@ test_render_thread.o: $(top_srcdir)/main/test_render_thread.cpp \
 	$(top_srcdir)/lib/gdi/egl/gegl_trial_channel.h
 endif
 
-test_gfbdc_real.o: $(top_srcdir)/lib/gdi/gfbdc.cpp $(top_srcdir)/lib/gdi/gfbdc.h $(top_srcdir)/main/test_gfbdc_shims.h
+test_gfbdc_real.o: $(top_srcdir)/lib/gdi/gfbdc.cpp $(top_srcdir)/lib/gdi/gfbdc.h $(top_srcdir)/main/test_gfbdc_shims.h $(GFBDC_TEST_EGL_HEADER)
 	$(AM_V_CXX)$(CXX) $(AM_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) $(GFBDC_AUTO_INIT_TEST_FLAGS) -include $(top_srcdir)/main/test_gfbdc_shims.h \
 		-Dinit_gFBDC=init_isolated_gfbdc \
 		-DsetAnimation_current=test_setAnimation_current -DsetAnimation_speed=test_setAnimation_speed \

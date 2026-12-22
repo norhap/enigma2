@@ -223,6 +223,12 @@ publishing a main DC. Its output must be empty, and failure leaves it unchanged.
 The initialized channel, stop signal and notifier must outlive the DC and its
 callbacks; accelerator and provider lifetime requirements remain unchanged.
 Application startup does not use this helper.
+`createEGLFramebufferTrialDC()` obtains the retained automatic framebuffer's
+current dimensions and uses them to prepare an unpublished supervised DC. It
+does not start EGL or select the main DC; callers must serialize framebuffer
+mode changes and teardown, and preserve the same resource lifetimes. The
+isolated test covers an unavailable framebuffer, simulated size changes,
+startup and shutdown. This is not connected to the application's startup.
 The experimental `gEGLDC::startAsMain` performs serialized EGL startup and
 main-DC registration on the render thread without presenting a framebuffer
 fallback. Its caller must first establish safe display ownership. A successful

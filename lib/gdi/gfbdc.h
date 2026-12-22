@@ -45,12 +45,20 @@ public:
 };
 
 #ifdef ENABLE_GLES_SHADERS
+class gEGLDC;
+class gEGLTrialNotifier;
+
 // Before graphics initialization, select an unpublished auto-initialized
 // framebuffer for this process. Call only while startup is serialized.
 bool prepareEGLFramebufferAutoInit();
 // After automatic initialization, obtain the retained framebuffer dimensions.
 // The caller must serialize this with framebuffer initialization and teardown.
 bool getEGLFramebufferAutoInitSize(eSize &size);
+// Create an unpublished supervised DC sized to the retained framebuffer.
+// The caller must serialize framebuffer initialization, mode changes and
+// teardown, and satisfy createSupervisedSoftwareDC's lifetime requirements.
+// The output must be empty and remains unchanged on failure.
+bool createEGLFramebufferTrialDC(gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out);
 #endif
 #endif
 #ifdef HAVE_OSDANIMATION

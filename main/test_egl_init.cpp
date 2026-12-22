@@ -15,6 +15,7 @@ void testEglNative(gRC &rc, bool testWrapper);
 void testInitializedFramebufferWithEgl(gRC &rc);
 void testOwnedSurfaceWithInitializedAccelerator(gRC &rc);
 void testSupervisedOwnedSurfaceWithInitializedAccelerator(gRC &rc, bool rejectResolution);
+void testSupervisedFramebufferPreparation(bool available);
 bool prepareIsolatedEGLFramebufferAutoInit();
 bool getIsolatedEGLFramebufferAutoInitSize(eSize &size);
 void startRetainedFramebufferForTest();
@@ -117,9 +118,11 @@ void testIsolatedGraphicsInit()
 
 		eInit::setRunlevel(eAutoInitNumbers::graphic - 2);
 		assert(gAccel::getInstance() && !testFramebufferIsLive() && !gRC::getInstance());
+		testSupervisedFramebufferPreparation(false);
 		eInit::setRunlevel(eAutoInitNumbers::graphic - 1);
 		assert(gAccel::getInstance() && testFramebufferIsLive() && !gRC::getInstance());
 		assert(gMainDC::getInstance(current) == -1);
+		testSupervisedFramebufferPreparation(true);
 		eInit::setRunlevel(eAutoInitNumbers::graphic);
 		assert(gAccel::getInstance() && testFramebufferIsLive() && gRC::getInstance());
 		testOwnedSurfaceWithInitializedAccelerator(*gRC::getInstance());
@@ -131,6 +134,7 @@ void testIsolatedGraphicsInit()
 		assert(gMainDC::getInstance(current) == -1);
 		eInit::setRunlevel(eAutoInitNumbers::graphic - 2);
 		assert(gAccel::getInstance() && !testFramebufferIsLive() && !gRC::getInstance());
+		testSupervisedFramebufferPreparation(false);
 		eInit::setRunlevel(-1);
 		assert(!gAccel::getInstance() && !testFramebufferIsLive() && !gRC::getInstance());
 		std::fprintf(stderr, "[EGL test] isolated accelerator framebuffer and EGL shutdown order passed\n");

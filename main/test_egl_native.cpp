@@ -49,6 +49,8 @@ void testEglWithRetainedFramebuffer(gRC &rc, gPixmap *pixmap, INativeWindowProvi
 bool testFramebufferIsLive();
 bool testRetainedFramebufferIsLocked();
 bool getIsolatedEGLFramebufferAutoInitSize(eSize &size);
+bool createIsolatedEGLFramebufferTrialDC(gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out);
+bool testResizeFramebufferAutoInit(int width, int height);
 void setEGLTestDesktop(eWidgetDesktop *desktop);
 
 namespace
@@ -914,6 +916,42 @@ void testOwnedSurfaceWithInitializedAccelerator(gRC &rc)
 	XCloseDisplay(anchor);
 }
 
+void testSupervisedFramebufferPreparation(bool available)
+{
+	assert(gAccel::getInstance() && testFramebufferIsLive() == available && !gRC::getInstance());
+	int sockets[2], acknowledgment[2];
+	assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0);
+	assert(pipe(acknowledgment) == 0);
+	gEGLTrialChannel channel;
+	gEGLTrialStopSignal stopSignal;
+	assert(channel.adopt(sockets[1], acknowledgment[0]) && stopSignal.init());
+	gEGLTrialNotifier notifier(channel, stopSignal);
+	ePtr<gEGLDC> dc;
+	if (!available) {
+		assert(!createIsolatedEGLFramebufferTrialDC(notifier, dc) && !dc);
+		assert(gEGLDC::createSupervisedSoftwareDC(eSize(1, 1), notifier, dc));
+		gEGLDC *original = dc;
+		assert(!createIsolatedEGLFramebufferTrialDC(notifier, dc) && dc.operator->() == original);
+		dc = nullptr;
+	} else {
+		for (int height : {576, 480}) {
+			assert(testResizeFramebufferAutoInit(720, height));
+			assert(createIsolatedEGLFramebufferTrialDC(notifier, dc));
+			ePtr<gPixmap> pixmap;
+			assert(dc->getPixmap(pixmap) == 0 && pixmap->size() == eSize(720, height));
+			pixmap = nullptr;
+			dc = nullptr;
+		}
+		assert(testResizeFramebufferAutoInit(720, 576));
+	}
+	ePtr<gMainDC> current;
+	assert(gMainDC::getInstance(current) == -1);
+	channel.close();
+	assert(close(sockets[0]) == 0 && close(acknowledgment[1]) == 0);
+	std::fprintf(stderr, "[EGL test] supervised framebuffer preparation %s passed\n",
+		available ? "dimensions" : "unavailable");
+}
+
 void testSupervisedOwnedSurfaceWithInitializedAccelerator(gRC &rc, bool rejectResolution)
 {
 	assert(gAccel::getInstance() && testFramebufferIsLive());
@@ -930,9 +968,12 @@ void testSupervisedOwnedSurfaceWithInitializedAccelerator(gRC &rc, bool rejectRe
 	assert(getIsolatedEGLFramebufferAutoInitSize(size) && size == eSize(720, 576));
 	ePtr<gEGLDC> dc;
 	assert(!gEGLDC::createSupervisedSoftwareDC(eSize(0, 1), notifier, dc) && !dc);
-	assert(gEGLDC::createSupervisedSoftwareDC(size, notifier, dc));
+	assert(createIsolatedEGLFramebufferTrialDC(notifier, dc));
+	ePtr<gPixmap> owned;
+	assert(dc->getPixmap(owned) == 0 && owned->size() == size);
+	owned = nullptr;
 	gEGLDC *original = dc;
-	assert(!gEGLDC::createSupervisedSoftwareDC(size, notifier, dc) && dc.operator->() == original);
+	assert(!createIsolatedEGLFramebufferTrialDC(notifier, dc) && dc.operator->() == original);
 	ePtr<gMainDC> current;
 	assert(gMainDC::getInstance(current) == -1);
 	X11TestWindow window;
