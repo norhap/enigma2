@@ -314,6 +314,12 @@ class EglTrialGraphicsTest(unittest.TestCase):
 	def test_full_render_queue_expires_heartbeat_deadline(self):
 		self.run_launcher_graphics_trial("heartbeat-queue-stall")
 
+	@unittest.skipUnless(os.name == "posix", "requires POSIX process groups")
+	def test_launcher_retained_framebuffer_selection(self):
+		for scenario in ("approve", "failure-before", "failure-after"):
+			with self.subTest(scenario=scenario):
+				self.run_launcher_graphics_trial("retained-" + scenario)
+
 	def run_launcher_graphics_trial(self, scenario):
 		if EXECUTABLE is None or FONT is None:
 			self.skipTest("requires graphics test executable and font")
@@ -342,7 +348,9 @@ class EglTrialGraphicsTest(unittest.TestCase):
 			env = os.environ.copy()
 			for key in ("E2EGL_TEST_STOP_SIGNAL_EXIT", "E2EGL_TEST_TRIAL_REVOKE", "E2EGL_TEST_TRIAL_RESOLUTION",
 				"E2EGL_TEST_TRIAL_FATAL", "E2EGL_TEST_TRIAL_CLOSE", "E2EGL_TEST_TRIAL_PRESENT_FAILURE",
-				"E2EGL_TEST_TRIAL_STOP_FAILURE", "E2EGL_TEST_TRIAL_HEARTBEAT"):
+				"E2EGL_TEST_TRIAL_STOP_FAILURE", "E2EGL_TEST_TRIAL_HEARTBEAT", "E2EGL_TEST_RETAINED_SUPERVISED",
+				"E2EGL_TEST_SELECTED_STARTUP", "E2EGL_TEST_SELECTED_MARKER", "E2EGL_TEST_FIRST_FRAME",
+				"E2EGL_TEST_AWAITING_APPROVAL", "E2EGL_TEST_ISOLATED_INIT"):
 				env.pop(key, None)
 			env.update({
 				"bindir": str(bindir), "sysconfdir": state, "EGL_TRIAL_RUNTIME": state,
@@ -353,7 +361,19 @@ class EglTrialGraphicsTest(unittest.TestCase):
 				"E2EGL_TEST_NATIVE_WINDOW": "1", "E2EGL_TEST_TRIAL_CONTINUE": str(root / "continue"),
 				"E2EGL_TEST_NOTIFY_APPROVAL": "1",
 			})
-			if scenario == "local-timeout":
+			retained = scenario.startswith("retained-")
+			if retained:
+				env.pop("E2EGL_TEST_TRIAL_LOCAL_STOP", None)
+				env.update({
+					"E2EGL_TEST_RETAINED_SUPERVISED": "1",
+					"E2EGL_TEST_SELECTED_STARTUP": scenario[len("retained-"):],
+					"E2EGL_TEST_SELECTED_MARKER": str(root / "selected"),
+					"E2EGL_TEST_FIRST_FRAME": str(root / "first-frame"),
+					"E2EGL_TEST_AWAITING_APPROVAL": str(root / "awaiting-approval"),
+					"TRIAL_TEST_IGNORE_TERM": "0",
+					"TRIAL_TEST_WATCHDOG": "0",
+				})
+			elif scenario == "local-timeout":
 				env["E2EGL_TEST_TRIAL_LOCAL_STOP"] = "timeout"
 				env["TRIAL_TEST_IGNORE_TERM"] = "0"
 				env["TRIAL_TEST_WATCHDOG"] = "0"
@@ -392,18 +412,43 @@ class EglTrialGraphicsTest(unittest.TestCase):
 				self.assertEqual(len(directories), 1)
 				trial = directories[0]
 				approval = trial / "approve"
-				self.wait_for(approval, process)
-				self.assertTrue(stat.S_ISFIFO(approval.stat().st_mode))
-				self.approve(approval, process)
-				self.wait_for(trial / "confirmed", process)
-				(root / "continue").touch()
+				if retained:
+					self.wait_for(root / "selected", process)
+					self.assertFalse(approval.exists())
+					self.assertFalse((trial / "confirmed").exists())
+					(root / "first-frame").touch()
+				if scenario != "retained-failure-before":
+					self.wait_for(approval, process)
+					self.assertTrue(stat.S_ISFIFO(approval.stat().st_mode))
+					if retained:
+						self.wait_for(root / "awaiting-approval", process)
+					self.approve(approval, process)
+					self.wait_for(trial / "confirmed", process)
+					(root / "continue").touch()
 				status = process.wait(timeout=45)
 				log.seek(0)
 				output = log.read()
 				self.assertEqual(status, 0, output)
-				self.assertIn("Manual confirmation received", output)
-				self.assertIn("[EGL test] supervisor approval received", output)
-				if scenario == "local-timeout":
+				if scenario != "retained-failure-before":
+					self.assertIn("Manual confirmation received", output)
+				if not retained:
+					self.assertIn("[EGL test] supervisor approval received", output)
+				if retained:
+					self.assertIn("[EGL retained] selected with initialized simulated framebuffer", output)
+					if scenario == "retained-approve":
+						self.assertIn("[EGL retained] isolated graphics teardown passed", output)
+						self.assertIn("supervisor_status=0", output)
+					else:
+						self.assertIn("supervisor_status=124", output)
+						if scenario == "retained-failure-before":
+							self.assertIn("[EGL selected] failing before first frame", output)
+							self.assertIn("Confirmation channel closed or invalid", output)
+							self.assertIn("EGL trial not confirmed; returning to framebuffer", output)
+						else:
+							self.assertIn("[EGL selected] failing after approval", output)
+							self.assertIn("Child reported fatal or invalid trial event", output)
+							self.assertIn("EGL trial failed after confirmation; returning to framebuffer", output)
+				elif scenario == "local-timeout":
 					self.assertIn("[EGL test] supervised local stop timeout", output)
 					self.assertIn("supervisor_status=125", output)
 					self.assertIn("failed with status 125; returning to framebuffer", output)
@@ -444,7 +489,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 						self.assertIn("[EGL test] main thread entering blocked wait", output)
 						self.assertLess(output.index("[EGL test] main thread entering blocked wait"),
 							output.index("Child reported fatal or invalid trial event"))
-				if scenario in ("heartbeat-healthy", "heartbeat-render-healthy", "heartbeat-queue-recover"):
+				if scenario in ("heartbeat-healthy", "heartbeat-render-healthy", "heartbeat-queue-recover", "retained-approve"):
 					self.assertIn("result=0", output)
 					self.assertNotIn("backend=framebuffer-simulated", output)
 				else:
