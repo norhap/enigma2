@@ -541,8 +541,9 @@ void testSupervisedStartup(gRC &rc, const char *scenario, bool retainedFramebuff
 	const bool failBefore = !std::strcmp(scenario, "failure-before");
 	const bool failAfter = !std::strcmp(scenario, "failure-after");
 	const bool cleanupPending = !std::strcmp(scenario, "cleanup-pending");
-	assert(failBefore || failAfter || cleanupPending || !std::strcmp(scenario, "approve"));
-	assert(!cleanupPending || retainedFramebuffer);
+	const bool unregisterPending = !std::strcmp(scenario, "unregister-pending");
+	assert(failBefore || failAfter || cleanupPending || unregisterPending || !std::strcmp(scenario, "approve"));
+	assert((!cleanupPending && !unregisterPending) || retainedFramebuffer);
 	const char *selectedPath = std::getenv("E2EGL_TEST_SELECTED_MARKER");
 	const char *firstFramePath = std::getenv("E2EGL_TEST_FIRST_FRAME");
 	const char *awaitingApprovalPath = std::getenv("E2EGL_TEST_AWAITING_APPROVAL");
@@ -666,26 +667,37 @@ void testSupervisedStartup(gRC &rc, const char *scenario, bool retainedFramebuff
 		assert(false && "supervisor did not stop the failed selected startup");
 	}
 	mainDC = nullptr;
-	if (cleanupPending) {
+	if (cleanupPending || unregisterPending) {
 		const char *pendingPath = std::getenv("E2EGL_TEST_CLEANUP_PENDING");
 		const char *retryPath = std::getenv("E2EGL_TEST_CLEANUP_RETRY");
 		assert(pendingPath && retryPath);
-		window.suspendFailures = 1;
-		assert(trial->stopAsMain(rc) == gEGLDC::MainStopResult::cleanupPending);
+		if (cleanupPending) {
+			window.suspendFailures = 1;
+			assert(trial->stopAsMain(rc) == gEGLDC::MainStopResult::cleanupPending);
+		} else {
+			window.allowFallback = false;
+			assert(trial->stopAsMain(rc) == gEGLDC::MainStopResult::unregisterPending);
+			assert(!trial->isPresentingEGL());
+			assert(trial->stopAsMain(rc) == gEGLDC::MainStopResult::unregisterPending);
+		}
 		assert(gMainDC::getInstance(mainDC) == 0 && mainDC.operator->() == trial.operator->());
 		assert(gAccel::getInstance() && testFramebufferIsLive() && !window.allowsFramebufferFallback());
 		mainDC = nullptr;
 		const int pending = open(pendingPath, O_WRONLY | O_CREAT | O_EXCL, 0600);
 		assert(pending >= 0 && close(pending) == 0);
-		std::fprintf(stderr, "[EGL retained] cleanup pending; waiting for retry\n");
+		std::fprintf(stderr, "[EGL retained] %s pending; waiting for retry\n",
+			cleanupPending ? "cleanup" : "unregister");
 		std::fflush(stderr);
 		waitForFile(retryPath);
 		assert(gAccel::getInstance() && testFramebufferIsLive() && !window.allowsFramebufferFallback());
+		if (unregisterPending)
+			window.allowFallback = true;
 	}
 	assert(trial->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
-	if (cleanupPending) {
+	if (cleanupPending || unregisterPending) {
 		assert(gMainDC::getInstance(mainDC) == -1 && window.allowsFramebufferFallback());
-		std::fprintf(stderr, "[EGL retained] cleanup retry completed\n");
+		std::fprintf(stderr, "[EGL retained] %s retry completed\n",
+			cleanupPending ? "cleanup" : "unregister");
 	}
 	startup.egl = nullptr;
 	trial = nullptr;
