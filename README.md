@@ -229,6 +229,17 @@ does not start EGL or select the main DC; callers must serialize framebuffer
 mode changes and teardown, and preserve the same resource lifetimes. The
 isolated test covers an unavailable framebuffer, simulated size changes,
 startup and shutdown. This is not connected to the application's startup.
+`startEGLFramebufferTrial()` prepares that candidate and attempts EGL
+selection, reporting preparation and startup states separately. Once prepared,
+the output retains the candidate even on failure, including pending cleanup.
+The caller must establish safe display ownership beforehand and must not use a
+framebuffer fallback merely because startup failed or cleanup stopped. This
+helper is also disconnected from the real application startup.
+For a startup `cleanupPending` result the candidate was not registered;
+retry `stop()` on the render thread, rather than `stopAsMain()`.
+The isolated X11 tests cover successful selection, an existing main-DC
+conflict, preparation failure, and startup failure with both stopped and
+pending cleanup; they do not prove receiver display release.
 The experimental `gEGLDC::startAsMain` performs serialized EGL startup and
 main-DC registration on the render thread without presenting a framebuffer
 fallback. Its caller must first establish safe display ownership. A successful

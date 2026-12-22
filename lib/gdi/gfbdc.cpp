@@ -490,6 +490,31 @@ bool createEGLFramebufferTrialDC(gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out)
 	return gEGLDC::createSupervisedSoftwareDC(size, notifier, out);
 }
 
+EGLFramebufferTrialStartResult startEGLFramebufferTrial(gRC &rc, INativeWindowProvider &provider,
+	gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out)
+{
+	if (out) {
+		eWarning("[gFBDC] EGL trial output must be empty");
+		return EGLFramebufferTrialStartResult::outputNotEmpty;
+	}
+	if (!createEGLFramebufferTrialDC(notifier, out))
+		return EGLFramebufferTrialStartResult::preparationFailed;
+	switch (out->startAsMain(rc, provider)) {
+	case gEGLDC::MainStartResult::selected:
+		return EGLFramebufferTrialStartResult::selected;
+	case gEGLDC::MainStartResult::mainPresent:
+		return EGLFramebufferTrialStartResult::mainPresent;
+	case gEGLDC::MainStartResult::invalidState:
+		return EGLFramebufferTrialStartResult::invalidState;
+	case gEGLDC::MainStartResult::failedStopped:
+		return EGLFramebufferTrialStartResult::failedStopped;
+	case gEGLDC::MainStartResult::cleanupPending:
+		return EGLFramebufferTrialStartResult::cleanupPending;
+	}
+	eWarning("[gFBDC] unexpected EGL trial startup result");
+	return EGLFramebufferTrialStartResult::invalidState;
+}
+
 #ifdef E2_TEST_GFBDC_AUTO_INIT
 void testStartFramebufferAutoInit()
 {

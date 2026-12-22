@@ -6,6 +6,7 @@
 #include <lib/gdi/egl/gframebuffer_copy.h>
 #include <lib/gdi/egl/gles_version.h>
 #include <lib/gdi/accel.h>
+#include <lib/gdi/gfbdc.h>
 #include <lib/gdi/grc.h>
 #include <lib/gui/ewidget.h>
 #include <lib/gui/ewidgetdesktop.h>
@@ -50,6 +51,8 @@ bool testFramebufferIsLive();
 bool testRetainedFramebufferIsLocked();
 bool getIsolatedEGLFramebufferAutoInitSize(eSize &size);
 bool createIsolatedEGLFramebufferTrialDC(gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out);
+EGLFramebufferTrialStartResult startIsolatedEGLFramebufferTrial(gRC &rc, INativeWindowProvider &provider,
+	gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out);
 bool testResizeFramebufferAutoInit(int width, int height);
 void setEGLTestDesktop(eWidgetDesktop *desktop);
 
@@ -952,6 +955,55 @@ void testSupervisedFramebufferPreparation(bool available)
 		available ? "dimensions" : "unavailable");
 }
 
+void testFramebufferTrialSelectionFailures(gRC &rc, bool framebufferAvailable)
+{
+	assert(testFramebufferIsLive() == framebufferAvailable);
+	Display *anchor = XOpenDisplay(nullptr);
+	assert(anchor);
+	int sockets[2], acknowledgment[2];
+	assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0);
+	assert(pipe(acknowledgment) == 0);
+	gEGLTrialChannel channel;
+	gEGLTrialStopSignal stopSignal;
+	assert(channel.adopt(sockets[1], acknowledgment[0]) && stopSignal.init());
+	gEGLTrialNotifier notifier(channel, stopSignal);
+	ePtr<gEGLDC> dc;
+	ePtr<gMainDC> current;
+	if (!framebufferAvailable) {
+		X11TestWindow window;
+		assert(startIsolatedEGLFramebufferTrial(rc, window, notifier, dc) == EGLFramebufferTrialStartResult::preparationFailed);
+		assert(!dc && window.initCalls == 0);
+	} else {
+		{
+			X11TestWindow window;
+			window.failInit = true;
+			window.allowFallback = false;
+			assert(startIsolatedEGLFramebufferTrial(rc, window, notifier, dc) == EGLFramebufferTrialStartResult::failedStopped);
+			assert(dc && !window.allowsFramebufferFallback() && !dc->usingFallback());
+			assert(testFramebufferIsLive() && gMainDC::getInstance(current) == -1);
+			dc = nullptr;
+		}
+		{
+			X11TestWindow window;
+			window.failInit = true;
+			window.allowFallback = false;
+			window.suspendFailures = 3;
+			assert(startIsolatedEGLFramebufferTrial(rc, window, notifier, dc) == EGLFramebufferTrialStartResult::cleanupPending);
+			assert(dc && window.suspendCalls == 3 && !window.allowsFramebufferFallback());
+			assert(testFramebufferIsLive() && gMainDC::getInstance(current) == -1);
+			rc.invoke([&]() { assert(dc->stop()); });
+			assert(!window.allowsFramebufferFallback());
+			dc = nullptr;
+		}
+	}
+	assert(gMainDC::getInstance(current) == -1);
+	channel.close();
+	assert(close(sockets[0]) == 0 && close(acknowledgment[1]) == 0);
+	XCloseDisplay(anchor);
+	std::fprintf(stderr, "[EGL test] framebuffer trial selection %s passed\n",
+		framebufferAvailable ? "startup failures" : "preparation failure");
+}
+
 void testSupervisedOwnedSurfaceWithInitializedAccelerator(gRC &rc, bool rejectResolution)
 {
 	assert(gAccel::getInstance() && testFramebufferIsLive());
@@ -968,18 +1020,23 @@ void testSupervisedOwnedSurfaceWithInitializedAccelerator(gRC &rc, bool rejectRe
 	assert(getIsolatedEGLFramebufferAutoInitSize(size) && size == eSize(720, 576));
 	ePtr<gEGLDC> dc;
 	assert(!gEGLDC::createSupervisedSoftwareDC(eSize(0, 1), notifier, dc) && !dc);
-	assert(createIsolatedEGLFramebufferTrialDC(notifier, dc));
+	X11TestWindow window;
+	assert(startIsolatedEGLFramebufferTrial(rc, window, notifier, dc) == EGLFramebufferTrialStartResult::selected);
 	ePtr<gPixmap> owned;
 	assert(dc->getPixmap(owned) == 0 && owned->size() == size);
 	owned = nullptr;
 	gEGLDC *original = dc;
 	assert(!createIsolatedEGLFramebufferTrialDC(notifier, dc) && dc.operator->() == original);
+	assert(startIsolatedEGLFramebufferTrial(rc, window, notifier, dc) == EGLFramebufferTrialStartResult::outputNotEmpty);
+	assert(dc.operator->() == original && window.initCalls == 1);
 	ePtr<gMainDC> current;
-	assert(gMainDC::getInstance(current) == -1);
-	X11TestWindow window;
-	assert(dc->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
 	assert(gMainDC::getInstance(current) == 0 && current.operator->() == dc.operator->());
 	current = nullptr;
+	ePtr<gEGLDC> competing;
+	X11TestWindow competingWindow;
+	assert(startIsolatedEGLFramebufferTrial(rc, competingWindow, notifier, competing) == EGLFramebufferTrialStartResult::mainPresent);
+	assert(competing && competingWindow.initCalls == 0);
+	competing = nullptr;
 	unsigned char event = 0xff;
 	assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == -1);
 	assert(errno == EAGAIN || errno == EWOULDBLOCK);
