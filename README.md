@@ -253,6 +253,11 @@ The launcher test also simulates pending cleanup before registration. A
 confirmation timeout can stop the child and start the simulated framebuffer
 successor while cleanup is still pending; this does not establish a safe
 recovery path for a physical display.
+An additional isolated test wraps the same timed-out graphics scenario with the
+experimental guard and the launcher's real single-pass loop gate. It checks
+that a simulated internal restart and a later guarded restart are blocked while
+the guard remains armed. This does not guard other entry points or prove that
+display users have stopped or that hardware ownership has been released.
 The experimental `gEGLDC::startAsMain` performs serialized EGL startup and
 main-DC registration on the render thread without presenting a framebuffer
 fallback. Its caller must first establish safe display ownership. A successful

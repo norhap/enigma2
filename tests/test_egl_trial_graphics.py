@@ -10,12 +10,16 @@ import tempfile
 import time
 import unittest
 
-from test_egl_trial_launcher import launcher_function
+from test_egl_trial_launcher import launcher_function, launcher_loop_entry
 
 
 SUPERVISOR = Path(__file__).resolve().parents[1] / "tools" / "egl_trial_supervisor.py"
+GUARDED_LAUNCH = SUPERVISOR.with_name("egl_trial_guarded_launch.py")
 EXECUTABLE = None
 FONT = None
+
+if os.name == "posix":
+	from test_egl_trial_launcher import guard
 
 
 class EglTrialGraphicsTest(unittest.TestCase):
@@ -321,11 +325,21 @@ class EglTrialGraphicsTest(unittest.TestCase):
 			with self.subTest(scenario=scenario):
 				self.run_launcher_graphics_trial("retained-" + scenario)
 
+	@unittest.skipUnless(os.name == "posix", "requires POSIX process groups and file locking")
+	def test_guarded_launcher_blocks_restart_after_startup_cleanup_timeout(self):
+		self.run_launcher_graphics_trial("guarded-retained-startup-cleanup-timeout")
+
 	def run_launcher_graphics_trial(self, scenario):
 		if EXECUTABLE is None or FONT is None:
 			self.skipTest("requires graphics test executable and font")
+		guarded = scenario.startswith("guarded-")
+		if guarded:
+			scenario = scenario[len("guarded-"):]
 		with tempfile.TemporaryDirectory() as state, tempfile.TemporaryFile(mode="w+t", encoding="utf-8", errors="replace") as log:
 			root = Path(state)
+			guard_path = root / "guard"
+			if guarded:
+				guard.provision(guard_path)
 			bindir = root / "bin"
 			bindir.mkdir()
 			supervisor = bindir / "egl_trial_supervisor.py"
@@ -351,6 +365,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 			request = root / "request"
 			request.touch()
 			env = os.environ.copy()
+			env.pop("E2EGL_GUARDED_SINGLE_PASS", None)
 			for key in ("E2EGL_TEST_STOP_SIGNAL_EXIT", "E2EGL_TEST_TRIAL_REVOKE", "E2EGL_TEST_TRIAL_RESOLUTION",
 				"E2EGL_TEST_TRIAL_FATAL", "E2EGL_TEST_TRIAL_CLOSE", "E2EGL_TEST_TRIAL_PRESENT_FAILURE",
 				"E2EGL_TEST_TRIAL_STOP_FAILURE", "E2EGL_TEST_TRIAL_HEARTBEAT", "E2EGL_TEST_RETAINED_SUPERVISED",
@@ -399,15 +414,26 @@ class EglTrialGraphicsTest(unittest.TestCase):
 				env["TRIAL_TEST_WATCHDOG"] = "0"
 				if scenario == "stalled-main":
 					env["E2EGL_TEST_TRIAL_LOCAL_STOP"] = "stalled-main"
-			functions = "\n".join(launcher_function(name) for name in ("prepare_egl_trial", "finish_egl_trial", "run_enigma"))
-			body = (
-				'prepare_egl_trial; [ -n "$EGL_TRIAL_DIR" ] || exit 1; '
-				'(run_enigma); RET=$?; echo supervisor_status=$RET; finish_egl_trial; echo result=$RET; '
-				'if [ "$RET" -eq 3 ]; then prepare_egl_trial; (run_enigma); fi'
-			)
+			functions = "\n".join(launcher_function(name) for name in
+				("prepare_egl_trial", "finish_egl_trial", "run_enigma", "egl_guard_allow_iteration"))
+			if guarded:
+				body = (
+					launcher_loop_entry() +
+					'prepare_egl_trial; [ -n "$EGL_TRIAL_DIR" ] || exit 1; '
+					'(run_enigma); RET=$?; echo supervisor_status=$RET; finish_egl_trial; echo result=$RET; '
+					'[ "$RET" -eq 3 ] || break; done'
+				)
+				command = [sys.executable, str(GUARDED_LAUNCH), str(guard_path), "--",
+					"sh", "-c", functions + "\n" + body]
+			else:
+				body = (
+					'prepare_egl_trial; [ -n "$EGL_TRIAL_DIR" ] || exit 1; '
+					'(run_enigma); RET=$?; echo supervisor_status=$RET; finish_egl_trial; echo result=$RET; '
+					'if [ "$RET" -eq 3 ]; then prepare_egl_trial; (run_enigma); fi'
+				)
+				command = ["sh", "-c", functions + "\n" + body]
 			process = subprocess.Popen(
-				["sh", "-c", functions + "\n" + body], env=env, stdout=log, stderr=subprocess.STDOUT,
-				start_new_session=True,
+				command, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
 			)
 			try:
 				deadline = time.monotonic() + 25
@@ -442,6 +468,11 @@ class EglTrialGraphicsTest(unittest.TestCase):
 						self.assertFalse((root / "selected").exists())
 						self.assertFalse(approval.exists())
 						self.assertFalse((trial / "confirmed").exists())
+					if guarded:
+						self.assertEqual((guard_path / "state").read_bytes(), b"ARMED\n")
+						with self.assertRaises(BlockingIOError):
+							with guard.locked_guard(guard_path):
+								pass
 					log.seek(0)
 					pending_output = log.read()
 					self.assertNotIn("supervisor_status=", pending_output)
@@ -451,7 +482,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 				status = process.wait(timeout=45)
 				log.seek(0)
 				output = log.read()
-				self.assertEqual(status, 0, output)
+				self.assertEqual(status, 125 if guarded else 0, output)
 				if scenario != "retained-failure-before" and not startup_pending:
 					self.assertIn("Manual confirmation received", output)
 				if not retained:
@@ -536,7 +567,23 @@ class EglTrialGraphicsTest(unittest.TestCase):
 						self.assertIn("[EGL test] main thread entering blocked wait", output)
 						self.assertLess(output.index("[EGL test] main thread entering blocked wait"),
 							output.index("Child reported fatal or invalid trial event"))
-				if scenario in ("heartbeat-healthy", "heartbeat-render-healthy", "heartbeat-queue-recover",
+				if guarded:
+					self.assertIn("result=3", output)
+					self.assertIn("Guarded experimental session cannot restart internally", output)
+					self.assertLess(output.index("result=3"), output.index("cannot restart internally"))
+					self.assertNotIn("backend=framebuffer-simulated", output)
+					with guard.locked_guard(guard_path) as lock:
+						self.assertTrue(lock.is_armed())
+					retry = subprocess.run(
+						[sys.executable, str(GUARDED_LAUNCH), str(guard_path), "--",
+							"sh", "-c", 'echo backend=framebuffer-simulated'],
+						env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+						text=True, timeout=5,
+					)
+					self.assertEqual(retry.returncode, 125, retry.stdout)
+					self.assertIn("guard is armed", retry.stdout)
+					self.assertNotIn("backend=framebuffer-simulated", retry.stdout)
+				elif scenario in ("heartbeat-healthy", "heartbeat-render-healthy", "heartbeat-queue-recover",
 					"retained-approve", "retained-cleanup-pending", "retained-unregister-pending"):
 					self.assertIn("result=0", output)
 					self.assertNotIn("backend=framebuffer-simulated", output)
