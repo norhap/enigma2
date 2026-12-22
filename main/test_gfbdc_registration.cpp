@@ -88,7 +88,7 @@ void testFramebufferAutoInitialization(const char *mode)
 
 void startRetainedFramebufferForTest()
 {
-	assert(!gAccel::getInstance() && !TestFramebuffer::live());
+	assert(!gRC::getInstance() && !TestFramebuffer::live());
 	testStartFramebufferAutoInit();
 	assert(TestFramebuffer::live() == 1);
 }

@@ -110,14 +110,15 @@ EINIT_TEST_RENAMES = -DeInit=IsolatedEInit -DeAutoInit=IsolatedEAutoInit \
 	-DeAutoInitP0=IsolatedEAutoInitP0 -DeAutoInitP1=IsolatedEAutoInitP1 \
 	-DeAutoInitPtr=IsolatedEAutoInitPtr
 
-test_egl_init.o: $(top_srcdir)/main/test_egl_init.cpp
+test_egl_init.o: $(top_srcdir)/main/test_egl_init.cpp $(top_srcdir)/lib/gdi/accel.h
 	$(AM_V_CXX)$(CXX) $(AM_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) $(EINIT_TEST_RENAMES) -c -o $@ $<
 
 test_egl_isolated_init.o: $(top_srcdir)/lib/base/init.cpp
 	$(AM_V_CXX)$(CXX) $(AM_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) $(EINIT_TEST_RENAMES) -c -o $@ $<
 
 test_egl_native.o: $(top_srcdir)/main/test_egl_native.cpp \
-	$(top_srcdir)/lib/gdi/egl/gegl_dc.h $(top_srcdir)/lib/gdi/egl/gegl_trial_channel.h
+	$(top_srcdir)/lib/gdi/accel.h $(top_srcdir)/lib/gdi/egl/gegl_dc.h \
+	$(top_srcdir)/lib/gdi/egl/gegl_trial_channel.h
 
 test_tuxtxt_wrapper.o: $(top_srcdir)/main/test_tuxtxt_wrapper.cpp \
 	$(top_srcdir)/main/test_tuxtxt_shims.h $(top_srcdir)/lib/components/tuxtxtapp.h

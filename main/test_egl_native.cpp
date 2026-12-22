@@ -880,6 +880,40 @@ void testInitializedFramebufferWithEgl(gRC &rc)
 	XCloseDisplay(anchor);
 }
 
+void testOwnedSurfaceWithInitializedAccelerator(gRC &rc)
+{
+	assert(gAccel::getInstance() && testFramebufferIsLive());
+	Display *anchor = XOpenDisplay(nullptr);
+	assert(anchor);
+	eSize size;
+	assert(getIsolatedEGLFramebufferAutoInitSize(size) && size == eSize(720, 576));
+	ePtr<gEGLDC> dc;
+	assert(gEGLDC::createSoftwareDC(size, dc));
+	X11TestWindow window;
+	ePtr<gMainDC> current;
+	assert(dc->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
+	assert(gMainDC::getInstance(current) == 0 && current.operator->() == dc.operator->());
+	current = nullptr;
+	{
+		gPainter painter(dc);
+		painter.resetClip(gRegion(eRect(0, 0, size.width(), size.height())));
+		painter.setForegroundColor(gRGB(255, 0, 0));
+		painter.fill(eRect(0, 0, size.width(), size.height()));
+		painter.flush();
+	}
+	rc.invoke([&]() { assert(dc->isPresentingEGL()); window.checkColor(true); });
+	window.suspendFailures = 1;
+	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::cleanupPending);
+	assert(gAccel::getInstance() && testFramebufferIsLive() && !window.allowsFramebufferFallback());
+	assert(gMainDC::getInstance(current) == 0 && current.operator->() == dc.operator->());
+	current = nullptr;
+	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+	assert(gMainDC::getInstance(current) == -1);
+	dc = nullptr;
+	assert(gAccel::getInstance() && testFramebufferIsLive());
+	XCloseDisplay(anchor);
+}
+
 void testEglNative(gRC &rc, bool testWrapper)
 {
 	// Keep the X server from resetting between independently owned test windows.

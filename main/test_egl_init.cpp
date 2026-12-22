@@ -1,5 +1,6 @@
 #include <lib/base/init.h>
 #include <lib/base/init_num.h>
+#include <lib/gdi/accel.h>
 #include <lib/gdi/grc.h>
 #include <lib/gdi/gmaindc.h>
 
@@ -12,6 +13,7 @@
 
 void testEglNative(gRC &rc, bool testWrapper);
 void testInitializedFramebufferWithEgl(gRC &rc);
+void testOwnedSurfaceWithInitializedAccelerator(gRC &rc);
 bool prepareIsolatedEGLFramebufferAutoInit();
 bool getIsolatedEGLFramebufferAutoInitSize(eSize &size);
 void startRetainedFramebufferForTest();
@@ -101,5 +103,33 @@ void testIsolatedGraphicsInit()
 		assert(!testFramebufferIsLive() && !gRC::getInstance());
 		assert(!getIsolatedEGLFramebufferAutoInitSize(framebufferSize));
 		std::fprintf(stderr, "[EGL test] isolated initialized framebuffer and EGL lifecycle passed\n");
+	}
+
+	{
+		assert(!gAccel::getInstance() && !testFramebufferIsLive() && !gRC::getInstance());
+		eAutoInitP0<gAccel> acceleration(eAutoInitNumbers::graphic - 2, "isolated graphics accelerator");
+		eAutoInitP0<RetainedFramebufferPrerequisite> prerequisite(
+			eAutoInitNumbers::graphic - 1, "retained framebuffer with simulated device");
+		eAutoInitPtr<gRC> render(eAutoInitNumbers::graphic, "isolated gRC");
+		eInit init;
+		ePtr<gMainDC> current;
+
+		eInit::setRunlevel(eAutoInitNumbers::graphic - 2);
+		assert(gAccel::getInstance() && !testFramebufferIsLive() && !gRC::getInstance());
+		eInit::setRunlevel(eAutoInitNumbers::graphic - 1);
+		assert(gAccel::getInstance() && testFramebufferIsLive() && !gRC::getInstance());
+		assert(gMainDC::getInstance(current) == -1);
+		eInit::setRunlevel(eAutoInitNumbers::graphic);
+		assert(gAccel::getInstance() && testFramebufferIsLive() && gRC::getInstance());
+		testOwnedSurfaceWithInitializedAccelerator(*gRC::getInstance());
+
+		eInit::setRunlevel(eAutoInitNumbers::graphic - 1);
+		assert(gAccel::getInstance() && testFramebufferIsLive() && !gRC::getInstance());
+		assert(gMainDC::getInstance(current) == -1);
+		eInit::setRunlevel(eAutoInitNumbers::graphic - 2);
+		assert(gAccel::getInstance() && !testFramebufferIsLive() && !gRC::getInstance());
+		eInit::setRunlevel(-1);
+		assert(!gAccel::getInstance() && !testFramebufferIsLive() && !gRC::getInstance());
+		std::fprintf(stderr, "[EGL test] isolated accelerator framebuffer and EGL shutdown order passed\n");
 	}
 }

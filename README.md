@@ -207,6 +207,11 @@ requires the graphics accelerator to outlive the DC and its pixmap; existing
 pixmap allocation terminates the process on allocation failure. An isolated
 X11 test uses the simulated retained framebuffer's dimensions and checks
 startup, drawing and shutdown. The real application does not call this helper.
+Another isolated runlevel test starts an accelerator before the simulated
+framebuffer and render thread, then creates the owned surface, draws through
+EGL and retries a simulated pending cleanup before shutting down in reverse
+runlevel order. It does not exercise the application's initializer registry or
+prove physical display ownership or recovery.
 The experimental `gEGLDC::startAsMain` performs serialized EGL startup and
 main-DC registration on the render thread without presenting a framebuffer
 fallback. Its caller must first establish safe display ownership. A successful
