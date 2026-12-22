@@ -61,6 +61,11 @@ public:
 	gEGLDC(const gEGLDC &) = delete;
 	gEGLDC &operator=(const gEGLDC &) = delete;
 
+	// Creates an unpublished DC backed by an owned, zeroed 32-bit CPU surface.
+	// The graphics accelerator must remain alive until the DC and pixmap die.
+	// A false result leaves out unchanged; allocation failure terminates the process.
+	static bool createSoftwareDC(const eSize &size, ePtr<gEGLDC> &out);
+
 	// Configure before startup; callbacks run synchronously and must not re-enter the DC.
 	bool setReadinessObserver(std::function<void(bool)> observer);
 	// Called on the render thread after readiness is revoked and before EGL

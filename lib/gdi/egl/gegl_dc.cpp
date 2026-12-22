@@ -1,8 +1,10 @@
 #include <lib/gdi/egl/gegl_dc.h>
 #include <lib/gdi/egl/gegl_trial_channel.h>
+#include <lib/gdi/accel.h>
 #include <lib/base/eerror.h>
 
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <utility>
 
@@ -18,6 +20,25 @@ gEGLDC::~gEGLDC()
 		eWarning("[gEGLDC] destroyed without stopping on the render thread");
 	if (m_framebufferHandover)
 		eWarning("[gEGLDC] destroyed during a framebuffer handover");
+}
+
+bool gEGLDC::createSoftwareDC(const eSize &size, ePtr<gEGLDC> &out)
+{
+	const int width = size.width();
+	const int height = size.height();
+	if (!gAccel::getInstance()) {
+		eWarning("[gEGLDC] software surface requires the graphics accelerator lifetime");
+		return false;
+	}
+	if (width <= 0 || height <= 0 || width > std::numeric_limits<int>::max() / 4 ||
+		height > std::numeric_limits<int>::max() / (width * 4)) {
+		eWarning("[gEGLDC] invalid software surface size %dx%d", width, height);
+		return false;
+	}
+	ePtr<gPixmap> pixmap = new gPixmap(size, 32, gPixmap::accelNever);
+	std::memset(pixmap->surface->data, 0, static_cast<size_t>(pixmap->surface->stride) * height);
+	out = new gEGLDC(pixmap);
+	return true;
 }
 
 bool gEGLDC::validSurface() const

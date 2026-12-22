@@ -201,6 +201,12 @@ they do not exercise physical framebuffer initialization or display ownership.
 that unpublished automatic framebuffer exists; it leaves the output unchanged
 on failure. Its caller must serialize initialization, mode changes and teardown.
 The dimensions do not confirm physical display ownership or a visible frame.
+`gEGLDC::createSoftwareDC()` creates an unpublished EGL DC with a zeroed,
+owned 32-bit CPU pixmap at a supplied size. It rejects invalid dimensions and
+requires the graphics accelerator to outlive the DC and its pixmap; existing
+pixmap allocation terminates the process on allocation failure. An isolated
+X11 test uses the simulated retained framebuffer's dimensions and checks
+startup, drawing and shutdown. The real application does not call this helper.
 The experimental `gEGLDC::startAsMain` performs serialized EGL startup and
 main-DC registration on the render thread without presenting a framebuffer
 fallback. Its caller must first establish safe display ownership. A successful

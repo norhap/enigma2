@@ -5,12 +5,14 @@
 #include <lib/gdi/egl/gegl_framebuffer_handover.h>
 #include <lib/gdi/egl/gframebuffer_copy.h>
 #include <lib/gdi/egl/gles_version.h>
+#include <lib/gdi/accel.h>
 #include <lib/gdi/grc.h>
 #include <lib/gui/ewidget.h>
 #include <lib/gui/ewidgetdesktop.h>
 
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <algorithm>
 #include <atomic>
 #include <cassert>
 #include <cerrno>
@@ -46,6 +48,7 @@ void testFramebufferRegistration(gRC &rc, gPixmap *pixmap, INativeWindowProvider
 void testEglWithRetainedFramebuffer(gRC &rc, gPixmap *pixmap, INativeWindowProvider &window);
 bool testFramebufferIsLive();
 bool testRetainedFramebufferIsLocked();
+bool getIsolatedEGLFramebufferAutoInitSize(eSize &size);
 void setEGLTestDesktop(eWidgetDesktop *desktop);
 
 namespace
@@ -834,6 +837,46 @@ void testInitializedFramebufferWithEgl(gRC &rc)
 	X11TestWindow window;
 	testEglWithRetainedFramebuffer(rc, pixmap, window);
 	testVisualTeletextWrapper(rc, pixmap, pixels, true);
+	{
+		eSize size;
+		assert(getIsolatedEGLFramebufferAutoInitSize(size) && size == eSize(720, 576));
+		ePtr<gEGLDC> dc;
+		assert(!gAccel::getInstance());
+		assert(!gEGLDC::createSoftwareDC(size, dc) && !dc);
+		gAccel accel;
+		assert(!gEGLDC::createSoftwareDC(eSize(0, 1), dc) && !dc);
+		assert(!gEGLDC::createSoftwareDC(eSize(1, -1), dc) && !dc);
+		assert(!gEGLDC::createSoftwareDC(eSize(std::numeric_limits<int>::max(), 1), dc) && !dc);
+		assert(!gEGLDC::createSoftwareDC(eSize(4, std::numeric_limits<int>::max()), dc) && !dc);
+		assert(gEGLDC::createSoftwareDC(size, dc));
+		ePtr<gPixmap> owned;
+		assert(dc->getPixmap(owned) == 0 && owned->size() == size);
+		assert(owned->surface->bpp == 32 && owned->surface->stride == size.width() * 4);
+		assert(!owned->surface->data_phys);
+		const unsigned char *buffer = static_cast<const unsigned char *>(owned->surface->data);
+		assert(std::all_of(buffer, buffer + owned->surface->stride * size.height(),
+			[](unsigned char value) { return value == 0; }));
+		gEGLDC *original = dc;
+		assert(!gEGLDC::createSoftwareDC(eSize(-1, 1), dc) && dc.operator->() == original);
+		ePtr<gMainDC> current;
+		assert(gMainDC::getInstance(current) == -1);
+		X11TestWindow ownedWindow;
+		assert(dc->startAsMain(rc, ownedWindow) == gEGLDC::MainStartResult::selected);
+		{
+			gPainter painter(dc);
+			painter.resetClip(gRegion(eRect(0, 0, size.width(), size.height())));
+			painter.setForegroundColor(gRGB(255, 0, 0));
+			painter.fill(eRect(0, 0, size.width(), size.height()));
+			painter.flush();
+		}
+		rc.invoke([&]() { assert(dc->isPresentingEGL()); ownedWindow.checkColor(true); });
+		assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+		assert(gMainDC::getInstance(current) == -1);
+		owned = nullptr;
+		dc = nullptr;
+		assert(testFramebufferIsLive());
+		std::fprintf(stderr, "[EGL test] owned framebuffer-sized software surface passed\n");
+	}
 	XCloseDisplay(anchor);
 }
 
