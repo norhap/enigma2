@@ -316,7 +316,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 
 	@unittest.skipUnless(os.name == "posix", "requires POSIX process groups")
 	def test_launcher_retained_framebuffer_selection(self):
-		for scenario in ("approve", "failure-before", "failure-after"):
+		for scenario in ("approve", "failure-before", "failure-after", "cleanup-pending"):
 			with self.subTest(scenario=scenario):
 				self.run_launcher_graphics_trial("retained-" + scenario)
 
@@ -350,7 +350,8 @@ class EglTrialGraphicsTest(unittest.TestCase):
 				"E2EGL_TEST_TRIAL_FATAL", "E2EGL_TEST_TRIAL_CLOSE", "E2EGL_TEST_TRIAL_PRESENT_FAILURE",
 				"E2EGL_TEST_TRIAL_STOP_FAILURE", "E2EGL_TEST_TRIAL_HEARTBEAT", "E2EGL_TEST_RETAINED_SUPERVISED",
 				"E2EGL_TEST_SELECTED_STARTUP", "E2EGL_TEST_SELECTED_MARKER", "E2EGL_TEST_FIRST_FRAME",
-				"E2EGL_TEST_AWAITING_APPROVAL", "E2EGL_TEST_ISOLATED_INIT"):
+				"E2EGL_TEST_AWAITING_APPROVAL", "E2EGL_TEST_ISOLATED_INIT",
+				"E2EGL_TEST_CLEANUP_PENDING", "E2EGL_TEST_CLEANUP_RETRY"):
 				env.pop(key, None)
 			env.update({
 				"bindir": str(bindir), "sysconfdir": state, "EGL_TRIAL_RUNTIME": state,
@@ -370,6 +371,8 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					"E2EGL_TEST_SELECTED_MARKER": str(root / "selected"),
 					"E2EGL_TEST_FIRST_FRAME": str(root / "first-frame"),
 					"E2EGL_TEST_AWAITING_APPROVAL": str(root / "awaiting-approval"),
+					"E2EGL_TEST_CLEANUP_PENDING": str(root / "cleanup-pending"),
+					"E2EGL_TEST_CLEANUP_RETRY": str(root / "cleanup-retry"),
 					"TRIAL_TEST_IGNORE_TERM": "0",
 					"TRIAL_TEST_WATCHDOG": "0",
 				})
@@ -425,6 +428,14 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					self.approve(approval, process)
 					self.wait_for(trial / "confirmed", process)
 					(root / "continue").touch()
+				if scenario == "retained-cleanup-pending":
+					self.wait_for(root / "cleanup-pending", process)
+					self.assertIsNone(process.poll(), "launcher exited while cleanup was pending")
+					log.seek(0)
+					pending_output = log.read()
+					self.assertNotIn("supervisor_status=", pending_output)
+					self.assertNotIn("backend=framebuffer-simulated", pending_output)
+					(root / "cleanup-retry").touch()
 				status = process.wait(timeout=45)
 				log.seek(0)
 				output = log.read()
@@ -435,9 +446,15 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					self.assertIn("[EGL test] supervisor approval received", output)
 				if retained:
 					self.assertIn("[EGL retained] selected with initialized simulated framebuffer", output)
-					if scenario == "retained-approve":
+					if scenario in ("retained-approve", "retained-cleanup-pending"):
 						self.assertIn("[EGL retained] isolated graphics teardown passed", output)
 						self.assertIn("supervisor_status=0", output)
+						if scenario == "retained-cleanup-pending":
+							self.assertIn("[EGL retained] cleanup pending; waiting for retry", output)
+							self.assertIn("[EGL retained] cleanup retry completed", output)
+							self.assertLess(output.index("cleanup pending; waiting for retry"),
+								output.index("cleanup retry completed"))
+							self.assertLess(output.index("cleanup retry completed"), output.index("supervisor_status=0"))
 					else:
 						self.assertIn("supervisor_status=124", output)
 						if scenario == "retained-failure-before":
@@ -489,7 +506,8 @@ class EglTrialGraphicsTest(unittest.TestCase):
 						self.assertIn("[EGL test] main thread entering blocked wait", output)
 						self.assertLess(output.index("[EGL test] main thread entering blocked wait"),
 							output.index("Child reported fatal or invalid trial event"))
-				if scenario in ("heartbeat-healthy", "heartbeat-render-healthy", "heartbeat-queue-recover", "retained-approve"):
+				if scenario in ("heartbeat-healthy", "heartbeat-render-healthy", "heartbeat-queue-recover",
+					"retained-approve", "retained-cleanup-pending"):
 					self.assertIn("result=0", output)
 					self.assertNotIn("backend=framebuffer-simulated", output)
 				else:

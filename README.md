@@ -245,8 +245,9 @@ isolated graphics initialization, a simulated retained framebuffer and an X11
 window. It covers approval and failures before and after the first frame; it
 does not run Enigma2's startup or establish receiver recovery.
 The launcher functions are also exercised with that selection and a simulated
-framebuffer successor. These process-level checks do not prove physical display
-release or safe fallback on a receiver.
+framebuffer successor, including a pending cleanup retried after approval.
+These process-level checks do not prove physical display release or safe
+fallback on a receiver.
 The experimental `gEGLDC::startAsMain` performs serialized EGL startup and
 main-DC registration on the render thread without presenting a framebuffer
 fallback. Its caller must first establish safe display ownership. A successful
