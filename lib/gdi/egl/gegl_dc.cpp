@@ -41,6 +41,24 @@ bool gEGLDC::createSoftwareDC(const eSize &size, ePtr<gEGLDC> &out)
 	return true;
 }
 
+bool gEGLDC::createSupervisedSoftwareDC(const eSize &size, gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out)
+{
+	if (out) {
+		eWarning("[gEGLDC] supervised software DC output must be empty");
+		return false;
+	}
+	ePtr<gEGLDC> dc;
+	if (!createSoftwareDC(size, dc))
+		return false;
+	if (!dc->setReadinessObserver([&notifier](bool ready) { notifier.notifyReadiness(ready); }) ||
+		!dc->setPresentationFailureObserver([&notifier]() { notifier.notifyFatal(); }) ||
+		!dc->setResolutionFailureObserver([&notifier]() { notifier.notifyFatal(); }) ||
+		!dc->setSuspendOnPresentationFailure(true))
+		return false;
+	out = dc;
+	return true;
+}
+
 bool gEGLDC::validSurface() const
 {
 	if (!m_pixmap || !m_pixmap->surface)

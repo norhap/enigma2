@@ -914,7 +914,7 @@ void testOwnedSurfaceWithInitializedAccelerator(gRC &rc)
 	XCloseDisplay(anchor);
 }
 
-void testSupervisedOwnedSurfaceWithInitializedAccelerator(gRC &rc)
+void testSupervisedOwnedSurfaceWithInitializedAccelerator(gRC &rc, bool rejectResolution)
 {
 	assert(gAccel::getInstance() && testFramebufferIsLive());
 	Display *anchor = XOpenDisplay(nullptr);
@@ -929,14 +929,14 @@ void testSupervisedOwnedSurfaceWithInitializedAccelerator(gRC &rc)
 	eSize size;
 	assert(getIsolatedEGLFramebufferAutoInitSize(size) && size == eSize(720, 576));
 	ePtr<gEGLDC> dc;
-	assert(gEGLDC::createSoftwareDC(size, dc));
-	assert(dc->setReadinessObserver([&](bool ready) { notifier.notifyReadiness(ready); }));
-	assert(dc->setPresentationFailureObserver([&]() { notifier.notifyFatal(); }));
-	assert(dc->setResolutionFailureObserver([&]() { notifier.notifyFatal(); }));
-	assert(dc->setSuspendOnPresentationFailure(true));
+	assert(!gEGLDC::createSupervisedSoftwareDC(eSize(0, 1), notifier, dc) && !dc);
+	assert(gEGLDC::createSupervisedSoftwareDC(size, notifier, dc));
+	gEGLDC *original = dc;
+	assert(!gEGLDC::createSupervisedSoftwareDC(size, notifier, dc) && dc.operator->() == original);
+	ePtr<gMainDC> current;
+	assert(gMainDC::getInstance(current) == -1);
 	X11TestWindow window;
 	assert(dc->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
-	ePtr<gMainDC> current;
 	assert(gMainDC::getInstance(current) == 0 && current.operator->() == dc.operator->());
 	current = nullptr;
 	unsigned char event = 0xff;
@@ -962,7 +962,16 @@ void testSupervisedOwnedSurfaceWithInitializedAccelerator(gRC &rc)
 	rc.invoke([&]() {
 		assert(dc->approveTeletextForTrial(channel) == gEGLDC::TeletextApproval::approved);
 	});
-	dc->setResolution(720, 480, 32);
+	if (rejectResolution) {
+		dc->setResolution(720, 480, 32);
+	} else {
+		rc.invoke([&]() { glEnable(0); });
+		{
+			gPainter painter(dc);
+			painter.flush();
+		}
+		rc.invoke([&]() { assert(dc->islocked() && !dc->isPresentingEGL()); });
+	}
 	assert(dc->islocked() && !dc->isPresentingEGL() && !dc->usingFallback());
 	assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x00);
 	assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x02);
@@ -980,7 +989,8 @@ void testSupervisedOwnedSurfaceWithInitializedAccelerator(gRC &rc)
 	assert(close(sockets[0]) == 0 && close(acknowledgment[1]) == 0);
 	assert(gAccel::getInstance() && testFramebufferIsLive());
 	XCloseDisplay(anchor);
-	std::fprintf(stderr, "[EGL test] supervised owned surface with retained framebuffer passed\n");
+	std::fprintf(stderr, "[EGL test] supervised owned surface %s failure passed\n",
+		rejectResolution ? "resolution" : "presentation");
 }
 
 void testEglNative(gRC &rc, bool testWrapper)

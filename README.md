@@ -214,9 +214,15 @@ runlevel order. It does not exercise the application's initializer registry or
 prove physical display ownership or recovery.
 The same isolated runlevel test also connects an owned surface and the retained
 simulated framebuffer to a simulated trial peer. It checks first-frame
-readiness, acknowledgement, approval, a rejected resolution, fatal
-notification and explicit shutdown after a simulated cleanup failure. This
+readiness, acknowledgement, approval, rejected resolution and presentation
+failures, fatal notification and explicit shutdown after a simulated cleanup failure. This
 does not run the real supervisor or connect the application's startup.
+`gEGLDC::createSupervisedSoftwareDC()` prepares the same owned surface with
+trial readiness and fatal notifications configured, without starting EGL or
+publishing a main DC. Its output must be empty, and failure leaves it unchanged.
+The initialized channel, stop signal and notifier must outlive the DC and its
+callbacks; accelerator and provider lifetime requirements remain unchanged.
+Application startup does not use this helper.
 The experimental `gEGLDC::startAsMain` performs serialized EGL startup and
 main-DC registration on the render thread without presenting a framebuffer
 fallback. Its caller must first establish safe display ownership. A successful

@@ -8,6 +8,7 @@
 #include <thread>
 
 class gEGLTrialChannel;
+class gEGLTrialNotifier;
 
 // CPU drawing to a stable, software-owned 32-bit surface, presented through
 // EGL or a supplied fallback. Registration as the main DC is explicit.
@@ -65,6 +66,13 @@ public:
 	// The graphics accelerator must remain alive until the DC and pixmap die.
 	// A false result leaves out unchanged; allocation failure terminates the process.
 	static bool createSoftwareDC(const eSize &size, ePtr<gEGLDC> &out);
+
+	// Creates an unpublished trial DC with readiness and fatal notifications.
+	// The output must be empty and remains unchanged on failure. Initialize the
+	// notifier's channel and stop signal first; they and the notifier must outlive
+	// the DC and all callbacks. The accelerator lifetime rules above also apply.
+	// This does not start EGL or establish display ownership.
+	static bool createSupervisedSoftwareDC(const eSize &size, gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out);
 
 	// Configure before startup; callbacks run synchronously and must not re-enter the DC.
 	bool setReadinessObserver(std::function<void(bool)> observer);
