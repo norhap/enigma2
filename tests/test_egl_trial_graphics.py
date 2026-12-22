@@ -329,6 +329,12 @@ class EglTrialGraphicsTest(unittest.TestCase):
 	def test_guarded_launcher_blocks_restart_after_startup_cleanup_timeout(self):
 		self.run_launcher_graphics_trial("guarded-retained-startup-cleanup-timeout")
 
+	@unittest.skipUnless(os.name == "posix", "requires POSIX process groups and file locking")
+	def test_guarded_launcher_after_confirmed_selection(self):
+		for scenario in ("approve", "failure-after", "cleanup-pending", "unregister-pending"):
+			with self.subTest(scenario=scenario):
+				self.run_launcher_graphics_trial("guarded-retained-" + scenario)
+
 	def run_launcher_graphics_trial(self, scenario):
 		if EXECUTABLE is None or FONT is None:
 			self.skipTest("requires graphics test executable and font")
@@ -452,6 +458,11 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					self.wait_for(root / "selected", process)
 					self.assertFalse(approval.exists())
 					self.assertFalse((trial / "confirmed").exists())
+					if guarded:
+						self.assertEqual((guard_path / "state").read_bytes(), b"ARMED\n")
+						with self.assertRaises(BlockingIOError):
+							with guard.locked_guard(guard_path):
+								pass
 					(root / "first-frame").touch()
 				if scenario != "retained-failure-before" and not startup_pending:
 					self.wait_for(approval, process)
@@ -482,7 +493,8 @@ class EglTrialGraphicsTest(unittest.TestCase):
 				status = process.wait(timeout=45)
 				log.seek(0)
 				output = log.read()
-				self.assertEqual(status, 125 if guarded else 0, output)
+				guarded_failure = guarded and scenario in ("retained-failure-after", "retained-startup-cleanup-timeout")
+				self.assertEqual(status, 125 if guarded_failure else 0, output)
 				if scenario != "retained-failure-before" and not startup_pending:
 					self.assertIn("Manual confirmation received", output)
 				if not retained:
@@ -568,9 +580,13 @@ class EglTrialGraphicsTest(unittest.TestCase):
 						self.assertLess(output.index("[EGL test] main thread entering blocked wait"),
 							output.index("Child reported fatal or invalid trial event"))
 				if guarded:
-					self.assertIn("result=3", output)
-					self.assertIn("Guarded experimental session cannot restart internally", output)
-					self.assertLess(output.index("result=3"), output.index("cannot restart internally"))
+					if guarded_failure:
+						self.assertIn("result=3", output)
+						self.assertIn("Guarded experimental session cannot restart internally", output)
+						self.assertLess(output.index("result=3"), output.index("cannot restart internally"))
+					else:
+						self.assertIn("result=0", output)
+						self.assertNotIn("Guarded experimental session cannot restart internally", output)
 					self.assertNotIn("backend=framebuffer-simulated", output)
 					with guard.locked_guard(guard_path) as lock:
 						self.assertTrue(lock.is_armed())

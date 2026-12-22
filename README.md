@@ -258,6 +258,10 @@ experimental guard and the launcher's real single-pass loop gate. It checks
 that a simulated internal restart and a later guarded restart are blocked while
 the guard remains armed. This does not guard other entry points or prove that
 display users have stopped or that hardware ownership has been released.
+The same test setup covers confirmed selection, a presentation failure and
+normal shutdown with simulated pending cleanup or unregistration. Even after
+successful simulated shutdown, the guard remains armed and blocks a later
+guarded start; no automatic recovery is implemented.
 The experimental `gEGLDC::startAsMain` performs serialized EGL startup and
 main-DC registration on the render thread without presenting a framebuffer
 fallback. Its caller must first establish safe display ownership. A successful
