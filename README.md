@@ -262,6 +262,10 @@ The same test setup covers confirmed selection, a presentation failure and
 normal shutdown with simulated pending cleanup or unregistration. Even after
 successful simulated shutdown, the guard remains armed and blocks a later
 guarded start; no automatic recovery is implemented.
+Another isolated run uses the experimental startup's actual boot-policy check
+and guard wrapper with the supervised graphics test. It covers normal shutdown,
+post-approval presentation failure and startup-cleanup timeout. It does not run
+S70, SysV startup or the application's real graphics initialization.
 The experimental `gEGLDC::startAsMain` performs serialized EGL startup and
 main-DC registration on the render thread without presenting a framebuffer
 fallback. Its caller must first establish safe display ownership. A successful

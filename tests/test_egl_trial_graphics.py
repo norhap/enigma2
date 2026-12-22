@@ -15,6 +15,7 @@ from test_egl_trial_launcher import launcher_function, launcher_loop_entry
 
 SUPERVISOR = Path(__file__).resolve().parents[1] / "tools" / "egl_trial_supervisor.py"
 GUARDED_LAUNCH = SUPERVISOR.with_name("egl_trial_guarded_launch.py")
+EXPERIMENTAL_START = SUPERVISOR.with_name("egl_trial_experimental_start.py")
 EXECUTABLE = None
 FONT = None
 
@@ -335,11 +336,20 @@ class EglTrialGraphicsTest(unittest.TestCase):
 			with self.subTest(scenario=scenario):
 				self.run_launcher_graphics_trial("guarded-retained-" + scenario)
 
+	@unittest.skipUnless(os.name == "posix", "requires POSIX process groups and file locking")
+	def test_experimental_entry_with_retained_supervised_graphics(self):
+		for scenario in ("approve", "failure-after", "startup-cleanup-timeout"):
+			with self.subTest(scenario=scenario):
+				self.run_launcher_graphics_trial("experimental-retained-" + scenario)
+
 	def run_launcher_graphics_trial(self, scenario):
 		if EXECUTABLE is None or FONT is None:
 			self.skipTest("requires graphics test executable and font")
-		guarded = scenario.startswith("guarded-")
-		if guarded:
+		experimental = scenario.startswith("experimental-")
+		if experimental:
+			scenario = scenario[len("experimental-"):]
+		guarded = experimental or scenario.startswith("guarded-")
+		if scenario.startswith("guarded-"):
 			scenario = scenario[len("guarded-"):]
 		with tempfile.TemporaryDirectory() as state, tempfile.TemporaryFile(mode="w+t", encoding="utf-8", errors="replace") as log:
 			root = Path(state)
@@ -429,7 +439,8 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					'(run_enigma); RET=$?; echo supervisor_status=$RET; finish_egl_trial; echo result=$RET; '
 					'[ "$RET" -eq 3 ] || break; done'
 				)
-				command = [sys.executable, str(GUARDED_LAUNCH), str(guard_path), "--",
+				entry = EXPERIMENTAL_START if experimental else GUARDED_LAUNCH
+				command = [sys.executable, str(entry), str(guard_path), "--",
 					"sh", "-c", functions + "\n" + body]
 			else:
 				body = (
@@ -591,7 +602,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					with guard.locked_guard(guard_path) as lock:
 						self.assertTrue(lock.is_armed())
 					retry = subprocess.run(
-						[sys.executable, str(GUARDED_LAUNCH), str(guard_path), "--",
+						[sys.executable, str(entry), str(guard_path), "--",
 							"sh", "-c", 'echo backend=framebuffer-simulated'],
 						env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
 						text=True, timeout=5,
