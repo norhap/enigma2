@@ -48,6 +48,9 @@ public:
 // Before graphics initialization, select an unpublished auto-initialized
 // framebuffer for this process. Call only while startup is serialized.
 bool prepareEGLFramebufferAutoInit();
+// After automatic initialization, obtain the retained framebuffer dimensions.
+// The caller must serialize this with framebuffer initialization and teardown.
+bool getEGLFramebufferAutoInitSize(eSize &size);
 #endif
 #endif
 #ifdef HAVE_OSDANIMATION

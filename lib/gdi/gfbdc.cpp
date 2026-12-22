@@ -465,6 +465,22 @@ bool prepareEGLFramebufferAutoInit()
 
 eAutoInitPtr<gFBDCAutoInitDC> init_gFBDC(eAutoInitNumbers::graphic-1, "GFBDC");
 
+bool getEGLFramebufferAutoInitSize(eSize &size)
+{
+	gFBDCAutoInitDC *framebuffer = init_gFBDC;
+	if (!autoFramebufferUnpublished || !framebuffer) {
+		eWarning("[gFBDC] unpublished automatic framebuffer is not available");
+		return false;
+	}
+	const eSize current = framebuffer->size();
+	if (current.width() <= 0 || current.height() <= 0) {
+		eWarning("[gFBDC] unpublished automatic framebuffer has an invalid size");
+		return false;
+	}
+	size = current;
+	return true;
+}
+
 #ifdef E2_TEST_GFBDC_AUTO_INIT
 void testStartFramebufferAutoInit()
 {
@@ -474,6 +490,15 @@ void testStartFramebufferAutoInit()
 void testStopFramebufferAutoInit()
 {
 	init_gFBDC.stopForTest();
+}
+
+bool testResizeFramebufferAutoInit(int width, int height)
+{
+	gFBDCAutoInitDC *framebuffer = init_gFBDC;
+	if (!framebuffer)
+		return false;
+	framebuffer->setResolution(width, height);
+	return true;
 }
 #endif
 #else

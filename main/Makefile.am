@@ -104,7 +104,8 @@ NATIVE_TEST_OBJECTS = test_egl_native.o test_egl_init.o test_egl_isolated_init.o
 NATIVE_TEST_LIBS = $(EGL_TEST_X11_LIBS) -Wl,--wrap=pthread_create
 GFBDC_TEST_EGL_HEADER = $(top_srcdir)/lib/gdi/egl/gegl_dc.h
 GFBDC_AUTO_INIT_TEST_FLAGS = -DE2_TEST_GFBDC_AUTO_INIT \
-	-DprepareEGLFramebufferAutoInit=prepareIsolatedEGLFramebufferAutoInit
+	-DprepareEGLFramebufferAutoInit=prepareIsolatedEGLFramebufferAutoInit \
+	-DgetEGLFramebufferAutoInitSize=getIsolatedEGLFramebufferAutoInitSize
 EINIT_TEST_RENAMES = -DeInit=IsolatedEInit -DeAutoInit=IsolatedEAutoInit \
 	-DeAutoInitP0=IsolatedEAutoInitP0 -DeAutoInitP1=IsolatedEAutoInitP1 \
 	-DeAutoInitPtr=IsolatedEAutoInitPtr

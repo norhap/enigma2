@@ -13,6 +13,7 @@
 void testEglNative(gRC &rc, bool testWrapper);
 void testInitializedFramebufferWithEgl(gRC &rc);
 bool prepareIsolatedEGLFramebufferAutoInit();
+bool getIsolatedEGLFramebufferAutoInitSize(eSize &size);
 void startRetainedFramebufferForTest();
 void stopRetainedFramebufferForTest();
 bool testFramebufferIsLive();
@@ -86,6 +87,8 @@ void testIsolatedGraphicsInit()
 		eInit::setRunlevel(eAutoInitNumbers::graphic - 1);
 		assert(testFramebufferIsLive() && !gRC::getInstance());
 		assert(gMainDC::getInstance(current) == -1);
+		eSize framebufferSize;
+		assert(getIsolatedEGLFramebufferAutoInitSize(framebufferSize) && framebufferSize == eSize(720, 576));
 		eInit::setRunlevel(eAutoInitNumbers::graphic);
 		gRC *rc = gRC::getInstance();
 		assert(testFramebufferIsLive() && rc);
@@ -96,6 +99,7 @@ void testIsolatedGraphicsInit()
 		assert(gMainDC::getInstance(current) == -1);
 		eInit::setRunlevel(-1);
 		assert(!testFramebufferIsLive() && !gRC::getInstance());
+		assert(!getIsolatedEGLFramebufferAutoInitSize(framebufferSize));
 		std::fprintf(stderr, "[EGL test] isolated initialized framebuffer and EGL lifecycle passed\n");
 	}
 }

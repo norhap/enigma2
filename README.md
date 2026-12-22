@@ -197,6 +197,10 @@ other framebuffer instances. The real startup does not call this helper and
 continues to reject EGL trials. Tests exercise the selection and runlevel
 sequence with an isolated automatic-initializer shim and simulated framebuffer;
 they do not exercise physical framebuffer initialization or display ownership.
+`getEGLFramebufferAutoInitSize()` obtains the configured dimensions only while
+that unpublished automatic framebuffer exists; it leaves the output unchanged
+on failure. Its caller must serialize initialization, mode changes and teardown.
+The dimensions do not confirm physical display ownership or a visible frame.
 The experimental `gEGLDC::startAsMain` performs serialized EGL startup and
 main-DC registration on the render thread without presenting a framebuffer
 fallback. Its caller must first establish safe display ownership. A successful

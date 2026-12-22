@@ -38,8 +38,10 @@ TestFramebuffer::~TestFramebuffer()
 
 #ifdef ENABLE_EGL_NATIVE_TESTS
 bool prepareIsolatedEGLFramebufferAutoInit();
+bool getIsolatedEGLFramebufferAutoInitSize(eSize &size);
 void testStartFramebufferAutoInit();
 void testStopFramebufferAutoInit();
+bool testResizeFramebufferAutoInit(int width, int height);
 
 void testFramebufferAutoInitialization(const char *mode)
 {
@@ -48,6 +50,8 @@ void testFramebufferAutoInitialization(const char *mode)
 	assert(!gAccel::getInstance() && !gRC::getInstance() && !TestFramebuffer::live());
 	ePtr<gMainDC> current;
 	assert(gMainDC::getInstance(current) == -1);
+	eSize size(7, 9);
+	assert(!getIsolatedEGLFramebufferAutoInitSize(size) && size == eSize(7, 9));
 	{
 		ePtr<IsolatedgFBDC> existing = new IsolatedgFBDC;
 		assert(!prepareIsolatedEGLFramebufferAutoInit());
@@ -57,18 +61,26 @@ void testFramebufferAutoInitialization(const char *mode)
 	if (unpublished) {
 		assert(prepareIsolatedEGLFramebufferAutoInit());
 		assert(!prepareIsolatedEGLFramebufferAutoInit());
+		assert(!getIsolatedEGLFramebufferAutoInitSize(size) && size == eSize(7, 9));
 	}
 	for (int cycle = 0; cycle != 2; ++cycle) {
 		testStartFramebufferAutoInit();
 		assert(TestFramebuffer::live() == 1);
-		if (unpublished)
+		if (unpublished) {
 			assert(gMainDC::getInstance(current) == -1);
-		else
+			assert(getIsolatedEGLFramebufferAutoInitSize(size) && size == eSize(720, 576));
+			assert(testResizeFramebufferAutoInit(720, 480));
+			assert(getIsolatedEGLFramebufferAutoInitSize(size) && size == eSize(720, 480));
+		} else {
 			assert(gMainDC::getInstance(current) == 0);
+			assert(!getIsolatedEGLFramebufferAutoInitSize(size) && size == eSize(7, 9));
+		}
 		assert(!prepareIsolatedEGLFramebufferAutoInit());
 		current = nullptr;
 		testStopFramebufferAutoInit();
 		assert(!TestFramebuffer::live() && gMainDC::getInstance(current) == -1);
+		size = eSize(7, 9);
+		assert(!getIsolatedEGLFramebufferAutoInitSize(size) && size == eSize(7, 9));
 		assert(!prepareIsolatedEGLFramebufferAutoInit());
 	}
 	std::fprintf(stderr, "[fb test] simulated automatic framebuffer %s passed\n", mode);
