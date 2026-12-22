@@ -914,6 +914,75 @@ void testOwnedSurfaceWithInitializedAccelerator(gRC &rc)
 	XCloseDisplay(anchor);
 }
 
+void testSupervisedOwnedSurfaceWithInitializedAccelerator(gRC &rc)
+{
+	assert(gAccel::getInstance() && testFramebufferIsLive());
+	Display *anchor = XOpenDisplay(nullptr);
+	assert(anchor);
+	int sockets[2], acknowledgment[2];
+	assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0);
+	assert(pipe(acknowledgment) == 0);
+	gEGLTrialChannel channel;
+	gEGLTrialStopSignal stopSignal;
+	assert(channel.adopt(sockets[1], acknowledgment[0]) && stopSignal.init());
+	gEGLTrialNotifier notifier(channel, stopSignal);
+	eSize size;
+	assert(getIsolatedEGLFramebufferAutoInitSize(size) && size == eSize(720, 576));
+	ePtr<gEGLDC> dc;
+	assert(gEGLDC::createSoftwareDC(size, dc));
+	assert(dc->setReadinessObserver([&](bool ready) { notifier.notifyReadiness(ready); }));
+	assert(dc->setPresentationFailureObserver([&]() { notifier.notifyFatal(); }));
+	assert(dc->setResolutionFailureObserver([&]() { notifier.notifyFatal(); }));
+	assert(dc->setSuspendOnPresentationFailure(true));
+	X11TestWindow window;
+	assert(dc->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
+	ePtr<gMainDC> current;
+	assert(gMainDC::getInstance(current) == 0 && current.operator->() == dc.operator->());
+	current = nullptr;
+	unsigned char event = 0xff;
+	assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == -1);
+	assert(errno == EAGAIN || errno == EWOULDBLOCK);
+	assert(channel.checkAcknowledgment() == gEGLTrialChannel::Acknowledgment::pending);
+	{
+		gPainter painter(dc);
+		painter.resetClip(gRegion(eRect(0, 0, size.width(), size.height())));
+		painter.setForegroundColor(gRGB(255, 0, 0));
+		painter.fill(eRect(0, 0, size.width(), size.height()));
+		painter.flush();
+	}
+	rc.invoke([&]() { assert(dc->isPresentingEGL()); window.checkColor(true); });
+	assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x01);
+	assert(write(acknowledgment[1], "\x06", 1) == 1);
+	assert(channel.checkAcknowledgment() == gEGLTrialChannel::Acknowledgment::acknowledged);
+	rc.invoke([&]() {
+		assert(dc->approveTeletextForTrial(channel) == gEGLDC::TeletextApproval::pending);
+		assert(!dc->suspendForTeletext());
+	});
+	assert(send(sockets[0], "\x05", 1, 0) == 1);
+	rc.invoke([&]() {
+		assert(dc->approveTeletextForTrial(channel) == gEGLDC::TeletextApproval::approved);
+	});
+	dc->setResolution(720, 480, 32);
+	assert(dc->islocked() && !dc->isPresentingEGL() && !dc->usingFallback());
+	assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x00);
+	assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x02);
+	assert(stopSignal.consume() && !notifier.notificationFailed());
+	assert(gAccel::getInstance() && testFramebufferIsLive());
+	window.suspendFailures = 1;
+	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::cleanupPending);
+	assert(gMainDC::getInstance(current) == 0 && current.operator->() == dc.operator->());
+	assert(gAccel::getInstance() && testFramebufferIsLive() && !window.allowsFramebufferFallback());
+	current = nullptr;
+	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+	assert(gMainDC::getInstance(current) == -1);
+	dc = nullptr;
+	channel.close();
+	assert(close(sockets[0]) == 0 && close(acknowledgment[1]) == 0);
+	assert(gAccel::getInstance() && testFramebufferIsLive());
+	XCloseDisplay(anchor);
+	std::fprintf(stderr, "[EGL test] supervised owned surface with retained framebuffer passed\n");
+}
+
 void testEglNative(gRC &rc, bool testWrapper)
 {
 	// Keep the X server from resetting between independently owned test windows.

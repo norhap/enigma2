@@ -14,6 +14,7 @@
 void testEglNative(gRC &rc, bool testWrapper);
 void testInitializedFramebufferWithEgl(gRC &rc);
 void testOwnedSurfaceWithInitializedAccelerator(gRC &rc);
+void testSupervisedOwnedSurfaceWithInitializedAccelerator(gRC &rc);
 bool prepareIsolatedEGLFramebufferAutoInit();
 bool getIsolatedEGLFramebufferAutoInitSize(eSize &size);
 void startRetainedFramebufferForTest();
@@ -122,6 +123,7 @@ void testIsolatedGraphicsInit()
 		eInit::setRunlevel(eAutoInitNumbers::graphic);
 		assert(gAccel::getInstance() && testFramebufferIsLive() && gRC::getInstance());
 		testOwnedSurfaceWithInitializedAccelerator(*gRC::getInstance());
+		testSupervisedOwnedSurfaceWithInitializedAccelerator(*gRC::getInstance());
 
 		eInit::setRunlevel(eAutoInitNumbers::graphic - 1);
 		assert(gAccel::getInstance() && testFramebufferIsLive() && !gRC::getInstance());

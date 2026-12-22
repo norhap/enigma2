@@ -212,6 +212,11 @@ framebuffer and render thread, then creates the owned surface, draws through
 EGL and retries a simulated pending cleanup before shutting down in reverse
 runlevel order. It does not exercise the application's initializer registry or
 prove physical display ownership or recovery.
+The same isolated runlevel test also connects an owned surface and the retained
+simulated framebuffer to a simulated trial peer. It checks first-frame
+readiness, acknowledgement, approval, a rejected resolution, fatal
+notification and explicit shutdown after a simulated cleanup failure. This
+does not run the real supervisor or connect the application's startup.
 The experimental `gEGLDC::startAsMain` performs serialized EGL startup and
 main-DC registration on the render thread without presenting a framebuffer
 fallback. Its caller must first establish safe display ownership. A successful
