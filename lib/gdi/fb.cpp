@@ -9,6 +9,33 @@
 
 #include <lib/gdi/fb.h>
 
+#ifdef ENABLE_GLES_SHADERS
+#include <mutex>
+#include <unordered_set>
+
+namespace
+{
+struct EGLFallbackRegistry
+{
+	std::mutex mutex;
+	std::unordered_set<const fbClass *> unsafe;
+};
+
+EGLFallbackRegistry &eglFallbackRegistry()
+{
+	static EGLFallbackRegistry registry;
+	return registry;
+}
+
+bool eglFallbackUnsafe(const fbClass *framebuffer)
+{
+	auto &registry = eglFallbackRegistry();
+	std::lock_guard<std::mutex> guard(registry.mutex);
+	return registry.unsafe.count(framebuffer) != 0;
+}
+}
+#endif
+
 #ifndef FBIO_WAITFORVSYNC
 #define FBIO_WAITFORVSYNC _IOW('F', 0x20, uint32_t)
 #endif
@@ -37,6 +64,10 @@ fbClass *fbClass::getInstance()
 
 fbClass::fbClass(const char *fb)
 {
+#ifdef ENABLE_GLES_SHADERS
+	// Construct the registry before this framebuffer so it outlives the instance.
+	(void)eglFallbackRegistry();
+#endif
 	m_manual_blit=-1;
 	m_number_of_pages=0;
 	instance=this;
@@ -343,15 +374,19 @@ int fbClass::blitChecked()
 #ifdef ENABLE_GLES_SHADERS
 void fbClass::disableEGLFallback()
 {
-	if (!m_eglFallbackUnsafe) {
-		m_eglFallbackUnsafe = true;
-		eWarning("[fb] EGL fallback disabled after a framebuffer operation failure");
+	auto &registry = eglFallbackRegistry();
+	bool inserted;
+	{
+		std::lock_guard<std::mutex> guard(registry.mutex);
+		inserted = registry.unsafe.insert(this).second;
 	}
+	if (inserted)
+		eWarning("[fb] EGL fallback disabled after a framebuffer operation failure");
 }
 
 bool fbClass::supportsEGLFallback32() const
 {
-	return !m_eglFallbackUnsafe && fbFd >= 0 && !locked && lfb && lfb != MAP_FAILED && available > 0 &&
+	return !eglFallbackUnsafe(this) && fbFd >= 0 && !locked && lfb && lfb != MAP_FAILED && available > 0 &&
 		screeninfo.bits_per_pixel == 32 && !screeninfo.grayscale && !screeninfo.nonstd &&
 		screeninfo.red.offset == 16 && screeninfo.red.length == 8 && !screeninfo.red.msb_right &&
 		screeninfo.green.offset == 8 && screeninfo.green.length == 8 && !screeninfo.green.msb_right &&
@@ -381,6 +416,11 @@ fbClass::~fbClass()
 		::close(fbFd);
 		fbFd = -1;
 	}
+#ifdef ENABLE_GLES_SHADERS
+	auto &registry = eglFallbackRegistry();
+	std::lock_guard<std::mutex> guard(registry.mutex);
+	registry.unsafe.erase(this);
+#endif
 }
 
 int fbClass::PutCMAP()
@@ -445,7 +485,7 @@ bool fbClass::unlockForEGL()
 		return false;
 	}
 	unlock();
-	if (m_eglFallbackUnsafe) {
+	if (eglFallbackUnsafe(this)) {
 		eWarning("[fb] framebuffer restoration is not safe for EGL handover");
 		return false;
 	}

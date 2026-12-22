@@ -1,4 +1,5 @@
 #include <lib/base/ebase.h>
+#include <lib/gdi/fb.h>
 #include <lib/gdi/grc.h>
 #ifdef ENABLE_GLES_SHADERS
 #include <lib/gdi/egl/gegl_trial_channel.h>
@@ -18,6 +19,7 @@ std::size_t externalOpcodeSize();
 std::size_t externalOpcodePayloadOffset();
 std::size_t externalPainterSize();
 std::size_t externalDCSize();
+std::size_t externalFramebufferSize();
 void testGraphicsABI(const char *pluginPath);
 #ifdef ENABLE_GLES_SHADERS
 void testEglContext();
@@ -51,6 +53,7 @@ void testRenderThread(const char *executable)
 	assert(externalOpcodePayloadOffset() == offsetof(gOpcode, parm));
 	assert(externalPainterSize() == sizeof(gPainter));
 	assert(externalDCSize() == sizeof(gDC));
+	assert(externalFramebufferSize() == sizeof(fbClass));
 
 	const std::string executablePath(executable);
 	const std::string::size_type separator = executablePath.find_last_of('/');

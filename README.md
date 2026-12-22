@@ -559,9 +559,9 @@ blit after EGL teardown. It requires exclusive framebuffer ownership, rejects
 unsupported modes and acceleration paths, and is not connected to the main
 output. Copying visible pages can tear. Tests use memory-backed pages; actual
 framebuffer handover, visibility and Vu+ hardware remain unverified.
-The graphics tests compare public object sizes and the opcode payload offset
-with and without the experimental shader macro. A separate test compiles a
-snapshot of the `gDC` declaration from `0d4de00` into a shared test plugin,
+The graphics tests compare public object sizes, including `fbClass`, and the
+opcode payload offset with and without the experimental shader macro. A
+separate test compiles a snapshot of the `gDC` declaration from `0d4de00` into a shared test plugin,
 loads it dynamically, and checks selected symbol resolution, virtual calls and
 destruction in both directions against the current code. The same check can
 also run in an isolated host with mock `gDC` and `gRegion` implementations;

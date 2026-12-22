@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <new>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/wait.h>
@@ -384,6 +385,22 @@ int main()
 		assert(!framebuffer.unlockForEGL());
 		failBlit = false;
 		assert(!framebuffer.islocked() && !framebuffer.supportsEGLFallback32());
+	}
+	{
+		alignas(fbClass) unsigned char storage[sizeof(fbClass)];
+		fbClass *framebuffer = new (storage) fbClass(fakeDevice);
+		assert(framebuffer->SetMode(4, 4, 32) == 0);
+		assert(framebuffer->lock() == fakeFd);
+		failPalette = true;
+		assert(!framebuffer->unlockForEGL());
+		failPalette = false;
+		assert(!framebuffer->supportsEGLFallback32());
+		framebuffer->~fbClass();
+
+		framebuffer = new (storage) fbClass(fakeDevice);
+		assert(framebuffer->SetMode(4, 4, 32) == 0);
+		assert(framebuffer->supportsEGLFallback32());
+		framebuffer->~fbClass();
 	}
 	std::fprintf(stderr, "[fb test] unconfirmed framebuffer modes disable EGL fallback\n");
 #endif

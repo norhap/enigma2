@@ -70,7 +70,6 @@ public:
 	int islocked() { return locked; }
 #ifdef ENABLE_GLES_SHADERS
 private:
-	bool m_eglFallbackUnsafe = false;
 	void disableEGLFallback();
 #endif
 };
