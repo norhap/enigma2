@@ -316,7 +316,8 @@ class EglTrialGraphicsTest(unittest.TestCase):
 
 	@unittest.skipUnless(os.name == "posix", "requires POSIX process groups")
 	def test_launcher_retained_framebuffer_selection(self):
-		for scenario in ("approve", "failure-before", "failure-after", "cleanup-pending", "unregister-pending"):
+		for scenario in ("approve", "failure-before", "failure-after", "cleanup-pending", "unregister-pending",
+			"startup-cleanup-pending", "startup-cleanup-timeout"):
 			with self.subTest(scenario=scenario):
 				self.run_launcher_graphics_trial("retained-" + scenario)
 
@@ -329,7 +330,11 @@ class EglTrialGraphicsTest(unittest.TestCase):
 			bindir.mkdir()
 			supervisor = bindir / "egl_trial_supervisor.py"
 			supervisor.write_text(
-				'#!/bin/sh\nif [ "${TRIAL_TEST_WATCHDOG-0}" = 1 ]; then\n'
+				'#!/bin/sh\nif [ "${TRIAL_TEST_SHORT_CONFIRM-0}" = 1 ]; then\n'
+				'  [ "$1" = --manual-confirm ] && [ "$2" = --notify-approval ] && [ "$3" = 120 ] || exit 1\n'
+				'  shift 3\n'
+				'  exec "$TRIAL_TEST_PYTHON" "$TRIAL_TEST_SUPERVISOR" --manual-confirm --notify-approval 10 "$@"\n'
+				'fi\nif [ "${TRIAL_TEST_WATCHDOG-0}" = 1 ]; then\n'
 				'  exec "$TRIAL_TEST_PYTHON" "$TRIAL_TEST_SUPERVISOR" --heartbeat-timeout 2 "$@"\n'
 				'fi\nexec "$TRIAL_TEST_PYTHON" "$TRIAL_TEST_SUPERVISOR" "$@"\n', encoding="utf-8",
 			)
@@ -359,6 +364,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 				"FILE": "", "LIBS": "", "DEBUG_LVL": "3", "DEBUG_TIME": "2",
 				"TRIAL_TEST_PYTHON": sys.executable, "TRIAL_TEST_SUPERVISOR": str(SUPERVISOR),
 				"TRIAL_TEST_EXECUTABLE": str(EXECUTABLE), "TRIAL_TEST_FONT": str(FONT),
+				"TRIAL_TEST_SHORT_CONFIRM": "1" if scenario == "retained-startup-cleanup-timeout" else "0",
 				"E2EGL_TEST_NATIVE_WINDOW": "1", "E2EGL_TEST_TRIAL_CONTINUE": str(root / "continue"),
 				"E2EGL_TEST_NOTIFY_APPROVAL": "1",
 			})
@@ -415,12 +421,13 @@ class EglTrialGraphicsTest(unittest.TestCase):
 				self.assertEqual(len(directories), 1)
 				trial = directories[0]
 				approval = trial / "approve"
-				if retained:
+				startup_pending = scenario in ("retained-startup-cleanup-pending", "retained-startup-cleanup-timeout")
+				if retained and not startup_pending:
 					self.wait_for(root / "selected", process)
 					self.assertFalse(approval.exists())
 					self.assertFalse((trial / "confirmed").exists())
 					(root / "first-frame").touch()
-				if scenario != "retained-failure-before":
+				if scenario != "retained-failure-before" and not startup_pending:
 					self.wait_for(approval, process)
 					self.assertTrue(stat.S_ISFIFO(approval.stat().st_mode))
 					if retained:
@@ -428,23 +435,44 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					self.approve(approval, process)
 					self.wait_for(trial / "confirmed", process)
 					(root / "continue").touch()
-				if scenario in ("retained-cleanup-pending", "retained-unregister-pending"):
+				if startup_pending or scenario in ("retained-cleanup-pending", "retained-unregister-pending"):
 					self.wait_for(root / "cleanup-pending", process)
 					self.assertIsNone(process.poll(), "launcher exited while shutdown was pending")
+					if startup_pending:
+						self.assertFalse((root / "selected").exists())
+						self.assertFalse(approval.exists())
+						self.assertFalse((trial / "confirmed").exists())
 					log.seek(0)
 					pending_output = log.read()
 					self.assertNotIn("supervisor_status=", pending_output)
 					self.assertNotIn("backend=framebuffer-simulated", pending_output)
-					(root / "cleanup-retry").touch()
+					if scenario != "retained-startup-cleanup-timeout":
+						(root / "cleanup-retry").touch()
 				status = process.wait(timeout=45)
 				log.seek(0)
 				output = log.read()
 				self.assertEqual(status, 0, output)
-				if scenario != "retained-failure-before":
+				if scenario != "retained-failure-before" and not startup_pending:
 					self.assertIn("Manual confirmation received", output)
 				if not retained:
 					self.assertIn("[EGL test] supervisor approval received", output)
-				if retained:
+				if startup_pending:
+					pending = "[EGL retained] startup cleanup pending; waiting for retry"
+					completed = "[EGL retained] startup cleanup retry completed; release unconfirmed"
+					self.assertIn(pending, output)
+					self.assertNotIn("Manual confirmation received", output)
+					self.assertIn("supervisor_status=124", output)
+					self.assertIn("EGL trial not confirmed; returning to framebuffer", output)
+					if scenario == "retained-startup-cleanup-timeout":
+						self.assertNotIn(completed, output)
+						self.assertIn("Confirmation timed out", output)
+						self.assertLess(output.index(pending), output.index("Confirmation timed out"))
+					else:
+						self.assertIn(completed, output)
+						self.assertIn("Confirmation channel closed or invalid", output)
+						self.assertLess(output.index(pending), output.index(completed))
+						self.assertLess(output.index(completed), output.index("supervisor_status=124"))
+				elif retained:
 					self.assertIn("[EGL retained] selected with initialized simulated framebuffer", output)
 					if scenario in ("retained-approve", "retained-cleanup-pending", "retained-unregister-pending"):
 						self.assertIn("[EGL retained] isolated graphics teardown passed", output)

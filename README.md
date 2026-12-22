@@ -249,6 +249,10 @@ framebuffer successor, including pending cleanup and pending unregistration
 retried after approval once the test provider confirms simulated release.
 These process-level checks do not prove physical display release or safe
 fallback on a receiver.
+The launcher test also simulates pending cleanup before registration. A
+confirmation timeout can stop the child and start the simulated framebuffer
+successor while cleanup is still pending; this does not establish a safe
+recovery path for a physical display.
 The experimental `gEGLDC::startAsMain` performs serialized EGL startup and
 main-DC registration on the render thread without presenting a framebuffer
 fallback. Its caller must first establish safe display ownership. A successful

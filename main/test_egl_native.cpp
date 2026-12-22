@@ -542,8 +542,11 @@ void testSupervisedStartup(gRC &rc, const char *scenario, bool retainedFramebuff
 	const bool failAfter = !std::strcmp(scenario, "failure-after");
 	const bool cleanupPending = !std::strcmp(scenario, "cleanup-pending");
 	const bool unregisterPending = !std::strcmp(scenario, "unregister-pending");
-	assert(failBefore || failAfter || cleanupPending || unregisterPending || !std::strcmp(scenario, "approve"));
-	assert((!cleanupPending && !unregisterPending) || retainedFramebuffer);
+	const bool startupCleanupPending = !std::strcmp(scenario, "startup-cleanup-pending") ||
+		!std::strcmp(scenario, "startup-cleanup-timeout");
+	assert(failBefore || failAfter || cleanupPending || unregisterPending || startupCleanupPending ||
+		!std::strcmp(scenario, "approve"));
+	assert((!cleanupPending && !unregisterPending && !startupCleanupPending) || retainedFramebuffer);
 	const char *selectedPath = std::getenv("E2EGL_TEST_SELECTED_MARKER");
 	const char *firstFramePath = std::getenv("E2EGL_TEST_FIRST_FRAME");
 	const char *awaitingApprovalPath = std::getenv("E2EGL_TEST_AWAITING_APPROVAL");
@@ -561,8 +564,43 @@ void testSupervisedStartup(gRC &rc, const char *scenario, bool retainedFramebuff
 	X11TestWindow window;
 	TestStartupSelection startup;
 	ePtr<gEGLDC> trial;
+	auto waitForFile = [](const char *path) {
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+		while (access(path, F_OK) != 0) {
+			assert(errno == ENOENT && std::chrono::steady_clock::now() < deadline);
+			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		}
+	};
 	if (retainedFramebuffer) {
 		assert(gAccel::getInstance() && testFramebufferIsLive());
+		if (startupCleanupPending) {
+			const char *pendingPath = std::getenv("E2EGL_TEST_CLEANUP_PENDING");
+			const char *retryPath = std::getenv("E2EGL_TEST_CLEANUP_RETRY");
+			assert(pendingPath && retryPath);
+			window.failInit = true;
+			window.allowFallback = false;
+			window.suspendFailures = 3;
+			assert(startIsolatedEGLFramebufferTrial(rc, window, notifier, trial) ==
+				EGLFramebufferTrialStartResult::cleanupPending);
+			ePtr<gMainDC> current;
+			assert(trial && window.suspendCalls == 3 && gMainDC::getInstance(current) == -1);
+			assert(gAccel::getInstance() && testFramebufferIsLive() && !window.allowsFramebufferFallback());
+			assert(channel.checkAcknowledgment() == gEGLTrialChannel::Acknowledgment::pending);
+			const int pending = open(pendingPath, O_WRONLY | O_CREAT | O_EXCL, 0600);
+			assert(pending >= 0 && close(pending) == 0);
+			std::fprintf(stderr, "[EGL retained] startup cleanup pending; waiting for retry\n");
+			std::fflush(stderr);
+			waitForFile(retryPath);
+			assert(gAccel::getInstance() && testFramebufferIsLive() && !window.allowsFramebufferFallback());
+			rc.invoke([&]() { assert(trial->stop()); });
+			assert(gMainDC::getInstance(current) == -1 && !window.allowsFramebufferFallback());
+			trial = nullptr;
+			std::fprintf(stderr, "[EGL retained] startup cleanup retry completed; release unconfirmed\n");
+			std::fflush(stderr);
+			assert(channel.notifyFatal());
+			std::this_thread::sleep_for(std::chrono::seconds(5));
+			assert(false && "supervisor did not stop the failed startup");
+		}
 		assert(startIsolatedEGLFramebufferTrial(rc, window, notifier, trial) == EGLFramebufferTrialStartResult::selected);
 		std::fprintf(stderr, "[EGL retained] selected with initialized simulated framebuffer\n");
 		std::fflush(stderr);
@@ -580,13 +618,6 @@ void testSupervisedStartup(gRC &rc, const char *scenario, bool retainedFramebuff
 
 	const int marker = open(selectedPath, O_WRONLY | O_CREAT | O_EXCL, 0600);
 	assert(marker >= 0 && close(marker) == 0);
-	auto waitForFile = [](const char *path) {
-		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
-		while (access(path, F_OK) != 0) {
-			assert(errno == ENOENT && std::chrono::steady_clock::now() < deadline);
-			std::this_thread::sleep_for(std::chrono::milliseconds(10));
-		}
-	};
 	waitForFile(firstFramePath);
 	{
 		eWidget root(nullptr);
