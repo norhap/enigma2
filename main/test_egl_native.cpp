@@ -536,7 +536,7 @@ void testStartupChannel(gRC &rc, gPixmap *pixmap)
 	assert(gMainDC::getInstance(current) == -1);
 }
 
-void testSupervisedStartup(gRC &rc, const char *scenario)
+void testSupervisedStartup(gRC &rc, const char *scenario, bool retainedFramebuffer)
 {
 	const bool failBefore = !std::strcmp(scenario, "failure-before");
 	const bool failAfter = !std::strcmp(scenario, "failure-after");
@@ -554,15 +554,26 @@ void testSupervisedStartup(gRC &rc, const char *scenario)
 	gEGLTrialChannel channel;
 	gEGLTrialStopSignal stopSignal;
 	assert(channel.adoptFromEnvironment() && stopSignal.init());
+	gEGLTrialNotifier notifier(channel, stopSignal);
 	X11TestWindow window;
 	TestStartupSelection startup;
-	startup.channel = &channel;
-	startup.stopSignal = &stopSignal;
-	assert(startup.select(true, rc, pixmap, window));
-	assert(startup.events.empty() && !startup.egl->isPresentingEGL());
+	ePtr<gEGLDC> trial;
+	if (retainedFramebuffer) {
+		assert(gAccel::getInstance() && testFramebufferIsLive());
+		assert(startIsolatedEGLFramebufferTrial(rc, window, notifier, trial) == EGLFramebufferTrialStartResult::selected);
+		std::fprintf(stderr, "[EGL retained] selected with initialized simulated framebuffer\n");
+		std::fflush(stderr);
+	} else {
+		startup.channel = &channel;
+		startup.stopSignal = &stopSignal;
+		assert(startup.select(true, rc, pixmap, window));
+		assert(startup.events.empty());
+		trial = startup.egl;
+	}
+	assert(!trial->isPresentingEGL());
 	assert(channel.checkAcknowledgment() == gEGLTrialChannel::Acknowledgment::pending);
 	ePtr<gMainDC> mainDC;
-	assert(gMainDC::getInstance(mainDC) == 0 && mainDC.operator->() == startup.egl.operator->());
+	assert(gMainDC::getInstance(mainDC) == 0 && mainDC.operator->() == trial.operator->());
 
 	const int marker = open(selectedPath, O_WRONLY | O_CREAT | O_EXCL, 0600);
 	assert(marker >= 0 && close(marker) == 0);
@@ -590,7 +601,7 @@ void testSupervisedStartup(gRC &rc, const char *scenario)
 		desktop.paint();
 		rc.invoke([&]() {
 			if (!failBefore) {
-				assert(startup.egl->isPresentingEGL());
+				assert(trial->isPresentingEGL());
 				window.checkColor(true);
 			}
 		});
@@ -610,8 +621,8 @@ void testSupervisedStartup(gRC &rc, const char *scenario)
 			std::this_thread::sleep_for(std::chrono::milliseconds(10));
 	} while (acknowledgment == Ack::pending);
 	rc.invoke([&]() {
-		assert(startup.egl->approveTeletextForTrial(channel) == gEGLDC::TeletextApproval::pending);
-		assert(!startup.egl->suspendForTeletext());
+		assert(trial->approveTeletextForTrial(channel) == gEGLDC::TeletextApproval::pending);
+		assert(!trial->suspendForTeletext());
 	});
 	const int awaiting = open(awaitingApprovalPath, O_WRONLY | O_CREAT | O_EXCL, 0600);
 	assert(awaiting >= 0 && close(awaiting) == 0);
@@ -620,24 +631,24 @@ void testSupervisedStartup(gRC &rc, const char *scenario)
 	Approval approval;
 	const auto approvalDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
 	do {
-		rc.invoke([&]() { approval = startup.egl->approveTeletextForTrial(channel); });
+		rc.invoke([&]() { approval = trial->approveTeletextForTrial(channel); });
 		assert(approval != Approval::failed && std::chrono::steady_clock::now() < approvalDeadline);
 		if (approval == Approval::pending)
 			std::this_thread::sleep_for(std::chrono::milliseconds(10));
 	} while (approval == Approval::pending);
 	rc.invoke([&]() {
-		assert(startup.egl->suspendForTeletext());
-		assert(startup.egl->resumeAfterTeletext(true));
+		assert(trial->suspendForTeletext());
+		assert(trial->resumeAfterTeletext(true));
 	});
 	{
-		gPainter painter(startup.egl);
+		gPainter painter(trial);
 		painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
 		painter.setForegroundColor(gRGB(255, 0, 0));
 		painter.fill(eRect(0, 0, 16, 16));
 		painter.flush();
 	}
 	rc.invoke([&]() {
-		assert(startup.egl->isPresentingEGL());
+		assert(trial->isPresentingEGL());
 		window.checkColor(true);
 	});
 	std::fprintf(stderr, "[EGL selected] approved simulated teletext redraw passed\n");
@@ -646,19 +657,28 @@ void testSupervisedStartup(gRC &rc, const char *scenario)
 		std::fflush(stderr);
 		rc.invoke([&]() { glEnable(0); });
 		{
-			gPainter painter(startup.egl);
+			gPainter painter(trial);
 			painter.flush();
 		}
 		std::this_thread::sleep_for(std::chrono::seconds(5));
 		assert(false && "supervisor did not stop the failed selected startup");
 	}
 	mainDC = nullptr;
-	assert(startup.egl->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+	assert(trial->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
 	startup.egl = nullptr;
+	trial = nullptr;
 	assert(channel.finish());
 	std::fprintf(stderr, "[EGL selected] stopped cleanly\n");
 	std::fflush(stderr);
 }
+}
+
+void testRetainedSupervisedStartup(gRC &rc, const char *scenario)
+{
+	Display *anchor = XOpenDisplay(nullptr);
+	assert(anchor);
+	testSupervisedStartup(rc, scenario, true);
+	XCloseDisplay(anchor);
 }
 
 static void testVisualTeletextWrapper(gRC &rc, gPixmap *pixmap,
@@ -1097,7 +1117,7 @@ void testEglNative(gRC &rc, bool testWrapper)
 	Display *anchor = XOpenDisplay(nullptr);
 	assert(anchor);
 	if (const char *scenario = std::getenv("E2EGL_TEST_SELECTED_STARTUP")) {
-		testSupervisedStartup(rc, scenario);
+		testSupervisedStartup(rc, scenario, false);
 		XCloseDisplay(anchor);
 		return;
 	}

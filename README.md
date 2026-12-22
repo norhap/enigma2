@@ -240,6 +240,10 @@ retry `stop()` on the render thread, rather than `stopAsMain()`.
 The isolated X11 tests cover successful selection, an existing main-DC
 conflict, preparation failure, and startup failure with both stopped and
 pending cleanup; they do not prove receiver display release.
+An additional opt-in test runs that selection under the actual supervisor with
+isolated graphics initialization, a simulated retained framebuffer and an X11
+window. It covers approval and failures before and after the first frame; it
+does not run Enigma2's startup or establish receiver recovery.
 The experimental `gEGLDC::startAsMain` performs serialized EGL startup and
 main-DC registration on the render thread without presenting a framebuffer
 fallback. Its caller must first establish safe display ownership. A successful

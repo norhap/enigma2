@@ -163,6 +163,10 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					output = log.read()
 					self.assertEqual(status, 0 if scenario == "approve" else 124, output)
 					self.assertEqual((root / "confirmed").exists(), scenario != "failure-before")
+					if env.get("E2EGL_TEST_RETAINED_SUPERVISED") == "1":
+						self.assertIn("[EGL retained] selected with initialized simulated framebuffer", output)
+						if scenario == "approve":
+							self.assertIn("[EGL retained] isolated graphics teardown passed", output)
 					if scenario != "failure-before":
 						self.assertIn("[EGL selected] approved simulated teletext redraw passed", output)
 					if scenario == "approve":

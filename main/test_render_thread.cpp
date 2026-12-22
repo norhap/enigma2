@@ -27,6 +27,7 @@ void testFramebufferFallback();
 #ifdef ENABLE_EGL_NATIVE_TESTS
 void testEglNative(gRC &rc, bool testWrapper);
 void testIsolatedGraphicsInit();
+void testIsolatedRetainedSupervisedStartup(const char *scenario);
 #endif
 
 namespace
@@ -58,6 +59,12 @@ void testRenderThread(const char *executable)
 
 	eApplication app;
 #ifdef ENABLE_EGL_NATIVE_TESTS
+	if (std::getenv("E2EGL_TEST_RETAINED_SUPERVISED")) {
+		const char *scenario = std::getenv("E2EGL_TEST_SELECTED_STARTUP");
+		assert(scenario && !std::getenv("E2EGL_TEST_ISOLATED_INIT"));
+		testIsolatedRetainedSupervisedStartup(scenario);
+		return;
+	}
 	if (std::getenv("E2EGL_TEST_ISOLATED_INIT")) {
 		assert(!std::getenv("E2EGL_TEST_SELECTED_STARTUP"));
 		assert(!std::getenv("E2EGL_TEST_TRIAL_CONTINUE"));

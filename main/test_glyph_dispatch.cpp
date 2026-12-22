@@ -150,6 +150,10 @@ int main(int argc, char **argv)
 #endif
 	assert(argc == 2);
 	testRenderThread(argv[0]);
+#ifdef ENABLE_EGL_NATIVE_TESTS
+	if (std::getenv("E2EGL_TEST_RETAINED_SUPERVISED"))
+		return 0;
+#endif
 	testFontAtlas();
 	fontRenderClass renderer;
 	const std::string added = renderer.AddFont(argv[1], "glyph-test", 100);
