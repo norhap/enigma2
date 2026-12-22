@@ -8,6 +8,8 @@ Licensed under GPLv2.
 
 #define PNG_SKIP_SETJMP_CHECK
 #include <fcntl.h>
+#include <limits>
+#include <new>
 #include <png.h>
 
 #include <lib/base/cfile.h>
@@ -910,36 +912,47 @@ static void webp_load(Cfilepara* filepara, bool forceRGB = false) {
 	}
 	fclose(f);
 
-	int width = 0, height = 0;
-
-	uint8_t* decoded;
-
 	WebPBitstreamFeatures features;
-	VP8StatusCode status = WebPGetFeatures(buffer, size, &features);
-	if (status == VP8_STATUS_OK) {
-		if (features.has_alpha && !forceRGB) {
-			decoded = WebPDecodeRGBA(buffer, size, &width, &height);
-			filepara->bits = 32;
-		} else {
-			decoded = WebPDecodeRGB(buffer, size, &width, &height);
-			filepara->bits = 24;
-		}
-	} else {
+	if (WebPGetFeatures(buffer, size, &features) != VP8_STATUS_OK) {
 		eDebug("[ePicLoad] webp_load Error in file %s", filepara->file);
 		free(buffer);
 		return;
 	}
 
-	free(buffer);
-
+	const int channels = features.has_alpha && !forceRGB ? 4 : 3;
+	if (features.width <= 0 || features.height <= 0 ||
+		features.width > std::numeric_limits<int>::max() / channels) {
+		eDebug("[ePicLoad] webp_load Invalid dimensions in file %s", filepara->file);
+		free(buffer);
+		return;
+	}
+	const int stride = features.width * channels;
+	if ((size_t)features.height > std::numeric_limits<size_t>::max() / (size_t)stride) {
+		eDebug("[ePicLoad] webp_load Invalid dimensions in file %s", filepara->file);
+		free(buffer);
+		return;
+	}
+	const size_t decodedSize = (size_t)stride * features.height;
+	uint8_t* decoded = new (std::nothrow) uint8_t[decodedSize];
 	if (!decoded) {
-		eDebug("[ePicLoad] webp_load Error decode file %s", filepara->file);
+		eDebug("[ePicLoad] webp_load Error allocating image buffer for %s", filepara->file);
+		free(buffer);
 		return;
 	}
 
-	filepara->ox = width;
-	filepara->oy = height;
+	uint8_t* result = channels == 4
+		? WebPDecodeRGBAInto(buffer, size, decoded, decodedSize, stride)
+		: WebPDecodeRGBInto(buffer, size, decoded, decodedSize, stride);
+	free(buffer);
+	if (!result) {
+		eDebug("[ePicLoad] webp_load Error decode file %s", filepara->file);
+		delete[] decoded;
+		return;
+	}
 
+	filepara->bits = channels * 8;
+	filepara->ox = features.width;
+	filepara->oy = features.height;
 	filepara->pic_buffer = decoded;
 }
 

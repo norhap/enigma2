@@ -40,6 +40,7 @@ EXTENSIONS = {
 	"jpeg": "picture",
 	"jpe": "picture",
 	"svg": "picture",
+	"webp": "picture",
 	"mpg": "movie",
 	"vob": "movie",
 	"m4v": "movie",
