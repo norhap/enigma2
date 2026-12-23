@@ -1697,7 +1697,7 @@ class ChannelSelectionBase(Screen, HelpableScreen):
 		self.setTitle("%s%s%s%s" % (self.maintitle, self.modetitle, self.functiontitle, self.servicetitle))
 
 	def getBouquetNumOffset(self, bouquet):
-		if not config.usage.multibouquet.value:
+		if bouquet is None or not config.usage.multibouquet.value:  # The root is None while the channel list is being rebuilt.
 			return 0
 		str = bouquet.toString()
 		offset = 0
