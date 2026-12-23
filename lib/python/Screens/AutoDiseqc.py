@@ -363,6 +363,9 @@ class AutoDiseqc(ConfigListScreen, Screen):
 		self.count = 0
 		self.state = 0
 		self.abort = False
+		self.tuneAttempt = 0
+		self.tsidOnidPending = False
+		self.tsidOnidAttempt = None
 
 		self.diseqc = [
 			config.Nims[self.feid].diseqcA.value,
@@ -457,8 +460,7 @@ class AutoDiseqc(ConfigListScreen, Screen):
 			InitNimManager(nimmanager)
 
 			self.tuner = Tuner(self.frontend)
-			if self.raw_channel:
-				self.raw_channel.requestTsidOnid()
+			self.tuneAttempt += 1
 			self.tuner.tune(self.sat_frequencies[self.index])
 
 			self["statusbar"].setText(_("Checking tuner %s\nDiSEqC port %s for %s") % (chr(self.feid + 65), self.diseqc_ports[self.port_index], self.sat_frequencies[self.index][self.SAT_TABLE_NAME]))
@@ -521,17 +523,30 @@ class AutoDiseqc(ConfigListScreen, Screen):
 			self["tunerstatusbar"].setText(title_name + " " + _("LOSTLOCK"))
 		elif dict["tuner_state"] == "LOCKED":
 			self["tunerstatusbar"].setText(title_name + " " + _("ACQUIRING TSID/ONID"))
+			if self.raw_channel and not self.tsidOnidPending and self.tsidOnidAttempt != self.tuneAttempt:
+				print("[AutoDiseqc] Tuner locked; requesting TSID/ONID for %s" % self.sat_frequencies[self.index][self.SAT_TABLE_NAME])
+				self.tsidOnidPending = True
+				self.tsidOnidAttempt = self.tuneAttempt
+				if self.raw_channel.requestTsidOnid() != 0:
+					self.tsidOnidPending = False
+					print("[AutoDiseqc] Unable to start TSID/ONID acquisition")
+					self.tunerStopScan(False)
+					return
+				else:
+					self.count = 0
 		elif dict["tuner_state"] == "IDLE":
 			self["tunerstatusbar"].setText(title_name + " " + _("IDLE"))
 		elif dict["tuner_state"] == "UNKNOWN":
 			self["tunerstatusbar"].setText(title_name + " " + _("UNKNOWN"))
 
 		if dict["tuner_state"] in ("LOSTLOCK", "FAILED"):
+			print("[AutoDiseqc] Tuner state %s for %s" % (dict["tuner_state"], self.sat_frequencies[self.index][self.SAT_TABLE_NAME]))
 			self.tunerStopScan(False)
 			return
 
 		self.count += 1
 		if self.count > 10:
+			print("[AutoDiseqc] Timed out checking %s" % self.sat_frequencies[self.index][self.SAT_TABLE_NAME])
 			self.tunerStopScan(False)
 		else:
 			self.startTunerStatusTimer()
@@ -540,7 +555,15 @@ class AutoDiseqc(ConfigListScreen, Screen):
 		self.tunerStatusTimer.start(1000, True)
 
 	def gotTsidOnid(self, tsid, onid):
+		attempt = self.tsidOnidAttempt
+		self.tsidOnidPending = False
+		if attempt != self.tuneAttempt:
+			print("[AutoDiseqc] Ignoring TSID/ONID from a previous tuning attempt")
+			return
 		self.tunerStatusTimer.stop()
+		print("[AutoDiseqc] Received TSID/ONID %d/%d; expected %d/%d for %s" % (
+			tsid, onid, self.sat_frequencies[self.index][self.SAT_TABLE_TSID],
+			self.sat_frequencies[self.index][self.SAT_TABLE_ONID], self.sat_frequencies[self.index][self.SAT_TABLE_NAME]))
 		if tsid == self.sat_frequencies[self.index][self.SAT_TABLE_TSID] and onid == self.sat_frequencies[self.index][self.SAT_TABLE_ONID]:
 			self.tunerStopScan(True)
 		else:
@@ -553,6 +576,7 @@ class AutoDiseqc(ConfigListScreen, Screen):
 		if self.waitCloseTimer.isActive():
 			return
 
+		self.tuneAttempt += 1
 		if self.abort:
 			self.setupClear()
 			self.close(False)
