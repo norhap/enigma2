@@ -8215,6 +8215,9 @@ msgstr "Ir a calibración X"
 msgid "Grab this frame as bitmap"
 msgstr "Tomar este cuadro como mapa de bits"
 
+msgid "Graphics and display"
+msgstr "Gráficos y pantalla"
+
 msgid "Graphical EPG"
 msgstr "Multi EPG Gráfico"
 
@@ -13674,6 +13677,9 @@ msgstr "Acciones Imagen Receptor"
 
 msgid "Receiver Information Actions"
 msgstr "Acciones Imagen Receptor"
+
+msgid "Receiver information"
+msgstr "Información del receptor"
 
 msgid "receiver software because updates are available."
 msgstr "software del receptor porque hay actualizaciones disponibles."

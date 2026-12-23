@@ -277,7 +277,7 @@ class About(Screen):
 		self["key_red"] = Button(_("Latest Commits"))
 		self["key_yellow"] = Button(_("Dmesg Info"))
 		self["key_blue"] = Button(_("Memory Info"))
-		hddsplit = skin.parameters.get("AboutHddSplit", 0)
+		sections = []
 		AboutText = _("Model: ") + BRAND + " " + DISPLAYMODEL + "\n"
 		if MODEL:
 			AboutText += _("Hardware Type: ") + about.getHardwareTypeString() + "\n"
@@ -289,7 +289,8 @@ class About(Screen):
 		AboutText += _("CPU: ") + cpu + "\n"
 		AboutText += _("CPU Manufacturer: ") + about.getCPUBrand() + "\n"
 		AboutText += _("CPU Architecture: ") + about.getCPUArch() + "\n"
-		AboutText += _("Image: ") + about.getImageTypeString()
+		sections.append((_("Receiver information"), AboutText))
+		AboutText = _("Image: ") + about.getImageTypeString()
 		# [WanWizard] Removed until we find a reliable way to determine the installation date
 		# AboutText += _("Installed: ") + about.getFlashDateString() + "\n"
 		enigmabranch = about.getEnigmaVersionString()
@@ -312,6 +313,8 @@ class About(Screen):
 			pass
 		AboutText += _("Python version: ") + about.getPythonVersionString() + "\n"
 		AboutText += _("GCC version: ") + about.getGccVersion() + "\n"
+		sections.append((_("Software"), AboutText))
+		AboutText = ""
 		AboutText += _("Enigma (re)starts: %d\n") % config.misc.startCounter.value
 		AboutText += _("Enigma2 debug level: %d\n") % eGetEnigmaDebugLvl()
 		fp_version = getFPVersion()
@@ -327,11 +330,14 @@ class About(Screen):
 		else:
 			hdmicec_disabled = _("Disabled")
 			AboutText += "\n" + _("HDMI-CEC %s") % hdmicec_disabled
-		AboutText += "\n" + _('Skin & Resolution: %s (%sx%s)\n') % (config.skin.primary_skin.value.split('/')[0], getDesktop(0).size().width(), getDesktop(0).size().height())
+		AboutText += "\n" + _("Uptime: ") + about.getBoxUptime()
+		sections.append((_("System"), AboutText))
+		AboutText = _('Skin & Resolution: %s (%sx%s)\n') % (config.skin.primary_skin.value.split('/')[0], getDesktop(0).size().width(), getDesktop(0).size().height())
 		if BoxInfo.getItem("displaytype"):
 			AboutText += _("Type Display: ") + BoxInfo.getItem("displaytype") + "\n"
 		else:
 			AboutText += _("No Display") + "\n"
+		sections.append((_("Graphics and display"), AboutText))
 		servicemp3 = "ServiceMP3"
 		servicehisilicon = "ServiceHisilicon"
 		exteplayer3 = "ServiceExtEplayer3"
@@ -365,9 +371,13 @@ class About(Screen):
 			else:
 				# player = _("Not installed")  old plugin used servicemp3.
 				player = f"{servicemp3}"
-		AboutText += _("Player:") + f" {player}"
-		AboutText += "\n"
-		AboutText += _("Uptime: ") + about.getBoxUptime()
+		sections.append((_("Multimedia"), _("Player:") + f" {player}"))
+		headingColor = skin.parameters.get("AboutHeadingColor", 0x0044a2ff)
+		AboutText = "\n\n".join(
+			(r"\c%08x" % headingColor) + title + r"\C" + "\n\n" +
+			"\n".join("    " + line for line in text.splitlines())
+			for title, text in sections
+		)
 		self["AboutScrollLabel"] = ScrollLabel(AboutText)
 		self["actions"] = ActionMap(["ColorActionsAbout", "DirectionActions"], {
 			"cancel": self.close,
@@ -376,12 +386,12 @@ class About(Screen):
 			"green": self.showTranslationInfo,
 			"blue": self.showMemoryInfo,
 			"yellow": self.showTroubleshoot,
-			"up": self.doNothing,
-			"down": self.doNothing,
+			"up": self["AboutScrollLabel"].pageUp,
+			"down": self["AboutScrollLabel"].pageDown,
 			"upUp": self.doNothing,
 			"downUp": self.doNothing,
-			"right": self.doNothing,
-			"left": self.doNothing,
+			"right": self["AboutScrollLabel"].pageDown,
+			"left": self["AboutScrollLabel"].pageUp,
 			"rightUp": self.doNothing,
 			"leftUp": self.doNothing
 		})
