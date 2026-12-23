@@ -3,6 +3,8 @@ from os import listdir, makedirs, remove, unlink, rename
 from os.path import exists, isfile, islink, lexists
 import re
 import sys
+from time import monotonic
+from twisted.internet.threads import deferToThread
 from xml.etree.ElementTree import ParseError, parse
 from Screens.Setup import Setup
 from Screens.Screen import Screen
@@ -1447,6 +1449,13 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 		self.Console = Console()
 		self.restartLanRef = None
 		self.LinkState = None
+		self.wirelessQueryId = 0
+		self.wirelessQueryPending = False
+		self.wirelessLinkGeneration = 0
+		self.wirelessPingGeneration = None
+		self.wirelessLastPing = None
+		self.wirelessLinkTimer = eTimer()
+		self.wirelessLinkTimer.callback.append(self.refreshWirelessLink)
 		self.mainmenu = self.genMainMenu()
 		self.Console = Console()
 		self["menulist"] = MenuList(self.mainmenu)
@@ -1499,18 +1508,22 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 
 		self.updateStatusbar()
 		self.onLayoutFinish.append(self.layoutFinished)
+		self.onShown.append(self.startWirelessLinkRefresh)
+		self.onExecEnd.append(self.stopWirelessLinkRefresh)
+		self.onClose.append(self.stopWirelessLinkRefresh)
 		self.onClose.append(self.cleanup)
 
-	def queryWirelessDevice(self, iface):
+	@staticmethod
+	def queryWirelessDevice(iface):
 		try:
-			from wifi.scan import Cell
+			from Plugins.SystemPlugins.WirelessLan.Wlan import scanWirelessNetworks
 			import errno
 		except ImportError:
 			return False
 		else:
 			from wifi.exceptions import InterfaceError
 			try:
-				wlanresponse = list(Cell.all(iface))
+				scanWirelessNetworks(iface)
 			except InterfaceError as err:
 				print("[NetworkSetup] queryWirelessDevice InterfaceError:", err)
 				return False
@@ -1523,7 +1536,41 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 			else:
 				return True
 
+	def startWirelessQuery(self, action, screen):
+		self.wirelessQueryId += 1
+		requestId = self.wirelessQueryId
+		self.wirelessQueryPending = True
+		deferred = deferToThread(self.queryWirelessDevice, self.iface)
+		deferred.addCallbacks(self.wirelessQueryFinished, self.wirelessQueryFailed, callbackArgs=(requestId, action, screen), errbackArgs=(requestId,))
+
+	def wirelessQueryFinished(self, available, requestId, action, screen):
+		if requestId != getattr(self, "wirelessQueryId", None):
+			return
+		self.wirelessQueryPending = False
+		if action == 'edit':
+			if available or not iNetwork.getAdapterAttribute(self.iface, "up"):
+				self.session.openWithCallback(self.AdapterSetupClosed, AdapterSetup, self.iface)
+			else:
+				self.showErrorMessage()
+		elif action == 'scanwlan':
+			if not available and not config.misc.firstrun.value:
+				eConsoleAppContainer().execute(f"ifconfig {self.iface} up")
+			self.session.openWithCallback(self.WlanScanClosed, screen, self.iface)
+		elif action == 'wlanstatus':
+			if available:
+				self.session.openWithCallback(self.WlanStatusClosed, screen, self.iface)
+			else:
+				self.showErrorMessage()
+
+	def wirelessQueryFailed(self, failure, requestId):
+		print("[NetworkSetup] Wireless query failed: %s" % failure.getTraceback())
+		if requestId == getattr(self, "wirelessQueryId", None):
+			self.wirelessQueryPending = False
+			self.showErrorMessage()
+
 	def ok(self):
+		if self.wirelessQueryPending:
+			return
 		self.cleanup()
 		if self["menulist"].getCurrent()[1] == 'edit':
 			if iNetwork.isWirelessInterface(self.iface):
@@ -1532,10 +1579,7 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 				except ImportError:
 					self.session.open(MessageBox, self.missingwlanplugintxt, type=MessageBox.TYPE_INFO, timeout=10)
 				else:
-					if self.queryWirelessDevice(self.iface):
-						self.session.openWithCallback(self.AdapterSetupClosed, AdapterSetup, self.iface)
-					else:  # Adapter settings WLAN -> OK
-						self.showErrorMessage() if iNetwork.getAdapterAttribute(self.iface, "up") else self.session.openWithCallback(self.AdapterSetupClosed, AdapterSetup, self.iface)  # Display error message only if the interface is active; otherwise, there is an opportunity to activate and configure the WLAN interface.
+					self.startWirelessQuery('edit', None)
 			else:
 				self.session.openWithCallback(self.AdapterSetupClosed, AdapterSetup, self.iface)
 		if self["menulist"].getCurrent()[1] == 'test':
@@ -1552,22 +1596,14 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 			except ImportError:
 				self.session.open(MessageBox, self.missingwlanplugintxt, type=MessageBox.TYPE_INFO, timeout=10)
 			else:
-				if self.queryWirelessDevice(self.iface):
-					self.session.openWithCallback(self.WlanScanClosed, WlanScan, self.iface)
-				else:  # Scan wireless networks -> OK
-					if not config.misc.firstrun.value:
-						eConsoleAppContainer().execute(f"ifconfig {self.iface} up")
-					self.session.openWithCallback(self.WlanScanClosed, WlanScan, self.iface)
+				self.startWirelessQuery('scanwlan', WlanScan)
 		if self["menulist"].getCurrent()[1] == 'wlanstatus':
 			try:
 				from Plugins.SystemPlugins.WirelessLan.plugin import WlanStatus
 			except ImportError:
 				self.session.open(MessageBox, self.missingwlanplugintxt, type=MessageBox.TYPE_INFO, timeout=10)
 			else:
-				if self.queryWirelessDevice(self.iface):
-					self.session.openWithCallback(self.WlanStatusClosed, WlanStatus, self.iface)
-				else:
-					self.showErrorMessage()  # Display Wlan not available Message
+				self.startWirelessQuery('wlanstatus', WlanStatus)
 		if self["menulist"].getCurrent()[1] == 'lanrestart':
 			self.session.openWithCallback(self.restartLan, MessageBox, (_("Are you sure you want to restart your network interfaces?\n\n") + self.oktext))
 		if self["menulist"].getCurrent()[1] == 'openwizard':
@@ -1644,7 +1680,7 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 				self["statuspic"].setPixmapNum(1)
 				self["statuspic"].show()
 			else:
-				iStatus.getDataForInterface(self.iface, self.getInfoCB)
+				iStatus.getDataForInterface(self.iface, self.getInfoCB, scan=False)
 		else:
 			iNetwork.getLinkState(self.iface, self.dataAvail)
 			if iNetwork.getAdapterAttribute(self.iface, "up"):
@@ -1660,6 +1696,24 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 
 	def doNothing(self):
 		pass
+
+	def startWirelessLinkRefresh(self):
+		if iNetwork.isWirelessInterface(self.iface):
+			self.wirelessLinkTimer.start(3000)
+
+	def stopWirelessLinkRefresh(self):
+		self.wirelessLinkTimer.stop()
+
+	def refreshWirelessLink(self):
+		try:
+			from Plugins.SystemPlugins.WirelessLan.Wlan import iStatus
+		except ImportError as err:
+			print("[NetworkSetup] Cannot refresh wireless link: %s" % err)
+			self.wirelessLinkTimer.stop()
+			self["statuspic"].setPixmapNum(1)
+			self["statuspic"].show()
+		else:
+			iStatus.getDataForInterface(self.iface, self.getInfoCB, scan=False)
 
 	def genMainMenu(self):
 		menu = []
@@ -1706,10 +1760,7 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 				except ImportError:
 					self.session.open(MessageBox, self.missingwlanplugintxt, type=MessageBox.TYPE_INFO, timeout=10)
 				else:
-					if self.queryWirelessDevice(self.iface):
-						self.session.openWithCallback(self.WlanStatusClosed, WlanStatus, self.iface)
-					else:
-						self.showErrorMessage()  # Display Wlan not available Message
+					self.startWirelessQuery('wlanstatus', WlanStatus)
 			else:
 				self.updateStatusbar()
 		else:
@@ -1766,6 +1817,12 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 		self.session.open(MessageBox, self.errortext, type=MessageBox.TYPE_INFO, timeout=10)
 
 	def cleanup(self):
+		self.wirelessQueryId += 1
+		self.wirelessQueryPending = False
+		self.wirelessLinkGeneration += 1
+		self.wirelessPingGeneration = None
+		self.wirelessLastPing = None
+		self.LinkState = None
 		iNetwork.stopLinkStateConsole()
 		iNetwork.stopDeactivateInterfaceConsole()
 		iNetwork.stopActivateInterfaceConsole()
@@ -1778,17 +1835,30 @@ class AdapterSetupConfiguration(Screen, HelpableScreen):
 			iStatus.stopWlanConsole()
 
 	def getInfoCB(self, data, status):
-		self.LinkState = None
-		if data is not None:
-			if data:
-				if status is not None:
-					if status[self.iface]["essid"] == "off" or status[self.iface]["accesspoint"] == "Not-Associated" or not status[self.iface]["accesspoint"]:
-						self.LinkState = False
-						self["statuspic"].setPixmapNum(1)
-						self["statuspic"].show()
-					else:
-						self.LinkState = True
-						iNetwork.checkNetworkState(self.checkNetworkCB)
+		if not data or status is None:
+			return
+		wlan = status[self.iface]
+		connected = bool(iNetwork.getAdapterAttribute(self.iface, "up") and wlan["essid"] and wlan["essid"] != "off"
+			and wlan["accesspoint"] and wlan["accesspoint"] != "Not-Associated")
+		if connected != self.LinkState:
+			self.LinkState = connected
+			self.wirelessLinkGeneration += 1
+			self.wirelessLastPing = None
+		if not connected:
+			self["statuspic"].setPixmapNum(1)
+			self["statuspic"].show()
+		elif self.wirelessPingGeneration is None and (self.wirelessLastPing is None or monotonic() - self.wirelessLastPing >= 15):
+			generation = self.wirelessLinkGeneration
+			self.wirelessPingGeneration = generation
+			iNetwork.checkNetworkState(lambda result: self.wirelessPingFinished(result, generation))
+
+	def wirelessPingFinished(self, data, generation):
+		if getattr(self, "wirelessPingGeneration", None) != generation:
+			return
+		self.wirelessPingGeneration = None
+		if generation == self.wirelessLinkGeneration and self.LinkState:
+			self.wirelessLastPing = monotonic()
+			self.checkNetworkCB(data)
 
 	def checkNetworkCB(self, data):
 		if hasattr(self, "iface"):

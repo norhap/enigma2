@@ -1,7 +1,9 @@
 import re
 from os import path as os_path
+from threading import Lock
 
 from wifi.scan import Cell
+from twisted.internet.threads import deferToThread
 
 from enigma import eConsoleAppContainer
 
@@ -12,6 +14,14 @@ from Components.Network import iNetwork
 modelist = ["WPA/WPA2", "WPA2", "WPA", "WEP", "Unencrypted"]
 
 weplist = ["ASCII", "HEX"]
+
+wirelessScanLock = Lock()
+
+
+def scanWirelessNetworks(iface, timeout=None):
+	with wirelessScanLock:
+		return list(Cell.all(iface) if timeout is None else Cell.all(iface, timeout))
+
 
 config.plugins.wlan = ConfigSubsection()
 config.plugins.wlan.essid = NoSave(ConfigText(default="", fixed_size=False))
@@ -394,22 +404,35 @@ class Status:
 		self.backupwlaniface = {}
 		self.statusCallback = None
 		self.WlanConsole = Console()
+		self.requestId = 0
+		self.pendingRequest = None
 
 	def stopWlanConsole(self):
+		self.requestId += 1
+		self.pendingRequest = None
+		self.statusCallback = None
 		if self.WlanConsole:
 			print("[Wlan] Killing self.WlanConsole")
 			self.WlanConsole.killAll()
 			self.WlanConsole = None
 
-	def getDataForInterface(self, iface, callback=None):
+	def getDataForInterface(self, iface, callback=None, scan=True):
+		if self.pendingRequest == (iface, callback, scan):
+			return
+		if self.pendingRequest is not None:
+			self.stopWlanConsole()
+		self.requestId += 1
+		requestId = self.requestId
+		self.pendingRequest = (iface, callback, scan)
 		self.WlanConsole = Console()
 		cmd = "iwconfig " + iface
-		if callback:
-			self.statusCallback = callback
-		self.WlanConsole.ePopen(cmd, self.iwconfigFinished, iface)
+		self.statusCallback = callback
+		self.WlanConsole.ePopen(cmd, self.iwconfigFinished, (iface, requestId, scan))
 
 	def iwconfigFinished(self, result, retval, extra_args):
-		iface = extra_args
+		iface, requestId, scan = extra_args
+		if requestId != self.requestId:
+			return
 		ssid = "off"
 		data = {'essid': False, 'frequency': False, 'accesspoint': False, 'bitrate': False, 'encryption': False, 'quality': False, 'signal': False, 'channel': False, 'encryption_type': False, 'frequency': False, 'frequency_norm': False}
 		for line in result.splitlines():
@@ -433,8 +456,9 @@ class Status:
 					ap = line[line.index('Access Point') + 14:line.index('   Sensitivity')]
 				else:
 					ap = line[line.index('Access Point') + 14:len(line)]
+				ap = ap.strip()
 				if ap:
-					data['accesspoint'] = ap
+					data['accesspoint'] = ap.split()[0]
 			if "Bit Rate" in line:
 				if "kb" in line:
 					br = line[line.index('Bit Rate') + 9:line.index(' kb/s')]
@@ -479,18 +503,25 @@ class Status:
 						signal = line[line.index('Signal level') + 13:len(line)]
 				if signal:
 					data['signal'] = signal
-		if ssid and ssid != "off" and ssid != "":
-			try:
-				scanresults = list(Cell.all(iface, 5))
-				print("[Wlan] Scan results = %s" % scanresults)
-			except:
-				scanresults = None
-				print("[Wlan] No wireless networks could be found")
+		if scan and ssid and ssid != "off" and ssid != "":
+			deferred = deferToThread(scanWirelessNetworks, iface, 5)
+			deferred.addCallbacks(self.scanFinished, self.scanFailed, callbackArgs=(iface, ssid, data, requestId), errbackArgs=(iface, ssid, data, requestId))
+		else:
+			self.scanFinished(None, iface, ssid, data, requestId)
+
+	def scanFailed(self, failure, iface, ssid, data, requestId):
+		print("[Wlan] Wireless scan failed for %s: %s" % (iface, failure.getErrorMessage()))
+		self.scanFinished(None, iface, ssid, data, requestId)
+
+	def scanFinished(self, scanresults, iface, ssid, data, requestId):
+		if requestId != self.requestId:
+			return
+		if scanresults:
+			print("[Wlan] Scan results = %s" % scanresults)
 			aps = {}
-			if scanresults:
-				for i in range(len(scanresults)):
-					bssid = scanresults[i].ssid
-					aps[bssid] = {
+			for i in range(len(scanresults)):
+				bssid = scanresults[i].ssid
+				aps[bssid] = {
 						'active': True,
 						'bssid': scanresults[i].ssid,
 						'essid': scanresults[i].ssid,
@@ -508,7 +539,8 @@ class Status:
 						'noise': scanresults[i].noise,
 						'pairwise_ciphers': scanresults[i].pairwise_ciphers,
 						'authentication_suites': scanresults[i].authentication_suites,
-					}
+				}
+			if ssid in aps:
 				# data['bitrate'] = aps[ssid]["maxrate"]
 				data['encryption'] = aps[ssid]["encrypted"]
 				data['quality'] = aps[ssid]["quality"]
@@ -517,15 +549,19 @@ class Status:
 				data['encryption_type'] = aps[ssid]["encryption_type"]
 				# data['frequency'] = aps[ssid]["frequency"]
 				data['frequency_norm'] = aps[ssid]["frequency_norm"]
+			else:
+				print("[Wlan] Connected network not found in scan results for %s" % iface)
 		print("[Wlan] apsresults2 = %s" % data)
 		self.wlaniface[iface] = data
 		self.backupwlaniface = self.wlaniface
+		self.pendingRequest = None
 		if self.WlanConsole:
 			if not self.WlanConsole.appContainers:
 				print("[Wlan] self.wlaniface after loading:", self.wlaniface)
 				if self.statusCallback:
-					self.statusCallback(True, self.wlaniface)
+					callback = self.statusCallback
 					self.statusCallback = None
+					callback(True, self.wlaniface)
 
 	def getAdapterAttribute(self, iface, attribute):
 		self.iface = iface
