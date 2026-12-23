@@ -8,6 +8,15 @@
 #include <limits>
 #include <utility>
 
+namespace
+{
+bool validSoftwareSize(int width, int height)
+{
+	return width > 0 && height > 0 && width <= std::numeric_limits<int>::max() / 4 &&
+		height <= std::numeric_limits<int>::max() / (width * 4);
+}
+}
+
 gEGLDC::gEGLDC(gPixmap *pixmap) : gMainDC(pixmap, false)
 {
 	registerEGLDC(this);
@@ -30,8 +39,7 @@ bool gEGLDC::createSoftwareDC(const eSize &size, ePtr<gEGLDC> &out)
 		eWarning("[gEGLDC] software surface requires the graphics accelerator lifetime");
 		return false;
 	}
-	if (width <= 0 || height <= 0 || width > std::numeric_limits<int>::max() / 4 ||
-		height > std::numeric_limits<int>::max() / (width * 4)) {
+	if (!validSoftwareSize(width, height)) {
 		eWarning("[gEGLDC] invalid software surface size %dx%d", width, height);
 		return false;
 	}
@@ -41,7 +49,8 @@ bool gEGLDC::createSoftwareDC(const eSize &size, ePtr<gEGLDC> &out)
 	return true;
 }
 
-bool gEGLDC::createSupervisedSoftwareDC(const eSize &size, gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out)
+bool gEGLDC::createSupervisedSoftwareDC(const eSize &size, gEGLTrialNotifier &notifier,
+	ePtr<gEGLDC> &out, bool scaleSoftwareResolution)
 {
 	if (out) {
 		eWarning("[gEGLDC] supervised software DC output must be empty");
@@ -55,6 +64,7 @@ bool gEGLDC::createSupervisedSoftwareDC(const eSize &size, gEGLTrialNotifier &no
 		!dc->setResolutionFailureObserver([&notifier]() { notifier.notifyFatal(); }) ||
 		!dc->setSuspendOnPresentationFailure(true))
 		return false;
+	dc->m_scaleSoftwareResolution = scaleSoftwareResolution;
 	out = dc;
 	return true;
 }
@@ -290,6 +300,48 @@ bool gEGLDC::requestFixedResolution(int width, int height, int bpp)
 	}
 	if (width == m_width && height == m_height && bpp == 32 && matchesSurface())
 		return true;
+	if (m_scaleSoftwareResolution && bpp == 32 && validSoftwareSize(width, height) &&
+		!islocked() && !m_presenter.usingFallback() && matchesSurface()) {
+		ePtr<gPixmap> next = new gPixmap(eSize(width, height), 32, gPixmap::accelNever);
+		std::memset(next->surface->data, 0, static_cast<size_t>(next->surface->stride) * height);
+		suspendDrawing();
+		bool failureReported = false;
+		const bool presented = m_presenter.present(*next->surface, [this, &failureReported]() {
+			failureReported = true;
+			m_presentationState.store(PresentationState::unavailable);
+			reportReadiness(false);
+			m_presentationFailureSuspended = true;
+			if (m_presentationFailureObserver)
+				m_presentationFailureObserver();
+		}, false);
+		if (presented && !m_presenter.usingFallback()) {
+			m_pixmap = next;
+			m_surface = next->surface;
+			m_data = m_surface->data;
+			m_width = width;
+			m_height = height;
+			m_stride = m_surface->stride;
+			m_current_offset = ePoint(0, 0);
+			m_current_clip = gRegion();
+			while (!m_clip_stack.empty())
+				m_clip_stack.pop();
+			m_presentationState.store(PresentationState::egl);
+			resumeDrawing();
+			reportReadiness(true);
+			eWarning("[gEGLDC] software resolution %dx%d scaled to the original EGL window", width, height);
+			return true;
+		}
+		m_presentationState.store(PresentationState::unavailable);
+		m_resolutionRejected = true;
+		if (!failureReported) {
+			reportReadiness(false);
+			m_presentationFailureSuspended = true;
+			if (m_presentationFailureObserver)
+				m_presentationFailureObserver();
+		}
+		eWarning("[gEGLDC] failed to present resized software surface %dx%d", width, height);
+		return false;
+	}
 	m_resolutionRejected = true;
 	m_presentationState.store(PresentationState::unavailable);
 	reportReadiness(false);

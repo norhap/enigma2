@@ -12,6 +12,7 @@
 #include <time.h>
 #include <sys/time.h>
 #include <cstdlib>
+#include <cstring>
 #include <unistd.h>
 
 #ifdef USE_LIBVUGLES2
@@ -487,7 +488,9 @@ bool createEGLFramebufferTrialDC(gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out)
 	eSize size;
 	if (!getEGLFramebufferAutoInitSize(size))
 		return false;
-	return gEGLDC::createSupervisedSoftwareDC(size, notifier, out);
+	const char *scale = std::getenv("E2EGL_SCALE_SOFTWARE_RESOLUTION");
+	return gEGLDC::createSupervisedSoftwareDC(size, notifier, out,
+		scale && std::strcmp(scale, "1") == 0);
 }
 
 EGLFramebufferTrialStartResult startEGLFramebufferTrial(gRC &rc, INativeWindowProvider &provider,

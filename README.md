@@ -87,8 +87,8 @@ before EGL restarts; they do not call `fbClass::lock()` or prove thread safety.
 An experimental `gEGLDC` uses a stable, software-owned 32-bit pixmap for CPU
 drawing and presents on flush through that handover. It is not selected as the
 main DC during normal startup and does not implement GPU-accelerated drawing.
-An explicit render-thread operation registers it as `gMainDC` for isolated
-tests only after EGL starts, and refuses an existing main DC. Backend selection
+An explicit render-thread operation registers it as `gMainDC` only after EGL
+starts, and refuses an existing main DC. Backend selection
 must be serialized before exposing the DC to other threads. Explicit unregister
 requires successful stop and provider confirmation that the native display was
 released; submissions and main-DC users must be serialized by the caller.
@@ -132,6 +132,27 @@ other references. A future EGL design cannot rely on its render thread still
 being available when a lower-level component is closed. Components registered at
 the same level also need explicit lifetime coordination rather than an assumption
 about their relative startup or shutdown order.
+
+An experimental, compile-time option, `--enable-experimental-main-egl`,
+is off by default and requires the Vu+ NXPL provider and framebuffer build.
+For a supervised trial with `E2EGL_GUARDED_SINGLE_PASS=1`, it selects an
+unpublished framebuffer before graphics initialization and attempts to register
+the EGL DC before later initialization. First presentation reports readiness;
+selection alone does not. Failures request an emergency process exit, and a
+normal trial exit also terminates with status 125 without normal cleanup.
+The main entry now checks acknowledgement and approval on the render thread
+and authorizes the existing teletext transition after approval. A user-reported
+Vu+ image build completed with this integration; runtime behavior remains
+unvalidated. The trial does not send heartbeats. Crash-screen and signal behavior remain unvalidated. Its
+environment flag does not prove a persistent guard is present, and SysV
+respawns and other graphics users remain unprotected. A Linux build with a
+mock NXPL library and isolated X11 tests cover the selected, failed and
+cleanup-pending helper paths; they do not exercise actual Vu+ NXPL or physical
+hardware. Do not enable this experiment on a receiver.
+In that Linux environment, the launcher suite and three grouped supervised
+graphics tests also passed. A separate non-GLES build passed its simulated
+framebuffer initialization, resize and glyph diagnostics. These tests did not
+execute the new main entry or establish protection against external restarts.
 The isolated `test_graphics_init` executable links the real `eInit` implementation
 to mock components. It exercises both registration orders at `graphic-1`,
 startup and shutdown across `graphic`, and continued initialization after a
@@ -193,8 +214,8 @@ With GLES enabled, `prepareEGLFramebufferAutoInit()` can explicitly select
 an unpublished automatic framebuffer before graphics startup. The selection
 is fixed for the process after automatic initialization begins, including any
 subsequent reinitialization. The caller must serialize startup and prevent
-other framebuffer instances. The real startup does not call this helper and
-continues to reject EGL trials. Tests exercise the selection and runlevel
+other framebuffer instances. Default startup still rejects EGL trials; the
+disabled-by-default main experiment calls this helper. Tests exercise the selection and runlevel
 sequence with an isolated automatic-initializer shim and simulated framebuffer;
 they do not exercise physical framebuffer initialization or display ownership.
 `getEGLFramebufferAutoInitSize()` obtains the configured dimensions only while
@@ -206,7 +227,8 @@ owned 32-bit CPU pixmap at a supplied size. It rejects invalid dimensions and
 requires the graphics accelerator to outlive the DC and its pixmap; existing
 pixmap allocation terminates the process on allocation failure. An isolated
 X11 test uses the simulated retained framebuffer's dimensions and checks
-startup, drawing and shutdown. The real application does not call this helper.
+startup, drawing and shutdown. The experimental main entry reaches this helper
+through supervised selection; default startup does not.
 Another isolated runlevel test starts an accelerator before the simulated
 framebuffer and render thread, then creates the owned surface, draws through
 EGL and retries a simulated pending cleanup before shutting down in reverse
@@ -222,19 +244,19 @@ trial readiness and fatal notifications configured, without starting EGL or
 publishing a main DC. Its output must be empty, and failure leaves it unchanged.
 The initialized channel, stop signal and notifier must outlive the DC and its
 callbacks; accelerator and provider lifetime requirements remain unchanged.
-Application startup does not use this helper.
+The experimental main entry uses this helper through framebuffer selection.
 `createEGLFramebufferTrialDC()` obtains the retained automatic framebuffer's
 current dimensions and uses them to prepare an unpublished supervised DC. It
 does not start EGL or select the main DC; callers must serialize framebuffer
 mode changes and teardown, and preserve the same resource lifetimes. The
 isolated test covers an unavailable framebuffer, simulated size changes,
-startup and shutdown. This is not connected to the application's startup.
+startup and shutdown. The experimental main entry uses it through selection.
 `startEGLFramebufferTrial()` prepares that candidate and attempts EGL
 selection, reporting preparation and startup states separately. Once prepared,
 the output retains the candidate even on failure, including pending cleanup.
 The caller must establish safe display ownership beforehand and must not use a
 framebuffer fallback merely because startup failed or cleanup stopped. This
-helper is also disconnected from the real application startup.
+helper is called by the disabled-by-default experimental main entry.
 For a startup `cleanupPending` result the candidate was not registered;
 retry `stop()` on the render thread, rather than `stopAsMain()`.
 The isolated X11 tests cover successful selection, an existing main-DC
@@ -271,7 +293,8 @@ main-DC registration on the render thread without presenting a framebuffer
 fallback. Its caller must first establish safe display ownership. A successful
 registration is not a displayed frame. A stopped
 startup failure does not prove display release; pending cleanup must retain
-the provider and surface. The actual Enigma2 startup does not call this helper.
+the provider and surface. The disabled-by-default experimental main entry calls
+this helper.
 `stopAsMain` pairs it with serialized shutdown and unregisters only after the
 provider confirms release. Cleanup or unregistration can remain pending and
 must not trigger framebuffer use. Callers must stop submissions and serialize
@@ -298,7 +321,7 @@ does not restart EGL because framebuffer ownership remains uncertain.
 This stops and recreates the EGL context, unlike the OpenATV suspension path.
 Neither it nor `unlockForEGL()` confirms that TuxTxt closed its descriptors.
 This is visual coordination rather than confirmed exclusive display handover;
-it has not been validated on the receiver. Automatic startup still creates the
+it has not been validated on the receiver. Default startup still creates the
 framebuffer main DC and refuses an EGL trial.
 Before manual approval the current trial supervisor treats readiness revocation
 as failure; after confirmation it accepts readiness events but does not track
@@ -309,8 +332,9 @@ teletext only after presenting a frame, receiving that event, and configuring a
 fatal-error observer. The caller must serialize channel access and arrange its
 own fail-safe stop on fatal notification. A failed suspension, framebuffer lock,
 restoration or restart then notifies that observer.
-The experimental launcher requests approval notification from the supervisor,
-but the application's startup does not consume it and still refuses the trial.
+The experimental launcher requests approval notification from the supervisor;
+the optional main entry now consumes it and authorizes teletext after
+acknowledgement. This integration is not yet validated.
 An X11 test of the simulated startup connects the real supervisor approval to
 the EGL DC, rejects teletext before approval, and checks a redraw after
 simulated suspension and restart. The supervisor itself does not verify a new
@@ -479,12 +503,13 @@ DC without attempting cleanup or fallback; its owner must stop it on the render
 thread, and the failed DC cannot be restarted or retry fallback. This policy
 applies to presentation failures, not EGL startup failure, and does not guarantee
 that the trial is stopped or that display ownership is released. The default
-behavior remains unchanged. Neither observer nor policy is connected to the main display.
+behavior remains unchanged. The experimental main entry uses both the observer
+and the suspend-on-failure policy.
 An isolated nonblocking stop signal can wake a main-loop socket notifier from
 the render observer even if the supervisor notification fails. Requests
 coalesce; the owner must stop the trial and provide an independent fail-safe
 if signaling fails. The notifier and signal must outlive queued callbacks and
-are not connected to the main display or proven against a stalled main loop.
+are connected to the experimental main entry but are not proven against a stalled main loop.
 An experimental asynchronous render dispatch attempts to enqueue without
 waiting for the queue mutex or space; success means queued, not completed.
 Tests exercise a full queue with the render thread held, and use the main-loop
@@ -499,13 +524,13 @@ and cannot act if the main loop itself is stalled.
 The explicitly invoked trial-only emergency policy exits the process with
 status 125 if the stop signal cannot be sent, without normal cleanup or
 logging from that path. The launcher treats that status as a failed trial.
-This is not connected to the main renderer and does not prove display release
+The experimental main entry uses this policy; it does not prove display release
 or physical framebuffer recovery.
 An isolated helper sends readiness or revocation bytes over the supervisor's
 local socket without blocking or raising SIGPIPE; its caller must stop the
 trial on a send failure and prevent descriptor inheritance across exec. X11
-tests exercise the helper with the observer, but it is not wired into the main
-renderer. The experimental `gEGLTrialChannel` validates and owns the readiness
+tests exercise the helper with the observer. The experimental main entry also
+uses the channel. The experimental `gEGLTrialChannel` validates and owns the readiness
 socket and acknowledgement pipe, protects them across exec and closes them on
 notification failure. A nonblocking acknowledgement check detects an invalid
 reply or a closed supervisor pipe; the caller must keep checking and stop the
@@ -521,9 +546,10 @@ the supervisor promptly. It does not test the actual receiver. This test paints 
 updates a real `eWidgetDesktop` and root widget
 through the experimental DC; it does not replace the main `gMainDC` or test
 resolution changes, the crash screen or framebuffer ownership. With shaders
-enabled, the main process validates and adopts the
-supervisor descriptors before initializing graphics, then refuses the trial
-until the main renderer is connected. Normal framebuffer startup is unchanged.
+enabled, the default main process validates and adopts the supervisor
+descriptors before initializing graphics, then refuses the trial. The optional
+main entry requires guarded mode and adopts those descriptors before graphics
+initialization. Normal framebuffer startup is unchanged.
 An isolated fixed-resolution gate accepts the current mode only. A changed or
 invalid mode revokes readiness and permanently suspends that DC; its caller must
 stop the trial instead of resizing the desktop. The `gMainDC` resolution method
@@ -532,12 +558,12 @@ isolated main DC and supervisor cancellation, not real startup or skin changes.
 An optional resolution-failure observer is called once after drawing is
 suspended, including before the first frame; the caller must arrange trial
 termination. A test connects it to a fatal supervisor notification and a local
-stop signal. This observer is not connected to production startup.
+stop signal; the experimental main entry uses the same notifier.
 The experimental `gEGLTrialNotifier` shares that notification policy: channel
 failure or a fatal event requests a local stop, and failure of the stop signal
 terminates the trial process. The caller must keep it, the channel and signal
-alive through all observer callbacks and serialize channel access. It is not
-wired into production startup.
+alive through all observer callbacks and serialize channel access. It is wired
+only into the experimental main entry.
 `stopForFramebuffer()` checks native
 display release after teardown and blocks EGL restart until
 `finishFramebufferHandover()` is called on the render thread. Neither call
@@ -609,7 +635,7 @@ must be serialized across the check and startup; a replaceable lock file or
 inherited descriptor alone cannot establish that guarantee. The guard must be
 stored in a protected persistent location available at the time of the check.
 Enforcement must precede every possible display use, not just the Enigma process:
-the launcher can show a backdrop before starting the supervised child. It must
+an unguarded launcher can show a backdrop before starting the supervised child. It must
 also account for SysV respawning the launcher and for other display users outside
 the launcher; blocking one child alone cannot establish exclusive screen ownership.
 A candidate parent such as `/var/lib` requires verification on each installed
@@ -807,6 +833,11 @@ lock contention. It exits with 0 for READY, 1 for ARMED and 2 for an inspection
 error. It opens the file with the same permissions and lock as the prototype,
 but never modifies or clears it. Its result is only a snapshot, not permission
 to start graphics or evidence that the display is released.
+The experimental bootlogo integration uses a separate `BOOT1` transition
+before running the initial logo. It returns to READY only after that bootlogo
+command succeeds; interruption or failure leaves subsequent guarded graphics
+blocked. It never clears ARMED after an EGL trial. This new transition has not
+been tested on Linux or on the receiver, and does not prove display release.
 An independent experimental wrapper, `tools/egl_trial_guarded_launch.py`, is
 for simulated commands only. It arms the existing guard before launching and
 holds its lock while waiting for the direct child; it never provisions or
@@ -817,7 +848,9 @@ evidence that graphics are safe. It does not forward signals,
 stop surviving children, verify screen release or handle SysV recovery. Neither
 the wrapper nor the guard is installed or integrated with the real launcher.
 For simulation the wrapper sets `E2EGL_GUARDED_SINGLE_PASS=1`; the launcher
-honours it by refusing a second loop iteration before the pre-start hooks. A
+honours it by skipping the launcher's backdrop and pre-start hooks, refusing
+framebuffer startup without a prepared trial, and refusing a second loop
+iteration. A
 guarded session also refuses exit code 44's MICOM upgrade actions before
 `fbclear` or `showiframe` can run. Other post-exit actions and external display
 users remain outside the scope of this experimental protection. A
@@ -841,8 +874,8 @@ independent experimental wrapper, then kill the supervisor before or after
 approval while a simulated child remains alive. The launcher requests a restart,
 but another wrapper invocation blocks it. However, a separate simulated test
 confirms that an internal restart within the already wrapped launcher bypasses
-the wrapper if the loop ignores the single-pass guard: simulated framebuffer
-starts while the orphan remains responsive. Tests using the actual guarded loop
+the wrapper if the single-pass flag is removed: simulated framebuffer starts
+while the orphan remains responsive. Tests using the actual guarded loop
 entry block that internal restart before and after approval. Additional tests
 kill the wrapper first, confirm that the guard remains armed and blocks another
 wrapper, then kill the surviving supervisor. The orphaned simulated launcher
@@ -1080,6 +1113,10 @@ that all relevant users have stopped and the hardware has released the display.
 Until such evidence and a durable recovery transition are defined and tested,
 an armed or uncertain state must remain blocked; neither process exit nor reboot
 alone is treated here as proof of hardware recovery.
+The intended policy preserves the initial bootlogo when startup is independently
+known safe, but blocks display-affecting actions, including a later bootlogo,
+after an unconfirmed release until external recovery. The existing
+`OMIT_BOOTLOGO` prototype does not implement that policy.
 Test-only boot checks show that holding the guard and requiring READY before
 simulated console, video and bootlogo actions blocks them when the guard is
 armed, invalid, missing or busy. However, another simulation shows why this is
@@ -1322,8 +1359,8 @@ consume the request, an incorrectly designed bootlogo decision based only on
 its presence permits simulated boot graphics, even while the persistent guard
 is armed and blocks the next wrapped GUI. This models a second boot decision,
 not an actual reboot or the installed boot script. The real launcher also runs
-its backdrop block before consuming the request; this remains a separate
-display entry point to protect.
+its backdrop block before consuming the request when not in guarded single-pass
+mode; this remains a separate display entry point to protect.
 An independent prototype, `tools/egl_trial_boot_policy.py <guard-directory>`,
 is for simulation only and is not installed. For either valid guard state it
 prints `OMIT_BOOTLOGO` and exits 0, without changing the state or consulting
@@ -1349,16 +1386,16 @@ simulated GUI continues responding and another entry is blocked by the armed
 state. This does not stop surviving children, exercise real SysV respawn or
 prove that a physical display was released.
 The wrapper alone
-is therefore not a safe integration. The wrapper also arms
-the guard before starting a simulated framebuffer session, leaving it armed
-after that session ends. The crash leaves
+is therefore not a safe integration. The wrapper arms the guard even if the
+guarded launcher refuses to start without a prepared trial. The crash leaves
 the supervisor's cancellation FIFO behind and, before approval, its approval FIFO
 too, so the launcher cannot remove its temporary session directory. The wrapper
-is test-only; the actual launcher still has no guard and the tests do not
+is test-only; the actual launcher is not integrated with the persistent guard and the tests do not
 exercise SysV or Vu+.
 A separate test invokes that wrapper with the launcher's actual backdrop block and
-Enigma start function with simulated executables. READY permits them in order;
-an armed, invalid, missing or locked guard blocks both before they run. This
+Enigma start function with simulated executables. READY permits the Enigma start
+while guarded single-pass mode skips the backdrop.
+An armed, invalid, missing or locked guard blocks the launcher before either runs. This
 does not execute the full launcher or guard other display users.
 Before manual approval, queued child events take priority over approval, even
 when heartbeats precede a revocation. A continuous event stream may delay approval
@@ -1394,7 +1431,8 @@ display visibility, physical recovery or system health. The heartbeat
 is not connected to the main renderer or enabled by the normal launcher.
 The caller must stop the trial even if
 sending an event fails. The main
-renderer does not send readiness, and no operator approval tool is connected.
+renderer sends readiness only in the experimental entry, which does not consume
+the supervisor's approval or enable teletext.
 Neither readiness nor approval proves that the screen can be recovered. An
 eventual SSH approval must only be sent after the operator has checked the
 actual display. Launcher tests simulate unapproved, revoked, post-approval fatal

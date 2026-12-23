@@ -11,6 +11,7 @@ import sys
 
 _READY = b"READY\n"
 _ARMED = b"ARMED\n"
+_BOOTING = b"BOOT1\n"
 _STATE = "state"
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 _FILE_FLAGS = os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
@@ -64,6 +65,7 @@ class TrialGuard:
 		self._directory_fd = directory_fd
 		self._state_fd = state_fd
 		self._active = True
+		self._boot_started = False
 
 	def _check(self):
 		if not self._active:
@@ -79,6 +81,8 @@ class TrialGuard:
 			return True
 		if state == _READY:
 			return False
+		if state == _BOOTING:
+			raise ValueError("boot logo transition was interrupted")
 		raise ValueError("guard state is invalid")
 
 	def require_ready(self):
@@ -90,6 +94,25 @@ class TrialGuard:
 		os.lseek(self._state_fd, 0, os.SEEK_SET)
 		_write_all(self._state_fd, _ARMED)
 		os.fsync(self._state_fd)
+
+	def begin_boot(self):
+		self.require_ready()
+		os.lseek(self._state_fd, 0, os.SEEK_SET)
+		_write_all(self._state_fd, _BOOTING)
+		os.fsync(self._state_fd)
+		self._boot_started = True
+
+	def finish_boot(self):
+		self._check()
+		if not self._boot_started:
+			raise RuntimeError("boot logo transition was not started by this guard")
+		os.lseek(self._state_fd, 0, os.SEEK_SET)
+		if os.read(self._state_fd, 32) != _BOOTING:
+			raise ValueError("boot logo transition state changed")
+		os.lseek(self._state_fd, 0, os.SEEK_SET)
+		_write_all(self._state_fd, _READY)
+		os.fsync(self._state_fd)
+		self._boot_started = False
 
 
 @contextlib.contextmanager

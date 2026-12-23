@@ -10,6 +10,7 @@
 #include <lib/gdi/grc.h>
 #include <lib/gui/ewidget.h>
 #include <lib/gui/ewidgetdesktop.h>
+#include "egl_trial_start.h"
 
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -53,6 +54,8 @@ bool getIsolatedEGLFramebufferAutoInitSize(eSize &size);
 bool createIsolatedEGLFramebufferTrialDC(gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out);
 EGLFramebufferTrialStartResult startIsolatedEGLFramebufferTrial(gRC &rc, INativeWindowProvider &provider,
 	gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out);
+EGLFramebufferTrialStartResult initializeIsolatedEGLTrialGraphics(
+	INativeWindowProvider &provider, gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out);
 bool testResizeFramebufferAutoInit(int width, int height);
 void setEGLTestDesktop(eWidgetDesktop *desktop);
 
@@ -738,6 +741,83 @@ void testSupervisedStartup(gRC &rc, const char *scenario, bool retainedFramebuff
 }
 }
 
+void testMainTrialGraphicsInitialization(const char *scenario)
+{
+	const bool selected = !std::strcmp(scenario, "selected");
+	const bool failed = !std::strcmp(scenario, "failed");
+	const bool pending = !std::strcmp(scenario, "cleanup-pending");
+	assert(selected || failed || pending);
+	int sockets[2], acknowledgment[2];
+	assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0);
+	assert(pipe(acknowledgment) == 0);
+	{
+		gEGLTrialChannel channel;
+		gEGLTrialStopSignal stopSignal;
+		assert(channel.adopt(sockets[1], acknowledgment[0]) && stopSignal.init());
+		gEGLTrialNotifier notifier(channel, stopSignal);
+		X11TestWindow window;
+		window.failInit = failed || pending;
+		if (pending) {
+			window.suspendFailures = 3;
+			window.allowFallback = false;
+		}
+		ePtr<gEGLDC> trial;
+		const auto result = initializeIsolatedEGLTrialGraphics(window, notifier, trial);
+		assert(trial && gAccel::getInstance() && testFramebufferIsLive() && gRC::getInstance());
+		gRC &rc = *gRC::getInstance();
+		ePtr<gMainDC> current;
+		if (selected) {
+			assert(result == EGLFramebufferTrialStartResult::selected);
+			assert(gMainDC::getInstance(current) == 0 && current.operator->() == trial.operator->());
+			assert(!trial->isPresentingEGL());
+			{
+				gPainter painter(trial);
+				painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+				painter.setForegroundColor(gRGB(255, 0, 0));
+				painter.fill(eRect(0, 0, 16, 16));
+				painter.flush();
+			}
+			rc.invoke([&]() { assert(trial->isPresentingEGL()); });
+			unsigned char event = 0;
+			assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x01);
+			EGLTrialApproval approval;
+			assert(approval.poll(rc, channel, *trial) == EGLTrialApproval::Result::pending);
+			const unsigned char ack = 0x06;
+			assert(write(acknowledgment[1], &ack, 1) == 1);
+			assert(approval.poll(rc, channel, *trial) == EGLTrialApproval::Result::pending);
+			const unsigned char accepted = 0x05;
+			assert(send(sockets[0], &accepted, 1, 0) == 1);
+			assert(approval.poll(rc, channel, *trial) == EGLTrialApproval::Result::approved);
+			{
+				int invalidSockets[2], invalidAck[2];
+				assert(socketpair(AF_UNIX, SOCK_STREAM, 0, invalidSockets) == 0);
+				assert(pipe(invalidAck) == 0);
+				gEGLTrialChannel invalidChannel;
+				assert(invalidChannel.adopt(invalidSockets[1], invalidAck[0]));
+				const unsigned char invalid = 0x07;
+				assert(write(invalidAck[1], &invalid, 1) == 1);
+				EGLTrialApproval invalidApproval;
+				assert(invalidApproval.poll(rc, invalidChannel, *trial) == EGLTrialApproval::Result::failed);
+				assert(close(invalidSockets[0]) == 0 && close(invalidAck[1]) == 0);
+			}
+			current = nullptr;
+			assert(trial->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+		} else {
+			assert(result == (pending ? EGLFramebufferTrialStartResult::cleanupPending :
+				EGLFramebufferTrialStartResult::failedStopped));
+			assert(gMainDC::getInstance(current) == -1);
+			if (pending) {
+				bool stopped = false;
+				rc.invoke([&]() { stopped = trial->stop(); });
+				assert(stopped && !window.allowsFramebufferFallback());
+			}
+		}
+		assert(gMainDC::getInstance(current) == -1);
+		trial = nullptr;
+	}
+	assert(close(sockets[0]) == 0 && close(acknowledgment[1]) == 0);
+}
+
 void testRetainedSupervisedStartup(gRC &rc, const char *scenario)
 {
 	Display *anchor = XOpenDisplay(nullptr);
@@ -916,6 +996,87 @@ static void testVisualTeletextWrapper(gRC &rc, gPixmap *pixmap,
 		std::fprintf(stderr, "[EGL test] shared simulated framebuffer teletext lifecycle passed\n");
 }
 
+void testScaledSoftwareResolution(gRC &rc)
+{
+	gAccel accel;
+	int sockets[2], acknowledgment[2];
+	assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0);
+	assert(pipe(acknowledgment) == 0);
+	gEGLTrialChannel channel;
+	gEGLTrialStopSignal stopSignal;
+	assert(channel.adopt(sockets[1], acknowledgment[0]) && stopSignal.init());
+	gEGLTrialNotifier notifier(channel, stopSignal);
+	ePtr<gEGLDC> dc;
+	assert(gEGLDC::createSupervisedSoftwareDC(eSize(16, 16), notifier, dc, true));
+	X11TestWindow window;
+	assert(dc->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
+	{
+		gPainter painter(dc);
+		painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+		painter.setForegroundColor(gRGB(255, 0, 0));
+		painter.fill(eRect(0, 0, 16, 16));
+		painter.flush();
+	}
+	unsigned char event = 0xff;
+	rc.invoke([&]() { window.checkColor(true); });
+	assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x01);
+	{
+		gPainter stale(dc);
+		dc->setResolution(1920, 1080, 32);
+		ePtr<gPixmap> resized;
+		assert(dc->getPixmap(resized) == 0 && resized->size() == eSize(1920, 1080));
+		assert(!dc->islocked() && window.initCalls == 1 && window.suspendCalls == 0);
+		assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == -1 && errno == EAGAIN);
+		stale.resetClip(gRegion(eRect(0, 0, 1920, 1080)));
+		stale.setForegroundColor(gRGB(255, 0, 0));
+		stale.fill(eRect(0, 0, 1920, 1080));
+		stale.flush();
+		rc.invoke([&]() {
+			const auto *pixels = static_cast<const uint32_t *>(resized->surface->data);
+			assert(pixels[0] == 0);
+		});
+	}
+	{
+		gPainter painter(dc);
+		painter.resetClip(gRegion(eRect(0, 0, 1920, 1080)));
+		painter.setForegroundColor(gRGB(0, 0, 255));
+		painter.fill(eRect(0, 0, 1920, 1080));
+		painter.flush();
+	}
+	rc.invoke([&]() {
+		assert(dc->isPresentingEGL());
+		window.checkColor(false);
+		assert(!dc->requestFixedResolution(0, 1080, 32));
+		assert(dc->islocked() && !dc->isPresentingEGL());
+	});
+	assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x00);
+	assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x02);
+	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+	dc = nullptr;
+	assert(gEGLDC::createSupervisedSoftwareDC(eSize(16, 16), notifier, dc, true));
+	assert(dc->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
+	{
+		gPainter painter(dc);
+		painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+		painter.setForegroundColor(gRGB(255, 0, 0));
+		painter.fill(eRect(0, 0, 16, 16));
+		painter.flush();
+	}
+	rc.invoke([&]() { assert(dc->isPresentingEGL()); });
+	assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x01);
+	rc.invoke([&]() {
+		glEnable(0);
+		assert(!dc->requestFixedResolution(32, 32, 32));
+		assert(dc->islocked() && !dc->isPresentingEGL());
+	});
+	assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x00);
+	assert(recv(sockets[0], &event, 1, MSG_DONTWAIT) == 1 && event == 0x02);
+	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+	dc = nullptr;
+	channel.close();
+	assert(close(sockets[0]) == 0 && close(acknowledgment[1]) == 0);
+}
+
 void testInitializedFramebufferWithEgl(gRC &rc)
 {
 	Display *anchor = XOpenDisplay(nullptr);
@@ -927,6 +1088,7 @@ void testInitializedFramebufferWithEgl(gRC &rc)
 	X11TestWindow window;
 	testEglWithRetainedFramebuffer(rc, pixmap, window);
 	testVisualTeletextWrapper(rc, pixmap, pixels, true);
+	testScaledSoftwareResolution(rc);
 	{
 		eSize size;
 		assert(getIsolatedEGLFramebufferAutoInitSize(size) && size == eSize(720, 576));

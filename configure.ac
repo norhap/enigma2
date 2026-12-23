@@ -525,6 +525,17 @@ AS_IF([test "x$enable_vuplus_egl_provider" = "xyes"], [
 ])
 AM_CONDITIONAL([ENABLE_VUPLUS_EGL_PROVIDER], [test "x$enable_vuplus_egl_provider" = "xyes"])
 
+AC_ARG_ENABLE([experimental-main-egl],
+	AS_HELP_STRING([--enable-experimental-main-egl], [compile the guarded experimental Vu+ main EGL entry (not hardware-ready)]),
+	[enable_experimental_main_egl="$enableval"], [enable_experimental_main_egl=no])
+AS_CASE([$enable_experimental_main_egl], [yes|no], [], [AC_MSG_ERROR([--enable-experimental-main-egl accepts yes or no])])
+AS_IF([test "x$enable_experimental_main_egl" = "xyes"], [
+	AS_IF([test "x$enable_vuplus_egl_provider" != "xyes"], [AC_MSG_ERROR([--enable-experimental-main-egl requires --enable-vuplus-egl-provider])])
+	AS_IF([test "x$with_libsdl" = "xyes"], [AC_MSG_ERROR([--enable-experimental-main-egl requires --with-libsdl=no])])
+	AC_DEFINE([ENABLE_EXPERIMENTAL_MAIN_EGL], [1], [Compile experimental guarded main EGL entry])
+])
+AM_CONDITIONAL([ENABLE_EXPERIMENTAL_MAIN_EGL], [test "x$enable_experimental_main_egl" = "xyes"])
+
 AC_ARG_ENABLE([vupl-egl-provider],
 	AS_HELP_STRING([--enable-vupl-egl-provider], [build the experimental libvupl window provider]),
 	[enable_vupl_egl_provider="$enableval"], [enable_vupl_egl_provider=no])

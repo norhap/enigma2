@@ -29,6 +29,7 @@ class gEGLDC : public gMainDC
 	bool m_readinessReported = false;
 	bool m_active = false;
 	bool m_resolutionRejected = false;
+	bool m_scaleSoftwareResolution = false;
 	bool m_suspendOnPresentationFailure = false;
 	bool m_presentationFailureSuspended = false;
 	std::thread::id m_owner;
@@ -72,7 +73,8 @@ public:
 	// notifier's channel and stop signal first; they and the notifier must outlive
 	// the DC and all callbacks. The accelerator lifetime rules above also apply.
 	// This does not start EGL or establish display ownership.
-	static bool createSupervisedSoftwareDC(const eSize &size, gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out);
+	static bool createSupervisedSoftwareDC(const eSize &size, gEGLTrialNotifier &notifier,
+		ePtr<gEGLDC> &out, bool scaleSoftwareResolution = false);
 
 	// Configure before startup; callbacks run synchronously and must not re-enter the DC.
 	bool setReadinessObserver(std::function<void(bool)> observer);
@@ -106,8 +108,8 @@ public:
 	// stop succeeds and queued operations have drained, even if start fails.
 	bool startWindow(INativeWindowProvider &provider,
 		std::function<bool(const gUnmanagedSurface &)> fallback);
-	// Render thread only. A changed or invalid mode permanently suspends this DC
-	// and revokes readiness; the caller must stop the trial, not resize the GUI.
+	// Render thread only. Software scaling is explicitly opt-in; otherwise a
+	// changed mode, like any invalid mode, suspends the DC and revokes readiness.
 	bool requestFixedResolution(int width, int height, int bpp);
 	bool retryFallback();
 	bool stop();

@@ -155,6 +155,51 @@ class EglTrialLauncherTest(unittest.TestCase):
 		self.assertIn("supervisor is unavailable", result.stderr)
 		self.assertFalse(self.request.exists())
 
+	def test_guarded_start_refuses_framebuffer_without_prepared_trial(self):
+		for request in (False, True):
+			with self.subTest(request=request):
+				if request:
+					self.request.touch()
+				result = self.run_launcher(
+					"E2EGL_GUARDED_SINGLE_PASS=1; prepare_egl_trial; (run_enigma); echo result=$?"
+				)
+				self.assertEqual(result.returncode, 0, result.stderr)
+				self.assertIn("result=125", result.stdout)
+				self.assertIn("framebuffer refused", result.stderr)
+				self.assertNotIn("backend=", result.stdout)
+				self.assertFalse(self.request.exists())
+
+	def test_guarded_trial_failure_reports_blocked_internal_restart(self):
+		self.make_executable("egl_trial_supervisor.py", "#!/bin/sh\nexit 125\n")
+		self.request.touch()
+		result = self.run_launcher(
+			"E2EGL_GUARDED_SINGLE_PASS=1; prepare_egl_trial; "
+			"(run_enigma); RET=$?; finish_egl_trial; echo result=$RET"
+		)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertIn("result=3", result.stdout)
+		self.assertIn("internal framebuffer restart blocked", result.stderr)
+		self.assertNotIn("returning to framebuffer", result.stderr)
+
+	def test_guarded_start_skips_pre_start_hooks(self):
+		self.make_executable("enigma2_pre_start.sh", '#!/bin/sh\nprintf "first\\n" >> "$sysconfdir/events"\n')
+		self.make_executable("enigma2_pre_start_ciplus.sh", '#!/bin/sh\nprintf "second\\n" >> "$sysconfdir/events"\n')
+		events = self.root / "events"
+		env = os.environ.copy()
+		env.update({"bindir": str(self.bin), "sysconfdir": str(self.root)})
+		for mode in ("1", "0"):
+			with self.subTest(mode=mode):
+				env["E2EGL_GUARDED_SINGLE_PASS"] = mode
+				result = subprocess.run(
+					["sh", "-c", launcher_function("run_pre_start_hooks") + "\nrun_pre_start_hooks"],
+					env=env, capture_output=True, text=True, timeout=5,
+				)
+				self.assertEqual(result.returncode, 0, result.stderr)
+				if mode == "1":
+					self.assertFalse(events.exists())
+				else:
+					self.assertEqual(events.read_text().splitlines(), ["first", "second"])
+
 	def test_consumed_request_cannot_be_bootlogo_safety_policy(self):
 		self.make_executable(
 			"egl_trial_supervisor.py",
@@ -256,7 +301,7 @@ class EglTrialLauncherTest(unittest.TestCase):
 	def test_guarded_wrapper_blocks_restart_before_manual_approval(self):
 		self.run_guarded_supervisor_loss(approved=False)
 
-	def test_guarded_wrapper_does_not_block_internal_launcher_restart(self):
+	def test_removed_single_pass_flag_allows_internal_launcher_restart(self):
 		self.run_guarded_supervisor_loss(approved=True, internal_restart=True)
 
 	def test_single_pass_blocks_internal_restart_after_approval(self):
@@ -300,6 +345,25 @@ class EglTrialLauncherTest(unittest.TestCase):
 		self.assertEqual(result.returncode, 0, result.stderr)
 		self.assertIn("simulated-micom-graphics", result.stdout)
 
+	def test_backdrop_is_skipped_only_in_guarded_single_pass(self):
+		self.make_executable("showiframe", '#!/bin/sh\nprintf "backdrop\\n" >> "$sysconfdir/events"\n')
+		data = self.root / "share" / "enigma2"
+		data.mkdir(parents=True)
+		(data / "backdrop.mvi").touch()
+		events = self.root / "events"
+		env = os.environ.copy()
+		env.update({"bindir": str(self.bin), "sysconfdir": str(self.root), "datadir": str(data.parent)})
+		for value, expected in ((None, True), ("0", True), ("1", False)):
+			with self.subTest(value=value):
+				env.pop("E2EGL_GUARDED_SINGLE_PASS", None)
+				if value is not None:
+					env["E2EGL_GUARDED_SINGLE_PASS"] = value
+				result = subprocess.run(["sh", "-c", launcher_backdrop()], env=env, capture_output=True, text=True, timeout=5)
+				self.assertEqual(result.returncode, 0, result.stderr)
+				self.assertEqual(events.exists(), expected)
+				if events.exists():
+					events.unlink()
+
 	def test_guarded_wrapper_blocks_backdrop_and_gui_before_start(self):
 		self.make_executable(
 			"showiframe",
@@ -307,6 +371,7 @@ class EglTrialLauncherTest(unittest.TestCase):
 			'printf "backdrop\\n" >> "$sysconfdir/events"\n',
 		)
 		self.make_executable("enigma2", '#!/bin/sh\nprintf "enigma\\n" >> "$sysconfdir/events"\n')
+		self.make_executable("egl_trial_supervisor.py", '#!/bin/sh\nexec "$4"\n')
 		data = self.root / "share" / "enigma2"
 		data.mkdir(parents=True)
 		(data / "backdrop.mvi").touch()
@@ -315,7 +380,7 @@ class EglTrialLauncherTest(unittest.TestCase):
 		env = os.environ.copy()
 		env.update({
 			"bindir": str(self.bin), "sysconfdir": str(self.root), "datadir": str(data.parent),
-			"EGL_TRIAL_DIR": "", "COREDUMP_ENABLED": "0", "GST_DIAGNOSTICS": "0",
+			"EGL_TRIAL_DIR": str(self.root), "COREDUMP_ENABLED": "0", "GST_DIAGNOSTICS": "0",
 			"FILE": "", "LIBS": "", "DEBUG_LVL": "3", "DEBUG_TIME": "2",
 		})
 
@@ -331,7 +396,7 @@ class EglTrialLauncherTest(unittest.TestCase):
 		guard.provision(path)
 		result = start(path)
 		self.assertEqual(result.returncode, 0, result.stderr)
-		self.assertEqual(events.read_text().splitlines(), ["backdrop", "enigma"])
+		self.assertEqual(events.read_text().splitlines(), ["enigma"])
 		events.unlink()
 		result = start(path)
 		self.assertEqual(result.returncode, 125, result.stderr)
@@ -357,6 +422,7 @@ class EglTrialLauncherTest(unittest.TestCase):
 
 	def test_simulated_init_always_retries_protected_entry(self):
 		self.make_executable("showiframe", '#!/bin/sh\nprintf "backdrop\\n" >> "$sysconfdir/events"\n')
+		self.make_executable("egl_trial_supervisor.py", '#!/bin/sh\nexec "$4"\n')
 		self.make_executable(
 			"enigma2",
 			"#!/usr/bin/env python3\n"
@@ -388,7 +454,7 @@ class EglTrialLauncherTest(unittest.TestCase):
 		env = os.environ.copy()
 		env.update({
 			"bindir": str(self.bin), "sysconfdir": str(self.root), "datadir": str(data.parent),
-			"EGL_TRIAL_DIR": "", "COREDUMP_ENABLED": "0", "GST_DIAGNOSTICS": "0",
+			"EGL_TRIAL_DIR": str(self.root), "COREDUMP_ENABLED": "0", "GST_DIAGNOSTICS": "0",
 			"FILE": "", "LIBS": "", "DEBUG_LVL": "3", "DEBUG_TIME": "2",
 			"TRIAL_TEST_PYTHON": sys.executable, "TRIAL_TEST_WRAPPER": str(GUARDED_LAUNCH),
 			"TRIAL_TEST_GUARD": str(path), "TRIAL_TEST_LAUNCHER": launcher,
@@ -416,7 +482,7 @@ class EglTrialLauncherTest(unittest.TestCase):
 				while not (self.root / "child-active").exists():
 					self.assertLess(time.monotonic(), deadline, "orphaned child did not respond")
 					time.sleep(0.01)
-				self.assertEqual((self.root / "events").read_text().splitlines(), ["backdrop", "gui"])
+				self.assertEqual((self.root / "events").read_text().splitlines(), ["gui"])
 				self.assertEqual((path / "state").read_bytes(), b"ARMED\n")
 				log.seek(0)
 				self.assertEqual(log.read().count("guard is armed"), 2)
@@ -429,7 +495,7 @@ class EglTrialLauncherTest(unittest.TestCase):
 				self.assertEqual(result.returncode, 2, result.stderr)
 				self.assertEqual((self.root / "missing-statuses").read_text().splitlines(), ["2", "2", "2"])
 				self.assertIn("missing-wrapper.py", result.stderr)
-				self.assertEqual((self.root / "events").read_text().splitlines(), ["backdrop", "gui"])
+				self.assertEqual((self.root / "events").read_text().splitlines(), ["gui"])
 			finally:
 				(self.root / "stop-child").touch()
 				if process is not None and process.poll() is None:
@@ -567,7 +633,7 @@ class EglTrialLauncherTest(unittest.TestCase):
 				': > "$sysconfdir/probe-child"; i=0; '
 				'while [ ! -f "$sysconfdir/child-active" ]; do '
 				'[ "$i" -lt 500 ] || exit 1; i=$((i + 1)); sleep 0.01; done; '
-				'prepare_egl_trial; (run_enigma); fi'
+				'unset E2EGL_GUARDED_SINGLE_PASS; prepare_egl_trial; (run_enigma); fi'
 			)
 		env = os.environ.copy()
 		env.update({
@@ -581,9 +647,9 @@ class EglTrialLauncherTest(unittest.TestCase):
 		normal_command = [sys.executable, str(GUARDED_LAUNCH), str(normal_path), "--", "sh", "-c", start]
 		framebuffer = self.root / "framebuffer-started"
 		result = subprocess.run(normal_command, env=env, capture_output=True, text=True, timeout=5)
-		self.assertEqual(result.returncode, 0, result.stderr)
-		self.assertTrue(framebuffer.exists())
-		framebuffer.unlink()
+		self.assertEqual(result.returncode, 125, result.stderr)
+		self.assertIn("framebuffer refused", result.stderr)
+		self.assertFalse(framebuffer.exists())
 		result = subprocess.run(normal_command, env=env, capture_output=True, text=True, timeout=5)
 		self.assertEqual(result.returncode, 125, result.stderr)
 		self.assertIn("guard is armed", result.stderr)

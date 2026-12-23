@@ -25,6 +25,11 @@
 #ifdef ENABLE_GLES_SHADERS
 #include <lib/gdi/egl/gegl_trial_channel.h>
 #endif
+#ifdef ENABLE_EXPERIMENTAL_MAIN_EGL
+#include <lib/gdi/egl/gegl_dc.h>
+#include <lib/gdi/egl/platform/vuplus/vuplus_window_provider.h>
+#include "egl_trial_start.h"
+#endif
 #include <lib/gdi/glcddc.h>
 #include <lib/gdi/grc.h>
 #include <lib/gdi/epng.h>
@@ -135,11 +140,35 @@ void keyEvent(const eRCKey &key)
 
 /* Defined in eerror.cpp */
 void setDebugTime(int level);
+
+#ifdef ENABLE_EXPERIMENTAL_MAIN_EGL
+struct EGLMainTrial
+{
+	gEGLTrialChannel channel;
+	gEGLTrialStopSignal stopSignal;
+	gEGLTrialNotifier notifier;
+	VuplusWindowProvider provider;
+	ePtr<gEGLDC> candidate;
+
+	EGLMainTrial() : notifier(channel, stopSignal) {}
+};
+
+static void exitFailedEGLTrial(int)
+{
+	_exit(125);
+}
+#endif
+
 class eMain: public eApplication, public sigc::trackable
 {
 	eInit init;
 	ePythonConfigQuery config;
 
+#ifdef ENABLE_EXPERIMENTAL_MAIN_EGL
+	ePtr<eSocketNotifier> m_trialStopNotifier;
+	ePtr<eTimer> m_trialApprovalTimer;
+	EGLTrialApproval m_trialApproval;
+#endif
 	ePtr<eDVBDB> m_dvbdb;
 	ePtr<eDVBResourceManager> m_mgr;
 	ePtr<eDVBLocalTimeHandler> m_locale_time_handler;
@@ -147,10 +176,54 @@ class eMain: public eApplication, public sigc::trackable
 	ePtr<eEPGTransponderDataReader> m_epgtransponderdatareader;
 
 public:
+#ifdef ENABLE_EXPERIMENTAL_MAIN_EGL
+	eMain(EGLMainTrial *trial = nullptr)
+#else
 	eMain()
+#endif
 	{
 		e2avahi_init(this);
 		init_servicepeer();
+#ifdef ENABLE_EXPERIMENTAL_MAIN_EGL
+		if (trial) {
+			m_trialStopNotifier = eSocketNotifier::create(this, trial->stopSignal.fd(),
+				eSocketNotifier::Read | eSocketNotifier::Error | eSocketNotifier::Hungup);
+			m_trialStopNotifier->activated.connect(sigc::ptr_fun(&exitFailedEGLTrial));
+			const auto result = initializeEGLTrialGraphics(trial->provider, trial->notifier, trial->candidate);
+			if (result != EGLFramebufferTrialStartResult::selected) {
+				eWarning("[EGL trial] main graphics startup failed (%d)", static_cast<int>(result));
+				if (result == EGLFramebufferTrialStartResult::cleanupPending && trial->candidate) {
+					gRC *rc = gRC::getInstance();
+					bool stopped = false;
+					for (int attempt = 0; rc && attempt != 3; ++attempt) {
+						rc->invoke([&]() { stopped = trial->candidate->stop(); });
+						if (stopped)
+							break;
+						usleep(100000);
+					}
+					if (!stopped)
+						eWarning("[EGL trial] startup cleanup remains pending");
+				}
+				_exit(125);
+			}
+			m_trialApprovalTimer = eTimer::create(this);
+			m_trialApprovalTimer->timeout.connect([this, trial]() {
+				gRC *rc = gRC::getInstance();
+				if (!rc) {
+					eWarning("[EGL trial] graphics controller disappeared before approval");
+					_exit(125);
+				}
+				const auto approval = m_trialApproval.poll(*rc, trial->channel, *trial->candidate);
+				if (approval == EGLTrialApproval::Result::failed) {
+					eWarning("[EGL trial] supervisor approval failed");
+					_exit(125);
+				}
+				if (approval == EGLTrialApproval::Result::approved)
+					m_trialApprovalTimer->stop();
+			});
+			m_trialApprovalTimer->start(100);
+		}
+#endif
 		init.setRunlevel(eAutoInitNumbers::main);
 		/* TODO: put into init */
 		m_dvbdb = new eDVBDB();
@@ -268,6 +341,19 @@ void catchTermSignal()
 int main(int argc, char **argv)
 {
 #ifdef ENABLE_GLES_SHADERS
+#ifdef ENABLE_EXPERIMENTAL_MAIN_EGL
+	EGLMainTrial trial;
+	const char *trialActive = getenv("E2EGL_TRIAL_ACTIVE");
+	const bool trialRequested = trialActive && std::string(trialActive) == "1";
+	if (trialRequested) {
+		const char *guarded = getenv("E2EGL_GUARDED_SINGLE_PASS");
+		if (!guarded || std::string(guarded) != "1" ||
+			!trial.channel.adoptFromEnvironment() || !trial.stopSignal.init()) {
+			eWarning("[EGL trial] guarded supervised startup is unavailable");
+			return 125;
+		}
+	}
+#else
 	gEGLTrialChannel trialChannel;
 	const char *trialActive = getenv("E2EGL_TRIAL_ACTIVE");
 	if (trialActive && std::string(trialActive) == "1") {
@@ -276,6 +362,7 @@ int main(int argc, char **argv)
 		eWarning("[EGL trial] main renderer is not connected; refusing trial");
 		return 125;
 	}
+#endif
 #endif
 #ifdef MEMLEAK_CHECK
 	atexit(DumpUnfreed);
@@ -306,7 +393,11 @@ int main(int argc, char **argv)
 	eLog(0, "[Enigma] Enigma debug level %d.", debugLvl);
 
 	ePython python;
+#ifdef ENABLE_EXPERIMENTAL_MAIN_EGL
+	eMain main(trialRequested ? &trial : nullptr);
+#else
 	eMain main;
+#endif
 
 	ePtr<gMainDC> my_dc;
 	gMainDC::getInstance(my_dc);
@@ -443,6 +534,10 @@ int main(int argc, char **argv)
 		p.clear();
 		p.flush();
 	}
+#ifdef ENABLE_EXPERIMENTAL_MAIN_EGL
+	if (trialRequested)
+		_exit(125);
+#endif
 	return exit_code;
 }
 

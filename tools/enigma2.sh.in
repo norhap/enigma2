@@ -61,7 +61,7 @@ if [ -f /proc/stb/fp/nec_ir ]; then
 fi
 
 # Show backdrop on enigma2 start.
-if [ -x @bindir@/showiframe ]; then
+if [ "${E2EGL_GUARDED_SINGLE_PASS:-0}" != "1" ] && [ -x @bindir@/showiframe ]; then
 	if [ -f @datadir@/enigma2/backdrop.mvi ]; then
 		@bindir@/showiframe @datadir@/enigma2/backdrop.mvi
 	fi
@@ -80,45 +80,50 @@ prepare_egl_trial() {
 	EGL_TRIAL_DIR=""
 	[ -f "${EGL_TRIAL_REQUEST}" ] || return
 	if [ ! -x "@bindir@/egl_trial_supervisor.py" ]; then
-		echo "[enigma2.sh] EGL trial supervisor is unavailable; using framebuffer" >&2
+		echo "[enigma2.sh] EGL trial supervisor is unavailable" >&2
 		rm -f "${EGL_TRIAL_REQUEST}" || echo "[enigma2.sh] Cannot remove EGL trial request" >&2
 		return
 	fi
 	EGL_TRIAL_DIR=$(umask 077; mktemp -d "${EGL_TRIAL_RUNTIME}/enigma2-egl-trial.XXXXXX") || {
-		echo "[enigma2.sh] Cannot create EGL trial state; using framebuffer" >&2
+		echo "[enigma2.sh] Cannot create EGL trial state" >&2
 		rm -f "${EGL_TRIAL_REQUEST}" || echo "[enigma2.sh] Cannot remove EGL trial request" >&2
 		EGL_TRIAL_DIR=""
 		return
 	}
 	if ! mv "${EGL_TRIAL_REQUEST}" "${EGL_TRIAL_DIR}/request"; then
-		echo "[enigma2.sh] Cannot claim EGL trial request; using framebuffer" >&2
+		echo "[enigma2.sh] Cannot claim EGL trial request" >&2
 		rmdir "${EGL_TRIAL_DIR}" || echo "[enigma2.sh] Cannot remove EGL trial state" >&2
 		EGL_TRIAL_DIR=""
 		return
 	fi
 	if ! rm "${EGL_TRIAL_DIR}/request"; then
-		echo "[enigma2.sh] Cannot consume EGL trial request; using framebuffer" >&2
+		echo "[enigma2.sh] Cannot consume EGL trial request" >&2
 		EGL_TRIAL_DIR=""
 	fi
 }
 
 finish_egl_trial() {
 	[ -n "${EGL_TRIAL_DIR}" ] || return
+	if [ "${E2EGL_GUARDED_SINGLE_PASS:-0}" = "1" ]; then
+		EGL_TRIAL_FAILURE_ACTION="internal framebuffer restart blocked"
+	else
+		EGL_TRIAL_FAILURE_ACTION="returning to framebuffer"
+	fi
 	if [ ! -f "${EGL_TRIAL_DIR}/confirmed" ] || [ "${RET}" -eq 124 ] || [ "${RET}" -eq 125 ]; then
 		if [ "${RET}" -eq 124 ] && [ -f "${EGL_TRIAL_DIR}/confirmed" ]; then
-			echo "[enigma2.sh] EGL trial failed after confirmation; returning to framebuffer" >&2
+			echo "[enigma2.sh] EGL trial failed after confirmation; ${EGL_TRIAL_FAILURE_ACTION}" >&2
 			RET=3
 		elif [ "${RET}" -eq 125 ]; then
-			echo "[enigma2.sh] EGL trial or supervisor failed with status 125; returning to framebuffer" >&2
+			echo "[enigma2.sh] EGL trial or supervisor failed with status 125; ${EGL_TRIAL_FAILURE_ACTION}" >&2
 			RET=3
 		elif [ "${RET}" -eq 143 ]; then
 			echo "[enigma2.sh] EGL trial stopped before confirmation" >&2
 		else
-			echo "[enigma2.sh] EGL trial not confirmed; returning to framebuffer" >&2
+			echo "[enigma2.sh] EGL trial not confirmed; ${EGL_TRIAL_FAILURE_ACTION}" >&2
 			RET=3
 		fi
 	elif [ "${RET}" -gt 128 ] && [ "${RET}" -ne 143 ]; then
-		echo "[enigma2.sh] EGL trial exited unexpectedly; returning to framebuffer" >&2
+		echo "[enigma2.sh] EGL trial exited unexpectedly; ${EGL_TRIAL_FAILURE_ACTION}" >&2
 		RET=3
 	fi
 	rm -f "${EGL_TRIAL_DIR}/confirmed" || echo "[enigma2.sh] Cannot remove EGL trial confirmation" >&2
@@ -127,6 +132,10 @@ finish_egl_trial() {
 
 # Enigma main loop.
 run_enigma() {
+	if [ "${E2EGL_GUARDED_SINGLE_PASS:-0}" = "1" ] && [ -z "${EGL_TRIAL_DIR}" ]; then
+		echo "[enigma2.sh] Guarded experimental session requires a prepared EGL trial; framebuffer refused" >&2
+		return 125
+	fi
 	FORCE_HTTP1=1
 	if [ -e "@sysconfdir@/enigma2/settings" ]; then
 		if ! FORCE_HTTP1=$(awk '
@@ -175,18 +184,24 @@ egl_guard_allow_iteration() {
 	EGL_GUARDED_ITERATION=1
 }
 
+run_pre_start_hooks() {
+	if [ "${E2EGL_GUARDED_SINGLE_PASS:-0}" = "1" ]; then
+		echo "[enigma2.sh] Guarded experimental session skips pre-start hooks" >&2
+		return
+	fi
+	if [ -x "@bindir@/enigma2_pre_start.sh" ]; then
+		"@bindir@/enigma2_pre_start.sh"
+	fi
+	if [ -x "@bindir@/enigma2_pre_start_ciplus.sh" ]; then
+		"@bindir@/enigma2_pre_start_ciplus.sh"
+	fi
+}
+
 EGL_GUARDED_ITERATION=0
 while : ; do
 	egl_guard_allow_iteration || exit 125
 	# Hook to execute scripts always before enigma2 start.
-	if [ -x "@bindir@/enigma2_pre_start.sh" ]; then
-		"@bindir@/enigma2_pre_start.sh"
-	fi
-
-	# Dreamci.
-	if [ -x "@bindir@/enigma2_pre_start_ciplus.sh" ]; then
-		"@bindir@/enigma2_pre_start_ciplus.sh"
-	fi
+	run_pre_start_hooks
 
 	# Reload log and core dump settings for each Enigma2 restart.
 	DEBUGDIR="/home/root/logs/"

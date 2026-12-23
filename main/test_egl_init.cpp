@@ -18,6 +18,7 @@ void testSupervisedOwnedSurfaceWithInitializedAccelerator(gRC &rc, bool rejectRe
 void testSupervisedFramebufferPreparation(bool available);
 void testFramebufferTrialSelectionFailures(gRC &rc, bool framebufferAvailable);
 void testRetainedSupervisedStartup(gRC &rc, const char *scenario);
+void testMainTrialGraphicsInitialization(const char *scenario);
 bool prepareIsolatedEGLFramebufferAutoInit();
 bool getIsolatedEGLFramebufferAutoInitSize(eSize &size);
 void startRetainedFramebufferForTest();
@@ -57,6 +58,23 @@ struct RetainedFramebufferPrerequisite
 		stopRetainedFramebufferForTest();
 	}
 };
+}
+
+void testIsolatedMainTrialStartup(const char *scenario)
+{
+	assert(!gAccel::getInstance() && !testFramebufferIsLive() && !gRC::getInstance());
+	eAutoInitP0<gAccel> acceleration(eAutoInitNumbers::graphic - 2, "isolated graphics accelerator");
+	eAutoInitP0<RetainedFramebufferPrerequisite> prerequisite(
+		eAutoInitNumbers::graphic - 1, "retained framebuffer with simulated device");
+	eAutoInitPtr<gRC> render(eAutoInitNumbers::graphic, "isolated gRC");
+	eInit init;
+	testMainTrialGraphicsInitialization(scenario);
+	assert(gAccel::getInstance() && testFramebufferIsLive() && gRC::getInstance());
+	ePtr<gMainDC> current;
+	assert(gMainDC::getInstance(current) == -1);
+	eInit::setRunlevel(-1);
+	assert(!gAccel::getInstance() && !testFramebufferIsLive() && !gRC::getInstance());
+	std::fprintf(stderr, "[EGL main trial] isolated initialization passed: %s\n", scenario);
 }
 
 void testIsolatedRetainedSupervisedStartup(const char *scenario)

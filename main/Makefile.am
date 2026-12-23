@@ -17,6 +17,12 @@ enigma2_SOURCES = \
 	version_info.h \
 	version.h
 
+if ENABLE_EXPERIMENTAL_MAIN_EGL
+enigma2_SOURCES += egl_trial_start.cpp egl_trial_start.h
+MAIN_TRIAL_OBJECT = egl_trial_start.o
+MAIN_TRIAL_TEST_CPPFLAGS = -DE2_TEST_APPROVAL_PROVIDED
+endif
+
 enigma2_LDADD_WHOLE = \
 	$(top_builddir)/lib/actions/libenigma_actions.a \
 	$(top_builddir)/lib/base/libenigma_base.a \
@@ -87,7 +93,7 @@ enigma2$(EXEEXT): $(enigma2_OBJECTS) $(enigma2_DEPENDENCIES) $(enigma2_LDADD_WHO
 		-Wl,--whole-archive $(enigma2_LDADD_WHOLE) -Wl,--no-whole-archive $(enigma2_LDADD) $(LIBS)
 
 EXTRA_DIST = test_glyph_dispatch.cpp test_render_thread.cpp test_graphics_abi.cpp test_graphics_abi_host.cpp test_graphics_external_abi.cpp test_graphics_legacy_abi.cpp test_graphics_opcode_abi.cpp test_graphics_init.cpp test_font_atlas.cpp test_gles_shader.cpp test_gles_texture.cpp test_gles_upload.cpp test_gles_cache.cpp test_egl_renderer.cpp test_egl_context.cpp test_egl_presenter.cpp test_egl_native.cpp test_egl_init.cpp test_tuxtxt_wrapper.cpp test_tuxtxt_shims.h test_gfbdc_registration.cpp test_gfbdc_shims.h test_gfbdc_no_gles.cpp test_fb_lock.cpp test_vuplus_provider.cpp test_vupl_provider.cpp test_vupl_include/eglvuplus.h test_fb_fallback.cpp
-CLEANFILES = test_glyph_dispatch.o test_render_thread.o test_graphics_abi.o test_graphics_abi_host.o test_graphics_abi_host$(EXEEXT) test_graphics_external_abi.o test_graphics_legacy_abi.so test_graphics_opcode_abi.o test_graphics_init$(EXEEXT) test_font_atlas.o test_gles_shader.o test_gles_texture.o test_gles_upload.o test_gles_cache.o test_egl_renderer.o test_egl_context.o test_egl_presenter.o test_egl_native.o test_egl_init.o test_egl_isolated_init.o test_tuxtxt_wrapper.o test_tuxtxt_wrapper_real.o test_gfbdc_registration.o test_gfbdc_real.o test_gfbdc_no_gles.o test_gfbdc_no_gles$(EXEEXT) test_fb_lock$(EXEEXT) test_fb_fallback.o enigma-test.o test_glyph_dispatch$(EXEEXT) test_vuplus_provider$(EXEEXT) test_vupl_provider$(EXEEXT)
+CLEANFILES = test_glyph_dispatch.o test_render_thread.o test_graphics_abi.o test_graphics_abi_host.o test_graphics_abi_host$(EXEEXT) test_graphics_external_abi.o test_graphics_legacy_abi.so test_graphics_opcode_abi.o test_graphics_init$(EXEEXT) test_font_atlas.o test_gles_shader.o test_gles_texture.o test_gles_upload.o test_gles_cache.o test_egl_renderer.o test_egl_context.o test_egl_presenter.o test_egl_native.o test_egl_init.o test_egl_isolated_init.o test_egl_trial_start.o test_tuxtxt_wrapper.o test_tuxtxt_wrapper_real.o test_gfbdc_registration.o test_gfbdc_real.o test_gfbdc_no_gles.o test_gfbdc_no_gles$(EXEEXT) test_fb_lock$(EXEEXT) test_fb_fallback.o enigma-test.o test_glyph_dispatch$(EXEEXT) test_vuplus_provider$(EXEEXT) test_vupl_provider$(EXEEXT)
 
 if ENABLE_GLES_SHADERS
 SHADER_TEST_OBJECTS = test_gles_shader.o test_gles_texture.o test_gles_upload.o test_gles_cache.o test_egl_renderer.o test_egl_context.o test_egl_presenter.o test_fb_fallback.o
@@ -100,7 +106,7 @@ VUPL_PROVIDER_TEST = test_vupl_provider$(EXEEXT)
 endif
 
 if ENABLE_EGL_NATIVE_TESTS
-NATIVE_TEST_OBJECTS = test_egl_native.o test_egl_init.o test_egl_isolated_init.o test_tuxtxt_wrapper.o test_tuxtxt_wrapper_real.o test_gfbdc_registration.o test_gfbdc_real.o
+NATIVE_TEST_OBJECTS = test_egl_native.o test_egl_init.o test_egl_isolated_init.o test_egl_trial_start.o test_tuxtxt_wrapper.o test_tuxtxt_wrapper_real.o test_gfbdc_registration.o test_gfbdc_real.o
 NATIVE_TEST_LIBS = $(EGL_TEST_X11_LIBS) -Wl,--wrap=pthread_create
 GFBDC_TEST_EGL_HEADER = $(top_srcdir)/lib/gdi/egl/gegl_dc.h
 GFBDC_AUTO_INIT_TEST_FLAGS = -DE2_TEST_GFBDC_AUTO_INIT \
@@ -117,6 +123,10 @@ test_egl_init.o: $(top_srcdir)/main/test_egl_init.cpp $(top_srcdir)/lib/gdi/acce
 
 test_egl_isolated_init.o: $(top_srcdir)/lib/base/init.cpp
 	$(AM_V_CXX)$(CXX) $(AM_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) $(EINIT_TEST_RENAMES) -c -o $@ $<
+
+test_egl_trial_start.o: $(top_srcdir)/main/egl_trial_start.cpp $(top_srcdir)/main/egl_trial_start.h
+	$(AM_V_CXX)$(CXX) $(AM_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) $(EINIT_TEST_RENAMES) $(GFBDC_AUTO_INIT_TEST_FLAGS) \
+		$(MAIN_TRIAL_TEST_CPPFLAGS) -DinitializeEGLTrialGraphics=initializeIsolatedEGLTrialGraphics -c -o $@ $<
 
 test_egl_native.o: $(top_srcdir)/main/test_egl_native.cpp \
 	$(top_srcdir)/lib/gdi/accel.h $(top_srcdir)/lib/gdi/gfbdc.h $(top_srcdir)/lib/gdi/egl/gegl_dc.h \
@@ -160,14 +170,14 @@ enigma-test.o: enigma.o
 test_graphics_legacy_abi.so: $(top_srcdir)/main/test_graphics_legacy_abi.cpp
 	$(AM_V_CXXLD)$(CXXLD) $(AM_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) -fPIC -shared $(AM_LDFLAGS) $(LDFLAGS) -o $@ $<
 
-test_glyph_dispatch$(EXEEXT): test_glyph_dispatch.o test_render_thread.o test_graphics_abi.o test_graphics_external_abi.o test_graphics_legacy_abi.so test_font_atlas.o $(SHADER_TEST_OBJECTS) $(NATIVE_TEST_OBJECTS) enigma-test.o bsod.o version_info.o $(enigma2_LDADD_WHOLE)
+test_glyph_dispatch$(EXEEXT): test_glyph_dispatch.o test_render_thread.o test_graphics_abi.o test_graphics_external_abi.o test_graphics_legacy_abi.so test_font_atlas.o $(SHADER_TEST_OBJECTS) $(NATIVE_TEST_OBJECTS) $(MAIN_TRIAL_OBJECT) enigma-test.o bsod.o version_info.o $(enigma2_LDADD_WHOLE)
 	$(AM_V_CXXLD)$(CXXLD) $(AM_CXXFLAGS) $(CXXFLAGS) $(AM_LDFLAGS) $(LDFLAGS) -o $@ $(enigma2_LDFLAGS) \
-		test_glyph_dispatch.o test_render_thread.o test_graphics_abi.o test_graphics_external_abi.o test_font_atlas.o $(SHADER_TEST_OBJECTS) $(NATIVE_TEST_OBJECTS) enigma-test.o bsod.o version_info.o \
+		test_glyph_dispatch.o test_render_thread.o test_graphics_abi.o test_graphics_external_abi.o test_font_atlas.o $(SHADER_TEST_OBJECTS) $(NATIVE_TEST_OBJECTS) $(MAIN_TRIAL_OBJECT) enigma-test.o bsod.o version_info.o \
 		-Wl,--whole-archive $(enigma2_LDADD_WHOLE) -Wl,--no-whole-archive $(enigma2_LDADD) $(NATIVE_TEST_LIBS) $(LIBS)
 
-test_gfbdc_no_gles$(EXEEXT): test_gfbdc_no_gles.o test_gfbdc_registration.o test_gfbdc_real.o enigma-test.o bsod.o version_info.o $(enigma2_LDADD_WHOLE)
+test_gfbdc_no_gles$(EXEEXT): test_gfbdc_no_gles.o test_gfbdc_registration.o test_gfbdc_real.o $(MAIN_TRIAL_OBJECT) enigma-test.o bsod.o version_info.o $(enigma2_LDADD_WHOLE)
 	$(AM_V_CXXLD)$(CXXLD) $(AM_CXXFLAGS) $(CXXFLAGS) $(AM_LDFLAGS) $(LDFLAGS) -o $@ $(enigma2_LDFLAGS) \
-		test_gfbdc_no_gles.o test_gfbdc_registration.o test_gfbdc_real.o enigma-test.o bsod.o version_info.o \
+		test_gfbdc_no_gles.o test_gfbdc_registration.o test_gfbdc_real.o $(MAIN_TRIAL_OBJECT) enigma-test.o bsod.o version_info.o \
 		-Wl,--whole-archive $(enigma2_LDADD_WHOLE) -Wl,--no-whole-archive $(enigma2_LDADD) $(LIBS)
 
 test_graphics_abi_host$(EXEEXT): test_graphics_abi_host.o test_graphics_abi.o test_graphics_legacy_abi.so

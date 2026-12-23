@@ -151,7 +151,7 @@ int main(int argc, char **argv)
 	assert(argc == 2);
 	testRenderThread(argv[0]);
 #ifdef ENABLE_EGL_NATIVE_TESTS
-	if (std::getenv("E2EGL_TEST_RETAINED_SUPERVISED"))
+	if (std::getenv("E2EGL_TEST_RETAINED_SUPERVISED") || std::getenv("E2EGL_TEST_MAIN_TRIAL_INIT"))
 		return 0;
 #endif
 	testFontAtlas();

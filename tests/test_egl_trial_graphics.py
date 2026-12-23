@@ -79,12 +79,25 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					stderr=subprocess.STDOUT, text=True, errors="replace", timeout=10)
 				self.assertEqual(result.returncode, expected, result.stdout)
 
+	def test_main_trial_graphics_initialization(self):
+		if EXECUTABLE is None or FONT is None:
+			self.skipTest("requires graphics test executable and font")
+		for scenario in ("selected", "failed", "cleanup-pending"):
+			with self.subTest(scenario=scenario):
+				env = os.environ.copy()
+				env["E2EGL_TEST_MAIN_TRIAL_INIT"] = scenario
+				result = subprocess.run([str(EXECUTABLE), str(FONT)], env=env, stdout=subprocess.PIPE,
+					stderr=subprocess.STDOUT, text=True, errors="replace", timeout=30)
+				self.assertEqual(result.returncode, 0, result.stdout)
+				self.assertIn("[EGL main trial] isolated initialization passed: " + scenario, result.stdout)
+
 	def test_main_rejects_trial_before_graphics_startup(self):
 		if EXECUTABLE is None:
 			self.skipTest("requires Enigma2 executable")
 		executable = EXECUTABLE.with_name("enigma2")
 		env = os.environ.copy()
 		env["E2EGL_TRIAL_ACTIVE"] = "1"
+		env.pop("E2EGL_GUARDED_SINGLE_PASS", None)
 		env.pop("E2EGL_CONFIRM_FD", None)
 		env.pop("E2EGL_ACK_FD", None)
 		for value in (None, "-1", "3extra", "999999999999999999999", "999999"):
@@ -107,7 +120,11 @@ class EglTrialGraphicsTest(unittest.TestCase):
 			result = subprocess.run([str(executable)], env=env, pass_fds=(writer.fileno(), ack_read),
 				stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", timeout=10)
 			self.assertEqual(result.returncode, 125, result.stdout)
-			self.assertIn("main renderer is not connected; refusing trial", result.stdout)
+			self.assertTrue(
+				"main renderer is not connected; refusing trial" in result.stdout
+				or "guarded supervised startup is unavailable" in result.stdout,
+				result.stdout,
+			)
 			writer.close()
 			reader.settimeout(2)
 			self.assertEqual(reader.recv(1), b"")
@@ -124,7 +141,11 @@ class EglTrialGraphicsTest(unittest.TestCase):
 				env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", timeout=10,
 			)
 			self.assertIn(result.returncode, (124, 125), result.stdout)
-			self.assertIn("main renderer is not connected; refusing trial", result.stdout)
+			self.assertTrue(
+				"main renderer is not connected; refusing trial" in result.stdout
+				or "guarded supervised startup is unavailable" in result.stdout,
+				result.stdout,
+			)
 			self.assertFalse((Path(state) / "confirmed").exists())
 			self.assertFalse((Path(state) / "approve").exists())
 
@@ -349,6 +370,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 		if experimental:
 			scenario = scenario[len("experimental-"):]
 		guarded = experimental or scenario.startswith("guarded-")
+		failure_action = "internal framebuffer restart blocked" if guarded else "returning to framebuffer"
 		if scenario.startswith("guarded-"):
 			scenario = scenario[len("guarded-"):]
 		with tempfile.TemporaryDirectory() as state, tempfile.TemporaryFile(mode="w+t", encoding="utf-8", errors="replace") as log:
@@ -516,7 +538,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					self.assertIn(pending, output)
 					self.assertNotIn("Manual confirmation received", output)
 					self.assertIn("supervisor_status=124", output)
-					self.assertIn("EGL trial not confirmed; returning to framebuffer", output)
+					self.assertIn("EGL trial not confirmed; " + failure_action, output)
 					if scenario == "retained-startup-cleanup-timeout":
 						self.assertNotIn(completed, output)
 						self.assertIn("Confirmation timed out", output)
@@ -544,15 +566,15 @@ class EglTrialGraphicsTest(unittest.TestCase):
 						if scenario == "retained-failure-before":
 							self.assertIn("[EGL selected] failing before first frame", output)
 							self.assertIn("Confirmation channel closed or invalid", output)
-							self.assertIn("EGL trial not confirmed; returning to framebuffer", output)
+							self.assertIn("EGL trial not confirmed; " + failure_action, output)
 						else:
 							self.assertIn("[EGL selected] failing after approval", output)
 							self.assertIn("Child reported fatal or invalid trial event", output)
-							self.assertIn("EGL trial failed after confirmation; returning to framebuffer", output)
+							self.assertIn("EGL trial failed after confirmation; " + failure_action, output)
 				elif scenario == "local-timeout":
 					self.assertIn("[EGL test] supervised local stop timeout", output)
 					self.assertIn("supervisor_status=125", output)
-					self.assertIn("failed with status 125; returning to framebuffer", output)
+					self.assertIn("failed with status 125; " + failure_action, output)
 					self.assertLess(output.index("[EGL test] supervised local stop timeout"), output.index("supervisor_status=125"))
 				elif scenario.startswith("heartbeat-"):
 					self.assertIn("[EGL test] main-loop heartbeats sent before " + scenario.split("-", 1)[1], output)
@@ -560,7 +582,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					if scenario in ("heartbeat-stall", "heartbeat-render-stall", "heartbeat-queue-stall"):
 						self.assertIn("Child heartbeat timed out", output)
 						self.assertIn("supervisor_status=124", output)
-						self.assertIn("EGL trial failed after confirmation; returning to framebuffer", output)
+						self.assertIn("EGL trial failed after confirmation; " + failure_action, output)
 						marker = "main-loop heartbeats sent before " + scenario.split("-", 1)[1]
 						self.assertLess(output.index(marker), output.index("Child heartbeat timed out"))
 						if scenario == "heartbeat-render-stall":
@@ -583,7 +605,7 @@ class EglTrialGraphicsTest(unittest.TestCase):
 					self.assertIn("Child reported fatal or invalid trial event", output)
 					self.assertIn("Child did not stop after SIGTERM; sending SIGKILL", output)
 					self.assertIn("supervisor_status=124", output)
-					self.assertIn("EGL trial failed after confirmation; returning to framebuffer", output)
+					self.assertIn("EGL trial failed after confirmation; " + failure_action, output)
 					self.assertLess(output.index("Child reported fatal or invalid trial event"), output.index("sending SIGKILL"))
 					self.assertLess(output.index("sending SIGKILL"), output.index("supervisor_status=124"))
 					if scenario == "stalled-main":

@@ -31,6 +31,55 @@ class EglTrialGuardTest(unittest.TestCase):
 		self.path = Path(self.temp.name) / "guard"
 		guard.provision(self.path)
 
+	def test_boot_transition_requires_success_before_ready(self):
+		with guard.locked_guard(self.path) as lock:
+			lock.begin_boot()
+			self.assertEqual((self.path / "state").read_bytes(), b"BOOT1\n")
+			with self.assertRaisesRegex(ValueError, "boot logo transition was interrupted"):
+				lock.require_ready()
+			lock.finish_boot()
+			self.assertEqual((self.path / "state").read_bytes(), b"READY\n")
+			with self.assertRaises(RuntimeError):
+				lock.finish_boot()
+			lock.arm()
+		with guard.locked_guard(self.path) as lock:
+			with self.assertRaises(RuntimeError):
+				lock.begin_boot()
+
+	def test_interrupted_boot_transition_blocks_later_graphics(self):
+		with guard.locked_guard(self.path) as lock:
+			lock.begin_boot()
+		with guard.locked_guard(self.path) as lock:
+			with self.assertRaisesRegex(ValueError, "boot logo transition was interrupted"):
+				lock.require_ready()
+			with self.assertRaises(RuntimeError):
+				lock.finish_boot()
+
+	def test_killed_boot_owner_leaves_graphics_blocked(self):
+		code = (
+			"import sys,time; sys.path.insert(0,sys.argv[1]); "
+			"import egl_trial_guard as g; "
+			"exec(\"with g.locked_guard(sys.argv[2]) as lock:\\n"
+			" lock.begin_boot()\\n print('booting',flush=True)\\n time.sleep(20)\")"
+		)
+		process = subprocess.Popen(
+			[sys.executable, "-c", code, str(TOOLS), str(self.path)],
+			stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+		)
+		try:
+			readable, _, _ = select.select([process.stdout], [], [], 5)
+			self.assertTrue(readable, "owner did not begin boot")
+			self.assertEqual(process.stdout.readline().strip(), "booting")
+			process.kill()
+			process.communicate(timeout=5)
+			with guard.locked_guard(self.path) as lock:
+				with self.assertRaisesRegex(ValueError, "boot logo transition was interrupted"):
+					lock.require_ready()
+		finally:
+			if process.poll() is None:
+				process.kill()
+				process.wait()
+
 	def test_guard_stays_armed_when_owner_is_killed(self):
 		code = (
 			"import sys,time; sys.path.insert(0, sys.argv[1]); "
