@@ -173,7 +173,6 @@ public:
 	void setCaDisable(bool disable) { m_ca_disabled = disable; }
 	void addCaHandler();
 	void removeCaHandler();
-	void allocatePVRChannel();
 
 	enum serviceType
 	{
@@ -188,8 +187,7 @@ public:
 		scrambled_streamserver = 8,
 		streamclient = 9,
 		offline = 10,
-		pvrDescramble = 11,
-		scrambled_livetv = 12
+		pvrDescramble = 11
 	};
 
 	/* deprecated interface */

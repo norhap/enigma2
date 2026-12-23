@@ -1,5 +1,5 @@
 from os.path import isdir, join
-from os import listdir
+from os import scandir
 from re import sub
 from Components.Renderer.Renderer import Renderer
 from enigma import ePixmap, eServiceCenter, eServiceReference, getDesktop, iServiceInformation
@@ -27,17 +27,18 @@ class PiconLocator:
 			for directory in self.piconDirectories:
 				path = join(mountpoint, directory) + '/'
 				if isdir(path) and path not in self.searchPaths:
-					for fn in listdir(path):
-						if fn.endswith('.png') or fn.endswith('.svg'):
+					with scandir(path) as entries:
+						if any(entry.name.endswith(('.png', '.svg')) for entry in entries):
 							print("[Picon] adding path:", path)
 							self.searchPaths.append(path)
-							break
 		except:
 			pass
 
 	def __onMountpointRemoved(self, mountpoint):
 		for directory in self.piconDirectories:
 			path = join(mountpoint, directory) + '/'
+			if self.activePiconPath == path:
+				self.activePiconPath = None
 			try:
 				self.searchPaths.remove(path)
 				print("[Picon] removed path:", path)
@@ -51,6 +52,8 @@ class PiconLocator:
 			self.__onMountpointRemoved(part.mountpoint)
 
 	def findPicon(self, serviceName):
+		if self.activePiconPath is not None and not isdir(self.activePiconPath):
+			self.activePiconPath = None
 		if self.activePiconPath is not None:
 			for ext in ('.png', '.svg'):
 				pngname = self.activePiconPath + serviceName + ext
@@ -146,6 +149,28 @@ def getChannelSelectionPiconName(serviceName):
 
 def getDABImage(serviceName):
 	return piconLocator.getDABImage(serviceName)
+
+
+def getDefaultPiconPath():
+	if piconLocator.activePiconPath:
+		if isdir(piconLocator.activePiconPath):
+			return piconLocator.activePiconPath
+		piconLocator.activePiconPath = None
+	paths = [path for path in piconLocator.searchPaths if isdir(path)]
+	if len(paths) == 1:
+		return paths[0]
+
+	bestPath, bestCount = None, -1
+	for path in paths:
+		try:
+			with scandir(path) as entries:
+				count = sum(1 for entry in entries if entry.name.endswith((".png", ".svg")))
+		except OSError as error:
+			print(f"[Picon] Unable to scan '{path}': {error}")
+			continue
+		if count > bestCount:
+			bestPath, bestCount = path, count
+	return bestPath
 
 
 class Picon(Renderer):

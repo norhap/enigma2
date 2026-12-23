@@ -91,16 +91,27 @@ class NetworkWizard(WizardLanguage, ShowRemoteControl, Time):
 		pass
 
 	def back(self):
-		self.stopScan()
 		self.ap = None
-		WizardLanguage.back(self)
+		self.stopScan(self.scanBackStopped)
 
-	def stopScan(self):
+	def scanBackStopped(self, success):
+		if not self.__dict__:
+			return
+		if not success:
+			print("[NetworkWizard] Unable to restore the interface after scanning")
+			self.session.openWithCallback(lambda answer: WizardLanguage.back(self), MessageBox,
+				_("Failed to restore the wireless interface after scanning. Please check the logs."), type=MessageBox.TYPE_ERROR)
+		else:
+			WizardLanguage.back(self)
+
+	def stopScan(self, callback=None):
 		self.rescanTimer.stop()
 		if self.w is not None:
 			from Plugins.SystemPlugins.WirelessLan.Wlan import iWlan
-			iWlan.stopGetNetworkList()
 			self.w = None
+			iWlan.stopGetNetworkList(callback)
+		elif callback is not None:
+			callback(True)
 
 	def getInstalledInterfaceCount(self):
 		self.originalInterfaceState = {}
@@ -204,7 +215,9 @@ class NetworkWizard(WizardLanguage, ShowRemoteControl, Time):
 			self.isInterfaceUp = iNetwork.getAdapterAttribute(self.selectedInterface, 'up')
 			self.resetRef.close(True)
 		else:
-			print("[NetworkWizard] we should never come here!")
+			print("[NetworkWizard] No network adapters found after resetting the network.")
+			self.resetRef.close(False)
+			self.session.open(MessageBox, _("No network adapters found."), type=MessageBox.TYPE_ERROR)
 
 	def AdapterSetupEnd(self, iface):
 		self.originalInterfaceStateChanged = True
@@ -352,8 +365,23 @@ class NetworkWizard(WizardLanguage, ShowRemoteControl, Time):
 		self.NextStep = 'wlanconfig'
 
 	def checkWlanSelection(self):
-		self.stopScan()
-		self.currStep = self.getStepWithID(self.NextStep)
+		self.stopScan(self.wlanSelectionStopped)
+
+	def wlanSelectionStopped(self, success):
+		if not self.__dict__:
+			return
+		if not success:
+			print("[NetworkWizard] Unable to restore the interface after scanning")
+			self.session.openWithCallback(lambda answer: self.finishWlanSelection(False), MessageBox,
+				_("Failed to restore the wireless interface after scanning. Please check the logs."), type=MessageBox.TYPE_ERROR)
+		else:
+			self.finishWlanSelection(True)
+
+	def finishWlanSelection(self, success):
+		if not self.__dict__:
+			return
+		self.currStep = self.getStepWithID(self.NextStep if success else "welcome")
+		self.callLater(self.afterAsyncCode)
 
 	def isWlanPluginInstalled(self):
 		try:

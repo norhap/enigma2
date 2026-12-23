@@ -1000,13 +1000,30 @@ int eMPEGStreamParserTS::processPacket(const unsigned char *pkt, off_t offset)
 				{
 					if (sc == 0x09)
 					{
+						/* `[norhap] AUDs I-frames IDR*/
+						unsigned int picture_type = pkt[4] >> 5;
+						if (picture_type != 0)
+						{
+							/* Generic AUDs also occur on I-frames; verify an IDR in this access unit. */
+							for (const unsigned char *nal = pkt + 5; nal < end - 3; ++nal)
+							{
+								if (nal[0] || nal[1] || nal[2] != 1)
+									continue;
+								if ((nal[3] & 0x1f) == 9)
+									break;
+								if ((nal[3] & 0x9f) == 5 && (nal[3] & 0x60))
+								{
+									picture_type = 0;
+									break;
+								}
+							}
+						}
 						/* store image type */
-						unsigned long long data = sc | (pkt[4] << 8);
+						unsigned long long data = sc | (((pkt[4] & 0x1f) | (picture_type << 5)) << 8);
 						if (ptsvalid) // If available, add timestamp data as well. PTS = 33 bits
 							data |= (pts << 31) | 0x1000000;
 						writeStructureEntry(offset + pkt_offset, data);
-						if ( //pkt[3] == 0x09 &&   /* MPEG4 AVC NAL unit access delimiter */
-							(pkt[4] >> 5) == 0) /* and I-frame */
+						if (picture_type == 0) /* I-frame */
 						{
 							if (ptsvalid && m_enable_accesspoints)
 							{

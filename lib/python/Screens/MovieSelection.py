@@ -311,9 +311,6 @@ class SelectionEventInfo:
 class MovieSelection(Screen, HelpableScreen, SelectionEventInfo, InfoBarBase, ProtectedScreen):
 	# SUSPEND_PAUSES actually means "please call my pauseService()"
 	ALLOW_SUSPEND = Screen.SUSPEND_PAUSES
-	if exists(config.movielist.last_videodir.value) and not listdir(config.movielist.last_videodir.value):
-		from Components.Console import Console
-		Console().ePopen("mount -a")
 
 	def __init__(self, session, selectedmovie=None, timeshiftEnabled=False):
 		Screen.__init__(self, session)
@@ -1375,7 +1372,7 @@ class MovieSelection(Screen, HelpableScreen, SelectionEventInfo, InfoBarBase, Pr
 		self.current_ref = eServiceReference("2:0:1:0:0:0:0:0:0:0:" + path.replace(':', '%3a'))
 		# Magic: this sets extra things to show
 		if config.movielist.hide_images.value:
-			self.current_ref.setName("16384:jpg 16384:jpeg 16384:png 16384:gif 16384:bmp 16384:svg")
+			self.current_ref.setName("16384:jpg 16384:jpeg 16384:png 16384:gif 16384:bmp 16384:svg 16384:webp")
 		else:
 			self.current_ref.setName("16384:png")
 

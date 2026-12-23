@@ -1700,6 +1700,8 @@ void eEPGChannelData::readMHWData2(const uint8_t *data)
 			while( pos < dataLen && !valid)
 			{
 				pos += 16;  /* OPENSPA [morser] Fix fo 7 days in M+ */
+				if (pos >= len)
+					break;
 				pos += (data[pos] & 0x3F) + 4;  /* OPENSPA [morser] Fix fo 7 days in M+ */
 				if( pos == len )
 					valid = true;
@@ -1719,7 +1721,7 @@ void eEPGChannelData::readMHWData2(const uint8_t *data)
 			// data seems consistent...
 			mhw_title_t title;
 			pos = 10;
-			while (pos < dataLen)
+			while (pos < len)
 			{
 				title.channel_id = data[7]+1;
 				title.mhw2_mjd_hi = data[pos+9];  /* OPENSPA [morser] Fix fo 7 days in M+ */
@@ -2239,6 +2241,8 @@ void eEPGChannelData::readMHWData2_old(const uint8_t *data)
 		while( pos < dataLen && !valid)
 		{
 			pos += 18;
+			if (pos >= dataLen)
+				break;
 			pos += (data[pos] & 0x3F) + 4;
 			if( pos == dataLen )
 				valid = true;

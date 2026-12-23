@@ -627,7 +627,7 @@ class HarddiskManager:
 		partitions = []
 		try:
 			if exists(devpath + "/removable"):
-				removable = bool(int(fileReadLine(join(devpath, "/removable"), "0")))
+				removable = bool(int(fileReadLine(join(devpath, "removable"), "0")))
 			if exists(devpath + "/dev"):
 				dev = fileReadLine(join(devpath, "dev"))
 				subdev = False if int(dev.split(":")[1]) % 32 == 0 else True

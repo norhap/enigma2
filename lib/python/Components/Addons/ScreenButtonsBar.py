@@ -45,9 +45,9 @@ class ScreenButtonsBar(GUIAddon):
 				self.colorButtonSources[x] = val
 			else:
 				self.actionButtonSources[x] = val
-			if self.constructButtonSequence not in val.onChanged:
-				val.onChanged.append(self.constructButtonSequence)
-		self.textRenderer.GUIcreate(self.relatedScreen.instance)
+			self.subscribe(val.onChanged, self.constructButtonSequence)
+		if self.textRenderer.instance is None:
+			self.textRenderer.GUIcreate(self.relatedScreen.instance)
 		self.l.setItemHeight(self.instance.size().height())
 		self.l.setItemWidth(self.instance.size().width())
 		self.constructButtonSequence()
@@ -66,15 +66,25 @@ class ScreenButtonsBar(GUIAddon):
 		width = self.instance.size().width()
 		height = self.instance.size().height()
 		xPosAction = 0
-		last_pixdWidth = 0
-		if self.actionButtonsPosition != "right":
-			xPosAction = width if self.actionButtonsPosition == "farRight" else 0
-			if self.actionButtonsPosition == "farRight" and self.layoutStyle != "fluidfull":
-				sequenceAction.reverse()
+		rightActions = []
+		rightActionsWidth = 0
+		if self.actionButtonsPosition == "right":
 			for x in sequenceAction:
 				if x in self.pixmaps:
 					pic = LoadPixmap(resolveFilename(SCOPE_GUISKIN, self.pixmaps[x]))
 					if pic:
+						rightActions.append(pic)
+						rightActionsWidth += pic.size().width()
+			rightActionsWidth += max(0, len(rightActions) - 1) * self.spacing
+		if self.actionButtonsPosition != "right":
+			xPosAction = width if self.actionButtonsPosition == "farRight" else 0
+			actions = reversed(sequenceAction) if self.actionButtonsPosition == "farRight" else sequenceAction
+			hasAction = False
+			for x in actions:
+				if x in self.pixmaps:
+					pic = LoadPixmap(resolveFilename(SCOPE_GUISKIN, self.pixmaps[x]))
+					if pic:
+						hasAction = True
 						pixdSize = pic.size()
 						pixdWidth = pixdSize.width()
 						pixdHeight = pixdSize.height()
@@ -88,13 +98,16 @@ class ScreenButtonsBar(GUIAddon):
 							xPosAction -= pixdWidth + self.spacing
 						else:
 							xPosAction += pixdWidth + self.spacing
-					last_pixdWidth = pixdWidth
-			if self.actionButtonsPosition == "farRight":
-				xPosAction += last_pixdWidth + self.spacing
+			if self.actionButtonsPosition == "farRight" and hasAction:
+				xPosAction += self.spacing
 
-		xPos = (xPosAction + self.spacingBetweenActionAndColorGroups) if self.actionButtonsPosition != "farRight" else 0
+		xPos = (xPosAction + self.spacingBetweenActionAndColorGroups) if self.actionButtonsPosition == "left" else 0
 		yPos = 0
-		width_color_reserved = (width - xPosAction - self.spacingBetweenActionAndColorGroups) if self.actionButtonsPosition != "farRight" else xPosAction - self.spacingBetweenActionAndColorGroups
+		if self.actionButtonsPosition == "right":
+			groupSpacing = self.spacingBetweenActionAndColorGroups if sequence and rightActions else 0
+			width_color_reserved = max(0, width - rightActionsWidth - groupSpacing)
+		else:
+			width_color_reserved = (width - xPosAction - self.spacingBetweenActionAndColorGroups) if self.actionButtonsPosition != "farRight" else xPosAction - self.spacingBetweenActionAndColorGroups
 		minSectorWidth = width_color_reserved // 4
 
 		pic = None
@@ -143,7 +156,7 @@ class ScreenButtonsBar(GUIAddon):
 				width_text = textWidth + textPaddings * 2
 				backColor = None
 				xPosPredicted = xPos + width_text + (self.spacingButtonsTight if self.layoutStyle == "fluidfull" else self.spacingButtons)
-				diff = xPosPredicted - ((xPosAction + self.spacingBetweenActionAndColorGroups) if self.actionButtonsPosition != "farRight" else 0)
+				diff = xPosPredicted - ((xPosAction + self.spacingBetweenActionAndColorGroups) if self.actionButtonsPosition == "left" else 0)
 				if diff > width_color_reserved and self.layoutStyle == "fluidfull":
 					width_text -= diff
 					if width_text < 0:
@@ -178,12 +191,23 @@ class ScreenButtonsBar(GUIAddon):
 					break
 
 				xPos += width_text + (self.spacingButtonsTight if self.layoutStyle == "fluidfull" else self.spacingButtons)
-			if xPos - ((xPosAction + self.spacingBetweenActionAndColorGroups) if self.actionButtonsPosition != "farRight" else 0) > width_color_reserved:
+			if xPos - ((xPosAction + self.spacingBetweenActionAndColorGroups) if self.actionButtonsPosition == "left" else 0) > width_color_reserved:
 				if self.layoutStyle == "fixed" or self.layoutStyle == "fluid":
 					print("[ScreenButtonsBar] SWITCH TO FLUID FULL (from %s): xPos = %d > width = %d" % (self.layoutStyle, xPos, width_color_reserved))
 					self.layoutStyle = "fluidfull"
 					return self.buildEntry(sequence, sequenceAction)
 
+		if rightActions:
+			colorSpacing = self.spacingButtonsTight if self.layoutStyle == "fluidfull" else self.spacingButtons
+			xPosAction = max(0, min(max(0, xPos - colorSpacing) + groupSpacing if sequence else 0, width - rightActionsWidth))
+			for pic in rightActions:
+				pixdSize = pic.size()
+				res.append(MultiContentEntryPixmapAlphaBlend(
+					pos=(xPosAction, (height - pixdSize.height()) // 2),
+					size=(pixdSize.width(), pixdSize.height()),
+					png=pic,
+					backcolor=None, backcolor_sel=None, flags=BT_ALIGN_CENTER))
+				xPosAction += pixdSize.width() + self.spacing
 		return res
 
 	def postWidgetCreate(self, instance):

@@ -2,7 +2,7 @@ from Components.Addons.GUIAddon import GUIAddon
 
 from enigma import eListbox, eListboxPythonMultiContent, gFont, RT_BLEND, RT_HALIGN_LEFT, RT_VALIGN_CENTER, getDesktop, eSize
 
-from skin import applySkinFactor, parseFont, parseColor, parameters, menuicons
+from skin import applySkinFactor, parseFont, parseColor, parameters, menus
 
 from Components.MultiContent import MultiContentEntryText, MultiContentEntryPixmapAlphaBlend
 from Components.Label import Label
@@ -11,13 +11,13 @@ from Tools.Directories import resolveFilename, SCOPE_CURRENT_SKIN
 
 
 def MenuEntryPixmap(key):
-	if not menuicons:
+	if not menus:
 		return None
 	w, h = parameters.get("MenuIconSize", (50, 50))
-	pngPath = menuicons.get(key, menuicons.get("default", ""))
+	pngPath = menus.get(key, menus.get("default", ""))
 	if pngPath:
-		png = LoadPixmap(resolveFilename(SCOPE_CURRENT_SKIN, pngPath), cached=True, width=w, height=0 if pngPath.endswith(".svg") else h)
-	return png
+		return LoadPixmap(resolveFilename(SCOPE_CURRENT_SKIN, pngPath), cached=True, width=w, height=0 if pngPath.endswith(".svg") else h)
+	return None
 
 
 class MainMenu(GUIAddon):
@@ -41,8 +41,9 @@ class MainMenu(GUIAddon):
 		self.maxWidth = 700
 
 	def onContainerShown(self):
-		self.textRenderer.GUIcreate(self.relatedScreen.instance)
-		self.source.onListUpdated.append(self.constructMenu)
+		if self.textRenderer.instance is None:
+			self.textRenderer.GUIcreate(self.relatedScreen.instance)
+		self.subscribe(self.source.onListUpdated, self.constructMenu)
 		self.constructMenu()
 
 	GUI_WIDGET = eListbox
@@ -60,7 +61,7 @@ class MainMenu(GUIAddon):
 
 	def buildEntry(self, *args):
 		item_text = args[0]
-		menupng = MenuEntryPixmap(args[5]) if len(args) >= 6 else None
+		menupng = MenuEntryPixmap(args[2]) if len(args) >= 3 and self.iconSize > 0 else None
 		xPos = 17
 		yPos = 5
 
@@ -89,8 +90,10 @@ class MainMenu(GUIAddon):
 
 	def selectionChanged(self):
 		if self.instance and hasattr(self, "source"):
-			self.source.setIndex(self.instance.getCurrentIndex())  # relay selection changed to underlaying list
-			self.source.setConnectedGuiElement(self)
+			index = self.instance.getCurrentIndex()
+			if 0 <= index < len(self.source.list):
+				self.source.setConnectedGuiElement(self)
+				self.source.selectionChanged(index)
 
 	def setMinWidth(self, value):
 		self.minWidth = self.parseScale(value)
@@ -138,9 +141,8 @@ class MainMenu(GUIAddon):
 			self.instance.resize(eSize(destWidth, curSize.height()))
 			self.relatedScreen.screenContentChanged()
 		self.l.setList(self.source.list)
-		if self.relatedScreen is not None:
+		if self.relatedScreen is not None and "navigationActions" in self.relatedScreen:
 			self.relatedScreen["navigationActions"].setEnabled(False)
-			self.relatedScreen["menu"].enableAutoNavigation(True)
 
 	def applySkin(self, desktop, parent):
 		attribs = []

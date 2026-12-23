@@ -56,3 +56,11 @@ python -B -m unittest discover -s tests -p test_remaining_to_text.py -v
 They execute EventTime, RemainingToText and the cached decorator with a fixed
 event and clock, checking independent OSD/VFD modes, live setting changes,
 display order, absent events and legacy time sources.
+
+Addon regression tests can also run without the receiver:
+
+python -B -m unittest discover -s tests -p test_addons.py -v
+
+They exercise the addon methods with GUI stubs and check connections, menu
+selection, pagination, button layouts and service callback cleanup. They do
+not replace testing the complete skins and native GUI on a receiver.

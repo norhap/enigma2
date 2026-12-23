@@ -13,10 +13,6 @@
 class eStaticServiceDVBInformation;
 class eStaticServiceDVBBouquetInformation;
 
-// Forward declarations for software descrambling
-class eDVBCSASession;
-class eDVBSoftDecoder;
-
 class eServiceFactoryDVB : public iServiceHandler {
 	DECLARE_REF(eServiceFactoryDVB);
 	ePtr<eStaticServiceDVBInformation> m_StaticServiceDVBInfo;
@@ -216,12 +212,6 @@ protected:
 
 	ePtr<iTSMPEGDecoder> m_decoder;
 
-	// Software descrambling
-	ePtr<eDVBCSASession> m_csa_session;
-	ePtr<eConnection> m_csa_activated_conn;
-	ePtr<eDVBSoftDecoder> m_soft_decoder;
-	bool m_soft_decoder_video_info_valid;  // Track if video info is available from SoftDecoder
-
 	int m_is_primary;
 	int m_decoder_index;
 	int m_have_video_pid;
@@ -270,7 +260,6 @@ protected:
 
 		/* timeshift */
 	ePtr<iDVBTSRecorder> m_record;
-	ePtr<eDVBCSASession> m_timeshift_csa_session;
 	ePtr<eConnection> m_con_record_event;
 	std::set<int> m_pids_active;
 
@@ -280,6 +269,10 @@ protected:
 	void switchToTimeshift();
 
 	void updateDecoder(bool sendSeekableStateChanged=false);
+	bool m_soft_descrambled;
+	bool isSoftDescrambled();
+	void softDescramblingChanged();
+	void softDescramblingEvent(int demux, int what);
 
 	int m_skipmode;
 	int m_fastforward;
@@ -347,17 +340,6 @@ protected:
 	void video_event(struct iTSMPEGDecoder::videoEvent);
 
 	virtual ePtr<iTsSource> createTsSource(eServiceReferenceDVB &ref, int packetsize = 188);
-
-	// Software descrambling
-	virtual void setupSpeculativeDescrambling();
-	void onSessionActivated(bool active);
-	void onSoftDecoderReady();
-	void onSoftDecoderAudioPidSelected(int pid);
-	void cleanupSoftwareDescrambling();
-
-	// Aggressive mode: force release of the HW-descrambler slot at service
-	// stop. Workaround for drivers (dm900) that ignore CA_SET_PID(pid, -1).
-	void resetHwDescramblerSlot();
 
 	// Audio cache helper
 	void updateAudioCache(int apid, int apidtype);

@@ -445,7 +445,9 @@ public:
 		sDABSampleRate = sUser + 13, /* source audio sample rate in Hz, after SBR */
 		sDABSubChId = sUser + 14,
 		sDABCuStart = sUser + 15, /* first capacity unit of the selected audio subchannel */
-		sDABCuSize = sUser + 16 /* number of capacity units of the selected audio subchannel */
+		sDABCuSize = sUser + 16, /* number of capacity units of the selected audio subchannel */
+		sDABServiceLabel = sUser + 17, /* current broadcast label, independent of the bouquet name */
+		sDABServiceCount = sUser + 18 /* services in the current ensemble */
 	};
 	enum {
 		resNA = -1,
@@ -1042,6 +1044,10 @@ public:
 		evGstreamerTeardownWait,
 		evGstreamerTeardownWaitEnd,
 		/* [norhap] TeardownManager */
+
+		evDmxcsaDelayRaised, /* software descrambling: the playback delay grew for a late control word */
+		evDmxcsaDelayLimit, /* a control word came too late and the delay stays as it is */
+		evDmxcsaBadCw, /* a control word arrived that does not open this service */
 
 		evUser = 0x100
 	};

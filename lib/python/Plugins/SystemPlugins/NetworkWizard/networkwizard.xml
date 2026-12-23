@@ -109,7 +109,7 @@ self.selectKey("DOWN")
 self.selectKey("LEFT")
 self.selectKey("RIGHT")
 		</code>
-		<code pos="after">
+		<code pos="after" async="yes">
 self.checkWlanSelection()
 		</code>
 	</step>

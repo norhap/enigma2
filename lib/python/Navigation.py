@@ -17,6 +17,7 @@ from ServiceReference import ServiceReference, isPlayableForCur
 from Screens.InfoBar import InfoBar
 from Screens.Toast import Toast
 from os.path import exists
+from sys import modules
 from Screens.InfoBarGenerics import streamrelay
 from Components.PluginComponent import plugins
 from Plugins.Plugin import PluginDescriptor
@@ -517,6 +518,16 @@ class Navigation:
 		if ref:
 			if ref.flags & eServiceReference.isGroup:
 				ref = getBestPlayableServiceReference(ref, eServiceReference(), simulate)
+			handler = getattr(self, "ipToSAT", None)
+			if simulate and handler is None:
+				# Plugins are loaded before Navigation, but their session handlers start later.
+				handler = getattr(modules.get("Plugins.Extensions.IPToSAT.plugin"), "IPToSAT", None)
+			if simulate and hasattr(handler, "resolveRecordingReference"):
+				try:
+					ref = handler.resolveRecordingReference(ref)
+				except (OSError, ValueError):
+					print("[Navigation] IPToSAT could not resolve the simulated recording service.")
+					return None
 			if type != (pNavigation.isPseudoRecording | pNavigation.isFromEPGrefresh):
 				ref, isStreamRelay = streamrelay.streamrelayChecker(ref)
 			for f in Navigation.recordServiceExtensions:
@@ -575,6 +586,25 @@ class Navigation:
 
 	def getRealRecordingsCount(self):
 		return len(self.getRecordings(False, pNavigation.isRealRecording))
+
+	def getRecordingsCheckBeforeActivateDeepStandby(self, modifyTimer=True):  # Only for "real" recordings.
+		now = time()
+		rec = self.RecordTimer.isRecording()
+		nextRecTime = self.RecordTimer.getNextRecordingTime()
+		if rec or (nextRecTime > 0 and (nextRecTime - now) < 360):
+			if modifyTimer:
+				# Set the after-event of the chain of recordings to deep standby
+				# so that the record timer shuts the box down after the recording(s).
+				lastRecordEnd = 0
+				for timer in self.RecordTimer.timer_list:
+					if lastRecordEnd == 0 or lastRecordEnd >= timer.begin:
+						if not timer.justplay and timer.afterEvent != RecordTimer.AFTEREVENT.DEEPSTANDBY:
+							timer.afterEvent = RecordTimer.AFTEREVENT.DEEPSTANDBY
+							print("[Navigation] Set after-event for recording '%s' to deep standby." % timer.name)
+						if timer.end > lastRecordEnd:
+							lastRecordEnd = timer.end + 900
+			rec = True
+		return rec
 
 	def stopService(self):
 		self.cancelStreamRetry()

@@ -369,11 +369,26 @@ class RecordTimer(Timer):
 			elif player == "ServiceHisilicon":
 				w.state = RecordTimerEntry.StateEnded
 				AddPopup(message, type=MessageBox.TYPE_ERROR, timeout=0, id="TimerRecordingFailed")
+		handler = getattr(NavigationInstance.instance, "ipToSAT", None)
+		waitingForIPToSAT = False
+		skip = w.shouldSkip()
+		if not skip and w.state == RecordTimerEntry.StateWaiting and not w.justplay:
+			if not hasattr(NavigationInstance.instance, "RecordTimer") and isPluginInstalled("IPToSAT"):
+				# Let session-start plugins initialise before preparing timers loaded at boot.
+				w.start_prepare = int(time()) + 1
+				waitingForIPToSAT = True
+			elif hasattr(handler, "prepareRecording"):
+				status = handler.prepareRecording(w)
+				if status == "waiting":
+					w.start_prepare = int(time()) + 1
+					waitingForIPToSAT = True
+				elif status == "failed":
+					w.state = RecordTimerEntry.StateEnded
 		# when activating a timer which has already passed,
 		# simply abort the timer. don't run trough all the stages.
-		if w.shouldSkip():
+		if skip:
 			w.state = RecordTimerEntry.StateEnded
-		else:
+		elif not waitingForIPToSAT and w.state < RecordTimerEntry.StateEnded:
 			# when active returns true, this means "accepted".
 			# otherwise, the current state is kept.
 			# the timer entry itself will fix up the delay then.
@@ -386,6 +401,8 @@ class RecordTimer(Timer):
 			insort(self.timer_list, w)
 		else:
 			# yes. Process repeated, and re-add.
+			if hasattr(handler, "finishRecording"):
+				handler.finishRecording(w)
 			if w.repeated:
 				w.processRepeated()
 				w.state = RecordTimerEntry.StateWaiting
@@ -985,7 +1002,7 @@ class RecordTimerEntry(TimerEntry, object):
 				self.do_backoff()
 				self.start_prepare = int(time() + self.backoff)
 				return False
-			rec_ref = self.service_ref and self.service_ref.ref
+			rec_ref = getattr(self, "iptosatRecordingRef", None) or (self.service_ref and self.service_ref.ref)
 			if rec_ref and rec_ref.flags & eServiceReference.isGroup:
 				rec_ref = getBestPlayableServiceReference(rec_ref, eServiceReference())
 				if not rec_ref:
@@ -1092,7 +1109,7 @@ class RecordTimerEntry(TimerEntry, object):
 		next_state = self.state + 1
 		self.log(5, "Activating state %d." % next_state)
 		if next_state == self.StatePrepared:
-			if self.always_zap:
+			if self.always_zap and not getattr(self, "iptosatRecordingProtected", False):
 				tvState.skipHdmiCecNow('zapandrecordtimer')
 				if Screens.Standby.inStandby:
 					self.log(5, "Wakeup and zap to recording service.")
@@ -1177,10 +1194,11 @@ class RecordTimerEntry(TimerEntry, object):
 					wasRecTimerWakeup = int(open("/tmp/was_rectimer_wakeup", "r").read()) and True or False
 					remove("/tmp/was_rectimer_wakeup")
 			self.autostate = Screens.Standby.inStandby
-			refiptv = str(self.service_ref.ref.toString())
-			message = _("If the recording has not finished:\nIf you switch to another channel in your subscription, the recording will stop.")
+			refiptv = (getattr(self, "iptosatRecordingRef", None) or self.service_ref.ref).toString()
+			message = self.getRecordingWarning()
 			if self.getStreamIPTVSingleConection(refiptv) and self.autostate:
-				config.servicelist.startupservice.value = "0:0:0:0:0:0:C00000:0:0:0:"
+				if not getattr(self, "iptosatRecordingProtected", False):
+					config.servicelist.startupservice.value = "0:0:0:0:0:0:C00000:0:0:0:"
 				AddPopup(message, type=MessageBox.TYPE_INFO, timeout=0)
 			# If this timer has been cancelled, just go to "end" state.
 			if self.cancelled:
@@ -1479,10 +1497,21 @@ class RecordTimerEntry(TimerEntry, object):
 
 	def getStreamIPTVSingleConection(self, refiptv):
 		if isPluginInstalled("IPToSAT") and "http" in refiptv:
+			handler = getattr(NavigationInstance.instance, "ipToSAT", None)
+			if hasattr(handler, "recordingWarning"):
+				return refiptv if handler.recordingWarning(eServiceReference(refiptv)) else None
 			from Plugins.Extensions.IPToSAT.plugin import allowsMultipleRecordings  # noqa: E402
 			if config.plugins.IPToSAT.enable.value and not allowsMultipleRecordings():
 				if config.plugins.IPToSAT.username.value in refiptv or config.plugins.IPToSAT.domain.value.replace("http://", "").replace("https://", "") in refiptv:
 					return refiptv
+
+	def getRecordingWarning(self):
+		handler = getattr(NavigationInstance.instance, "ipToSAT", None)
+		if hasattr(handler, "recordingWarning"):
+			message = handler.recordingWarning(self.service_ref, active=True)
+			if message:
+				return message
+		return _("Your subscription only allows one connection. Viewing its channels while recording may interrupt the recording.")
 
 	def gotRecordEvent(self, record, event):
 		# TODO: this is not working (never true), please fix. (comparing two swig wrapped ePtrs)
@@ -1503,8 +1532,8 @@ class RecordTimerEntry(TimerEntry, object):
 			if self.pvrConvert:
 				return
 			RecordingsState(1)
-			refiptv = str(self.service_ref.ref.toString())
-			message = _("If you switch to another channel in your subscription, the recording will stop.")
+			refiptv = (getattr(self, "iptosatRecordingRef", None) or self.service_ref.ref).toString()
+			message = self.getRecordingWarning()
 			text = _("A recording has started:\n%s") % self.name if not self.getStreamIPTVSingleConection(refiptv) else _("A recording has started:\n%s") % self.name + "\n" + message
 			notify = config.usage.show_message_when_recording_starts.value and not Screens.Standby.inStandby and self.InfoBarInstance and self.InfoBarInstance.execing
 			if self.dirnameHadToFallback:

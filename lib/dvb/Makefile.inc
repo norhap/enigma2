@@ -4,9 +4,6 @@ dvb_libenigma_dvb_a_SOURCES = \
 	dvb/cablescan.cpp \
 	dvb/cahandler.cpp \
 	dvb/crc32.cpp \
-	dvb/csaengine.cpp \
-	dvb/csasession.cpp \
-	dvb/cwhandler.cpp \
 	dvb/db.cpp \
 	dvb/decoder.cpp \
 	dvb/demux.cpp \
@@ -21,7 +18,6 @@ dvb_libenigma_dvb_a_SOURCES = \
 	dvb/filepush.cpp \
 	dvb/frontend.cpp \
 	dvb/frontendparms.cpp \
-	dvb/hevc_hdr_detector.cpp \
 	dvb/metaparser.cpp \
 	dvb/opentv.cpp \
 	dvb/pesparse.cpp \
@@ -44,7 +40,8 @@ dvb_libenigma_dvb_a_SOURCES = \
 	dvb/fbc.cpp \
 	dvb/atsc.cpp \
 	dvb/fcc.cpp \
-	dvb/fccdecoder.cpp
+	dvb/fccdecoder.cpp \
+	dvb/dmxcsastatus.cpp
 
 dvbincludedir = $(pkgincludedir)/lib/dvb
 dvbinclude_HEADERS = \
@@ -52,9 +49,6 @@ dvbinclude_HEADERS = \
 	dvb/cablescan.h \
 	dvb/cahandler.h \
 	dvb/crc32.h \
-	dvb/csaengine.h \
-	dvb/csasession.h \
-	dvb/cwhandler.h \
 	dvb/db.h \
 	dvb/decoder.h \
 	dvb/demux.h \
@@ -69,8 +63,6 @@ dvbinclude_HEADERS = \
 	dvb/filepush.h \
 	dvb/frontend.h \
 	dvb/frontendparms.h \
-	dvb/hevc_hdr_detector.h \
-	dvb/hevc_hdr_parser.h \
 	dvb/idemux.h \
 	dvb/idvb.h \
 	dvb/isection.h \
@@ -98,4 +90,5 @@ dvbinclude_HEADERS = \
 	dvb/fbc.h \
 	dvb/atsc.h \
 	dvb/fcc.h \
-	dvb/fccdecoder.h
+	dvb/fccdecoder.h \
+	dvb/dmxcsastatus.h

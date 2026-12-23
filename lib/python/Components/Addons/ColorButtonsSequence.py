@@ -35,9 +35,9 @@ class ColorButtonsSequence(GUIAddon):
 
 	def onContainerShown(self):
 		for x, val in self.sources.items():
-			if self.constructColorButtonSequence not in val.onChanged:
-				val.onChanged.append(self.constructColorButtonSequence)
-		self.textRenderer.GUIcreate(self.relatedScreen.instance)
+			self.subscribe(val.onChanged, self.constructColorButtonSequence)
+		if self.textRenderer.instance is None:
+			self.textRenderer.GUIcreate(self.relatedScreen.instance)
 		self.l.setItemHeight(self.instance.size().height())
 		self.l.setItemWidth(self.instance.size().width())
 		self.constructColorButtonSequence()

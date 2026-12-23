@@ -2,7 +2,7 @@ from enigma import eBackgroundFileEraser, eActionMap, eDVBDB, eEnv, eSubtitleSet
 
 from locale import AM_STR, PM_STR, nl_langinfo
 from os import listdir, makedirs, remove, unlink
-from glob import glob
+from glob import iglob
 from os.path import exists, isfile, ismount, join, normpath
 from time import mktime
 from gettext import ngettext
@@ -314,6 +314,7 @@ def InitUsageConfig():
 	config.usage.pip_last_service_timeout = ConfigSelection(default="0", choices=choicelist)
 	moviesPath = ""
 	timeshiftPath = ""
+	timeshiftScanned = False
 	for partition in harddiskmanager.getMountedPartitions():
 		directories = normpath(partition.mountpoint)
 		if directories != "/" and ismount(str(directories)) and not exists(str(directories + "/movie")):
@@ -324,12 +325,16 @@ def InitUsageConfig():
 				Console().ePopen("mkdir -p " + directories + "/movie")
 		if directories != "/" and "movie" in directories:
 			moviesPath = join(directories + "/")
-		for timeshiftpath in [f"/media/{media}/timeshift" for media in listdir("/media/") if ismount(join("/media/", media))]:
-			if exists(str(timeshiftpath)):
-				if not exists(str(timeshiftpath + "/recordings")):
-					Console().ePopen("mkdir -p " + timeshiftpath + "/recordings")
-				timeshiftPath = timeshiftpath + "/recordings/"
-				break
+		if not timeshiftScanned:
+			for media in listdir("/media/"):
+				if ismount(join("/media/", media)):
+					timeshiftpath = f"/media/{media}/timeshift"
+					if exists(timeshiftpath):
+						if not exists(timeshiftpath + "/recordings"):
+							Console().ePopen("mkdir -p " + timeshiftpath + "/recordings")
+						timeshiftPath = timeshiftpath + "/recordings/"
+						break
+			timeshiftScanned = True
 	defaultValue = moviesPath if moviesPath and "/net/movie" not in moviesPath or moviesPath and "/autofs/movie" not in moviesPath else resolveFilename(SCOPE_HDD)
 	config.usage.default_path = ConfigSelection(default=defaultValue, choices=[(defaultValue, defaultValue)])
 	config.usage.default_path.load()
@@ -1360,8 +1365,8 @@ def InitUsageConfig():
 	config.epg.correct_invalid_epgdata.addNotifier(correctInvalidEPGDataChange)
 
 	def setHDDStandby(configElement):
-		for hdd in harddiskmanager.HDDList():
-			hdd[1].setIdleTime(int(configElement.value))
+		for hdd in harddiskmanager.hdd:
+			hdd.setIdleTime(int(configElement.value))
 	config.usage.hdd_standby.addNotifier(setHDDStandby, immediate_feedback=False)
 
 	if SystemInfo["12V_Output"]:
@@ -1414,7 +1419,7 @@ def InitUsageConfig():
 			path = normpath(partition.mountpoint)
 			if partition.mountpoint != "/":
 				folderunzipped = path + "/*/*.unzipped"
-				for folders in glob(folderunzipped, recursive=True):
+				for folders in iglob(folderunzipped, recursive=True):
 					if exists(folders):
 						Console().ePopen('rm -rf ' + folders)
 					break
@@ -1940,25 +1945,33 @@ def InitUsageConfig():
 	] + [(x, ngettext("%d second", "%d seconds", x) % x) for x in (2, 5, 10, 20, 30)] + [(x * 60, ngettext("%d minute", "%d minutes", x) % x) for x in (1, 2, 3)]
 	config.oscaminfo.autoUpdateLog = ConfigSelection(default=0, choices=choiceList)
 
+	def setSoftCSAEnabled(configElement):
+		if BoxInfo.getItem("HasSoftCSA"):
+			fileWriteLine("/sys/module/dmxcsa/parameters/enabled", "1" if configElement.value else "0", source=MODULE_NAME)
+
+	def setSoftCSAPlaybackDelay(configElement):
+		if BoxInfo.getItem("HasSoftCSA"):
+			fileWriteLine("/sys/module/dmxcsa/parameters/delay", str(configElement.value), source=MODULE_NAME)
+
 	config.softcsa = ConfigSubsection()
 	config.softcsa.enabled = ConfigYesNo(default=True)
-	config.softcsa.decoderRelease = ConfigSelection(default=0, choices=[
-		(0, _("Quick")),
-		(1, _("Normal")),
-		(2, _("Aggressive"))
-	])
-	config.softcsa.syncMode = ConfigSelection(default=0, choices=[
-		(0, _("Automatic")),
-		(1, _("Synchronous"))
-	])
-	config.softcsa.waitForDataTimeout = ConfigSelection(
-		default=0,
-		choices=[(0, _("Disabled"))] + [(x, _("%d ms") % x) for x in range(100, 2001, 100)]
+	config.softcsa.enabled.addNotifier(setSoftCSAEnabled)
+	config.softcsa.playbackDelay = ConfigSelection(
+		default=-1,
+		choices=[(0, _("Disabled")), (-1, _("Automatic"))] + [(x, _("%d ms") % x) for x in list(range(250, 2001, 250)) + list(range(2500, 6001, 500))]
 	)
+	config.softcsa.playbackDelay.addNotifier(setSoftCSAPlaybackDelay)
+
+	def setSoftCSABufferTime(configElement):
+		if exists("/sys/module/dmxcsa/parameters/prebuffer"):
+			fileWriteLine("/sys/module/dmxcsa/parameters/prebuffer", str(configElement.value), source=MODULE_NAME)
+
 	config.softcsa.bufferTime = ConfigSelection(
 		default=0,
 		choices=[(0, _("Disabled"))] + [(x, _("%d ms") % x) for x in range(100, 2001, 100)]
 	)
+	config.softcsa.bufferTime.addNotifier(setSoftCSABufferTime)
+	config.softcsa.notifications = ConfigYesNo(default=True)
 
 	config.cccaminfo = ConfigSubsection()
 	config.cccaminfo.serverNameLength = ConfigSelectionNumber(min=10, max=100, stepwidth=1, default=22, wraparound=True)

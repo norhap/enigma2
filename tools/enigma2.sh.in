@@ -30,10 +30,23 @@ if [ "$(grep -i config.misc.firstrun=False /etc/enigma2/settings)" = "" ]; then
 	if [ ! -e @sysconfdir@/resolv.conf ]; then
 		ln -sf @localstatedir@/run/resolv.conf @sysconfdir@/resolv.conf
 	fi
-	WLAN=`find /sys/class/net/ -name "*wlan*" | sed 's/\/sys\/class\/net\///g'`
-	if [ -e /sys/class/net/"${WLAN}" ]; then
-		ifconfig "${WLAN}" up
-	fi
+	for IFACE_PATH in /sys/class/net/*; do
+		[ -e "${IFACE_PATH}" ] || continue
+		IFACE="${IFACE_PATH##*/}"
+		case "${IFACE}" in
+			*wlan*) ;;
+			*) [ -d "${IFACE_PATH}/wireless" ] || [ -e "${IFACE_PATH}/phy80211" ] || continue ;;
+		esac
+		if ifconfig "${IFACE}" up; then
+			if mkdir -p /run/enigma2-wlan-prepared; then
+				: > "/run/enigma2-wlan-prepared/${IFACE}" || echo "[enigma2.sh] Cannot record prepared WLAN ${IFACE}" >&2
+			else
+				echo "[enigma2.sh] Cannot create WLAN preparation state directory" >&2
+			fi
+		else
+			echo "[enigma2.sh] Cannot prepare WLAN ${IFACE}" >&2
+		fi
+	done
 fi
 
 if [ -f "@bindir@/libreader" ]; then

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Norhap Enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-07 22:25+0100\n"
+"POT-Creation-Date: 2026-12-13 22:34+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -7324,10 +7324,22 @@ msgstr ""
 msgid "FAILED"
 msgstr ""
 
+msgid "Failed to apply the network configuration. Please check the logs."
+msgstr ""
+
 msgid "failed to execute command!"
 msgstr ""
 
 msgid "Failed to fetch weather for %s"
+msgstr ""
+
+msgid "Failed to restart the network. Please check the network configuration and logs."
+msgstr ""
+
+msgid "Failed to save DNS settings. Please check the logs."
+msgstr ""
+
+msgid "Failed to update /etc/inetd.conf. Please check the logs."
 msgstr ""
 
 msgid "Failed to write /tmp/positionersetup.log: "
@@ -8695,6 +8707,9 @@ msgstr ""
 msgid "Hostname or IP address"
 msgstr ""
 
+msgid "Hostname or IP address is invalid!"
+msgstr ""
+
 msgid "Hostname:"
 msgstr ""
 
@@ -8827,9 +8842,6 @@ msgstr ""
 msgid "If the Deep Standby workaround is enabled wait until the system time is synchronized. Depending on the requirement the device wake up will continuing after a maximum of 2 minutes."
 msgstr ""
 
-msgid "If the recording has not finished:\nIf you switch to another channel in your subscription, the recording will stop."
-msgstr ""
-
 msgid "If the text is too long to be displayed on the front panel display, it will be repeated (number of times):"
 msgstr ""
 
@@ -8849,9 +8861,6 @@ msgid "If you are using a DiSEqC uncommitted switch enter the port number requir
 msgstr ""
 
 msgid "If you see this, something is wrong with\nyour scart connection. Press OK to return."
-msgstr ""
-
-msgid "If you switch to another channel in your subscription, the recording will stop."
 msgstr ""
 
 msgid "If your TV has a brightness or contrast enhancement, disable it. If there is something called \"dynamic\", set it to standard. Adjust the backlight level to a value suiting your taste. Turn down contrast on your TV as much as possible.\nThen turn the brightness setting as low as possible, but make sure that the two lowermost shades of gray stay distinguishable.\nDo not care about the bright shades now. They will be set up in the next step.\nIf you are happy with the result, press OK."
@@ -9356,9 +9365,6 @@ msgid "IP %s is not valid.\nDisable client mode if you are going to use this add
 msgstr ""
 
 msgid "IP address"
-msgstr ""
-
-msgid "IP address is invalid!"
 msgstr ""
 
 msgid "IP address:"
@@ -11286,6 +11292,9 @@ msgstr ""
 msgid "Network servers:"
 msgstr ""
 
+msgid "Network service configuration updated."
+msgstr ""
+
 msgid "Network Services"
 msgstr ""
 
@@ -11544,6 +11553,9 @@ msgid "No matching place names found"
 msgstr ""
 
 msgid "no module found"
+msgstr ""
+
+msgid "No network adapters found."
 msgstr ""
 
 msgid "No network connection available."
@@ -13718,6 +13730,9 @@ msgid "Recording type"
 msgstr ""
 
 msgid "Recording(s) are in progress or coming up in few seconds!"
+msgstr ""
+
+msgid "Recording(s) are in progress or coming up in few seconds!\nEntering standby, after recording the box will shutdown."
 msgstr ""
 
 msgid "recording..."
@@ -17456,12 +17471,6 @@ msgstr ""
 msgid "successful"
 msgstr ""
 
-msgid "Successfully restored /etc/inetd.conf\n\nIPv6 is disabled"
-msgstr ""
-
-msgid "Successfully restored /etc/inetd.conf\n\nIPv6 is enabled"
-msgstr ""
-
 msgid "Sudan"
 msgstr ""
 
@@ -19069,6 +19078,9 @@ msgstr ""
 msgid "Unable to backup settings as the AutoBackup plugin is missing, do you want to continue?"
 msgstr ""
 
+msgid "Unable to change IPv6 settings. Please check the network configuration."
+msgstr ""
+
 msgid "Unable to change password!"
 msgstr ""
 
@@ -19085,6 +19097,9 @@ msgid "Unable to reconnect to the stream. Please try the channel again later."
 msgstr ""
 
 msgid "Unable to register the DAB+ transponder"
+msgstr ""
+
+msgid "Unable to restart inetd. Please check the network configuration."
 msgstr ""
 
 msgid "Unable to start the DAB+ feed"
@@ -20433,9 +20448,6 @@ msgstr ""
 msgid "When the receiver wakes from Standby, announce it as the active source so the TV switches to the connected HDMI input."
 msgstr ""
 
-msgid "When this timer starts:\nIf the receiver is not in standby mode, if you switch to channels from your subscription, the recording will stop."
-msgstr ""
-
 msgid "Where to save temporary timeshift recordings?"
 msgstr ""
 
@@ -20865,6 +20877,9 @@ msgid "Your receiver will got to standby due to the sleeptimer."
 msgstr ""
 
 msgid "Your receiver will restart after pressing OK on your remote control."
+msgstr ""
+
+msgid "Your subscription only allows one connection. Viewing its channels while recording may interrupt the recording."
 msgstr ""
 
 msgid "Your wireless LAN internet connection could not be started!\nHave you attached your USB WLAN Stick?\n\nPlease choose what you want to do next."

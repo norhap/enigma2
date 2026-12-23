@@ -1,6 +1,7 @@
 from glob import glob
 from os.path import dirname, getmtime, isfile, join, splitext
 from os import unlink
+from re import fullmatch
 from traceback import print_exc
 from xml.etree.ElementTree import Element, ElementTree, fromstring
 
@@ -138,7 +139,8 @@ def InitSkins():
 				break
 			print("[Skin] Error: Adding %s display skin '%s' has failed!" % (name, config.skin.display_skin.value))
 			result.append(skin)
-		# Add the main GUI skin.
+	# Add the main GUI skin.
+	currentPrimarySkin = None
 	result = []
 	for skin, name in [(config.skin.primary_skin.value, "current"), (DEFAULT_SKIN, "default")]:
 		if skin in result:  # Don't try to add a skin that has already failed.
@@ -150,17 +152,15 @@ def InitSkins():
 		print(f"[Skin] Error: Adding {name} GUI skin '{config.skin.primary_skin.value}' has failed!")
 		result.append(skin)
 	# add skin user fallback for scope skins skin_fallback_1080 in skin_1080.xml
-	result = None
 	if isfile(resolveFilename(SCOPE_SKINS, config.skin.primary_skin.value)):
 		name = USER_SKIN_TEMPLATE % dirname(str(config.skin.primary_skin.value))
 		if isfile(resolveFilename(SCOPE_GUISKIN, name)):
-			result = loadSkin(name, scope=SCOPE_GUISKIN, desktop=getDesktop(GUI_SKIN_ID), screenID=GUI_SKIN_ID)
+			loadSkin(name, scope=SCOPE_GUISKIN, desktop=getDesktop(GUI_SKIN_ID), screenID=GUI_SKIN_ID)
 	# only with skin_user.xml in /usr/share/enigma2/
 	# if isfile(resolveFilename(SCOPE_GUISKIN, USER_SKIN)):
 		# loadSkin(USER_SKIN, scope=SCOPE_GUISKIN, desktop=getDesktop(GUI_SKIN_ID), screenID=GUI_SKIN_ID)
 
-	if result is None:
-		resolution = resolutions.get(GUI_SKIN_ID, (0, 0, 0))
+	resolution = resolutions.get(GUI_SKIN_ID, (0, 0, 0))
 	if resolution[0] and resolution[1]:
 		gMainDC.getInstance().setResolution(resolution[0], resolution[1])
 		getDesktop(GUI_SKIN_ID).resize(eSize(resolution[0], resolution[1]))
@@ -250,6 +250,7 @@ def reloadSkins():
 	layouts.clear()
 	variables.clear()
 	clearPixmapCache()
+	componentTemplates.clear()
 	InitSkins()
 
 
@@ -279,10 +280,11 @@ def loadSkinTemplates(skinTemplatesFileNames):
 def reloadSkinTemplates(clear=False):
 	if clear:
 		componentTemplates.clear()
-	skinTemplatesFileName = resolveFilename(SCOPE_GUISKIN, join(dirname(str(currentPrimarySkin)), "skinTemplates.xml"))
 	skinTemplatesFileNames = []
-	if isfile(skinTemplatesFileName):
-		skinTemplatesFileNames.append(skinTemplatesFileName)
+	if currentPrimarySkin is not None:
+		skinTemplatesFileName = resolveFilename(SCOPE_GUISKIN, join(dirname(currentPrimarySkin), "skinTemplates.xml"))
+		if isfile(skinTemplatesFileName):
+			skinTemplatesFileNames.append(skinTemplatesFileName)
 	skinTemplatesFileName = resolveFilename(SCOPE_GUISKIN, "skinUserTemplates.xml")
 	if isfile(skinTemplatesFileName):
 		skinTemplatesFileNames.append(skinTemplatesFileName)
@@ -638,10 +640,13 @@ def parseOrientation(value):
 		"orRightToLeft": 0x01,
 		"orVertical": 0x10,
 		"orTopToBottom": 0x10,
-		"orBottomToTop": 0x11
+		"orBottomToTop": 0x11,
+		"orCircular": 0x20,
+		"orClockwise": 0x20,
+		"orCounterClockwise": 0x21
 	}
 	value = parseOptions(options, "orientation", value, 0x00)
-	return (value & 0x10, value & 0x01)  # (orHorizontal / orVertical, not swapped / swapped).
+	return (value & 0x30, value & 0x01)  # (orHorizontal / orVertical / orCircular, not swapped / swapped).
 
 
 # Convert a parameter string into a value based on string triggers.  The type
@@ -1279,6 +1284,9 @@ class AttributeParser:
 	def scrollbarBorderColor(self, value):
 		self.guiObject.setScrollbarBorderColor(parseColor(value, 0x00FFFFFF))
 
+	def ringWidth(self, value):  # Used by eSlider with orientation="orCircular".
+		self.guiObject.setRingWidth(self.applyVerticalScale(value))
+
 	def scrollbarBorderWidth(self, value):
 		self.guiObject.setScrollbarBorderWidth(self.applyHorizontalScale(value))
 
@@ -1723,6 +1731,23 @@ def loadSingleSkinData(desktop, screenID, domSkin, pathSkin, scope=SCOPE_GUISKIN
 						style.setPixmap(eWindowStyleSkinned.__dict__[bsName], eWindowStyleSkinned.__dict__[bpName], png)
 					except Exception as err:
 						skinError(f"Unknown style borderset name '{bpName}' ({err})")
+			for borderColor in borderset.findall("color"):  # A solid color border wins over a pixmap at the same position.
+				bpName = borderColor.attrib.get("pos")
+				try:
+					thickness = parseInteger(borderColor.attrib.get("thickness", "0"))
+				except ValueError:
+					skinError(f"Invalid border thickness '{borderColor.attrib.get('thickness')}' for '{bpName}', keeping the existing border")
+					continue
+				if not bpName or thickness <= 0:
+					continue
+				colorValue = borderColor.attrib.get("color", "").strip()
+				if not colorValue or (colorValue not in colors and not fullmatch(r"#(?:[0-9a-fA-F]{2})?[0-9a-fA-F]{6}", colorValue)):
+					skinError(f"Invalid border color '{colorValue}' for '{bpName}', keeping the existing border")
+					continue
+				try:
+					style.setBorderColor(eWindowStyleSkinned.__dict__[bsName], eWindowStyleSkinned.__dict__[bpName], parseColor(colorValue), thickness)
+				except Exception as err:
+					skinError(f"Unknown style borderset name '{bpName}' ({err})")
 		for color in tag.findall("color"):
 			name = color.attrib.get("name")
 			name = colorNameConversions.get(name, name)

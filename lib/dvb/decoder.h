@@ -5,7 +5,6 @@
 #include <lib/dvb/demux.h>
 
 class eSocketNotifier;
-class eHEVCHDRDetector;
 
 class eDVBAudio: public iObject
 {
@@ -42,11 +41,7 @@ private:
 	int m_width, m_height, m_framerate, m_aspect, m_progressive, m_gamma;
 	static int readApiSize(int fd, int &xres, int &yres, int &aspect);
 
-	// HEVC HDR fallback for drivers which do not expose a usable sGamma.
-	eHEVCHDRDetector *m_hdr_detector;
-	int m_hdr_gamma, m_driver_gamma;
-	bool m_hdr_gamma_authoritative, m_gamma_from_driver_event;
-	void hdr_gamma_detected(int gamma);
+	int m_driver_gamma;
 	void publish_gamma(int gamma);
 	int read_driver_gamma();
 public:

@@ -6,6 +6,17 @@ from os.path import exists
 iAVSwitch = None  # will be initialized later, allows to import name 'iAVSwitch' from 'Components.AVSwitch'
 
 
+def filterAudioChoices(choices, default, driverChoices, path):
+	supported = [choice for choice in choices if choice[0] in driverChoices]
+	if supported:
+		choices = supported
+		if default not in [choice[0] for choice in choices]:
+			default = choices[0][0]
+	else:
+		print("[AVSwitch] No known audio modes reported by %s: %s; keeping existing choices." % (path, " ".join(driverChoices)))
+	return choices, default
+
+
 class AVSwitch:
 	def setInput(self, input):
 		INPUT = {"ENCODER": 0, "SCART": 1, "AUX": 2}
@@ -453,6 +464,7 @@ def InitAVSwitch():
 			default = "downmix"
 			choices = [
 				("downmix", _("Downmix")),
+				("passthrough", _("Passthrough")),
 				("force_dts", _("Convert to DTS")),
 				("use_hdmi_caps", _("Controlled by HDMI")),
 				("multichannel", _("Convert to multi-channel PCM")),
@@ -462,13 +474,14 @@ def InitAVSwitch():
 			default = "use_hdmi_caps"
 			choices = [
 				("use_hdmi_caps", _("Controlled by HDMI")),
+				("passthrough", _("Passthrough")),
 				("force_dts", _("Convert to DTS"))
 			]
 
 		def setDTSHD(configElement):
 			open("/proc/stb/audio/dtshd", "w").write(configElement.value)
 		with open("/proc/stb/audio/dtshd_choices", "r") as dtshd_choices:
-			dtshd_choices.read().split('\n', 1)[0]
+			choices, default = filterAudioChoices(choices, default, dtshd_choices.readline().split(), "/proc/stb/audio/dtshd_choices")
 		config.av.dtshd = ConfigSelection(choices=choices, default=default)
 		config.av.dtshd.addNotifier(setDTSHD)
 
@@ -518,7 +531,7 @@ def InitAVSwitch():
 		def setAC3plusTranscode(configElement):
 			open("/proc/stb/audio/ac3plus", "w").write(configElement.value)
 		with open("/proc/stb/audio/ac3plus_choices", "r") as ac3plus_choices:
-			ac3plus_choices.read().split('\n', 1)[0]
+			choices, default = filterAudioChoices(choices, default, ac3plus_choices.readline().split(), "/proc/stb/audio/ac3plus_choices")
 		config.av.transcodeac3plus = ConfigSelection(choices=choices, default=default)
 		config.av.transcodeac3plus.addNotifier(setAC3plusTranscode)
 

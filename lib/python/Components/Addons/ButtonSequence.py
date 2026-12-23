@@ -27,8 +27,7 @@ class ButtonSequence(GUIAddon):
 
 	def onContainerShown(self):
 		for x, val in self.sources.items():
-			if self.constructButtonSequence not in val.onChanged:
-				val.onChanged.append(self.constructButtonSequence)
+			self.subscribe(val.onChanged, self.constructButtonSequence)
 		self.l.setItemHeight(self.instance.size().height())
 		self.l.setItemWidth(self.instance.size().width())
 		self.constructButtonSequence()

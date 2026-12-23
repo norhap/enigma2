@@ -45,9 +45,10 @@ class Pager(GUIAddon):
 
 		onSelectionChanged = x if (x := getattr(self.source, "onSelectionChanged", None)) is not None else getattr(self.source, "onSelChanged", None)
 
-		if (isinstance(onSelectionChanged, list) or isinstance(onSelectionChanged, List)) and self.initPager not in onSelectionChanged:
-			onSelectionChanged.append(self.initPager)
-		self.textRenderer.GUIcreate(self.relatedScreen.instance)
+		if isinstance(onSelectionChanged, list):
+			self.subscribe(onSelectionChanged, self.initPager)
+		if self.textRenderer.instance is None:
+			self.textRenderer.GUIcreate(self.relatedScreen.instance)
 		self.initPager()
 
 	GUI_WIDGET = eListbox
@@ -79,6 +80,7 @@ class Pager(GUIAddon):
 			return res
 		if self.showIcons == "showAll" and pageCount > 0 and self.maxPages > 0 and pageCount > self.maxPages:
 			widthDots = pixdWidth + (pixdWidth + self.spacing) * (2 if currentPage > 0 and currentPage < pageCount else 1)
+			heightDots = pixdHeight + (pixdHeight + self.spacing) * (2 if currentPage > 0 and currentPage < pageCount else 1)
 			xPos = (width - widthDots) / 2 - pixdWidth / 2
 			yPos = (height - heightDots) / 2 - pixdHeight / 2
 			if self.orientation == eListbox.orHorizontal:
@@ -119,11 +121,11 @@ class Pager(GUIAddon):
 						png=self.picShevronRight,
 						backcolor=None, backcolor_sel=None, flags=BT_ALIGN_CENTER))
 			else:
-				if currentPage > 0:
+				if currentPage > 0 and self.picShevronUp:
 					res.append(MultiContentEntryPixmapAlphaBlend(
 						pos=(0, yPos),
 						size=(pixdWidth, pixdHeight),
-						png=self.picShevronLeft,
+						png=self.picShevronUp,
 						backcolor=None, backcolor_sel=None, flags=BT_ALIGN_CENTER))
 					yPos += pixdHeight + self.spacing
 				res.append(MultiContentEntryPixmapAlphaBlend(
@@ -132,11 +134,11 @@ class Pager(GUIAddon):
 					png=self.picDotCurPage,
 					backcolor=None, backcolor_sel=None, flags=BT_ALIGN_CENTER))
 				yPos += pixdHeight + self.spacing
-				if currentPage < pageCount and self.picShevronRight:
+				if currentPage < pageCount and self.picShevronDown:
 					res.append(MultiContentEntryPixmapAlphaBlend(
 						pos=(0, yPos),
 						size=(pixdWidth, pixdHeight),
-						png=self.picShevronRight,
+						png=self.picShevronDown,
 						backcolor=None, backcolor_sel=None, flags=BT_ALIGN_CENTER))
 		elif pageCount > (0 if self.showIcons == "showAll" else -1):
 			pages = list(range(pageCount + 1))
@@ -220,10 +222,16 @@ class Pager(GUIAddon):
 
 	def initPager(self):
 		if self.source.__class__.__name__ == "ScrollLabel":
-			currentPageIndex = self.source.curPos // self.source.pageHeight
-			if not ((self.source.TotalTextHeight - self.source.curPos) % self.source.pageHeight):
-				currentPageIndex += 1
-			pagesCount = -(-self.source.TotalTextHeight // self.source.pageHeight) - 1
+			pageHeight = self.source.pageHeight
+			if pageHeight <= 0:
+				self.selChange(0, 0)
+				return
+			totalHeight = self.source.totalTextHeight
+			position = self.source.currentPosition
+			pagesCount = max(0, -(-totalHeight // pageHeight) - 1)
+			currentPageIndex = position // pageHeight
+			if position > 0 and position + pageHeight >= totalHeight:
+				currentPageIndex = pagesCount
 			self.selChange(currentPageIndex, pagesCount)
 		else:
 			lOrientation = self.getSourceOrientation()
@@ -243,6 +251,9 @@ class Pager(GUIAddon):
 					itemControlledSizeParam = itemSize.height()
 				else:
 					itemControlledSizeParam = itemSize.width()
+				if itemControlledSizeParam <= 0:
+					self.selChange(0, 0)
+					return
 				items_per_page = listControledlSize // itemControlledSizeParam
 				if lOrientation == eListbox.orGrid and itemSize.width():
 					# Grid layouts hold multiple columns per row; a "page" is columns * rows, not just rows.

@@ -325,6 +325,7 @@ void eDVBLocalTimeHandler::setDVBTimeMode(int mode)
 void eDVBLocalTimeHandler::setUseDVBTime(bool b)
 {
 	if (m_use_dvb_time != b) {
+		bool becameReady = false;
 		if (!b)
 		{
 			time_t now = time(0);
@@ -333,8 +334,11 @@ void eDVBLocalTimeHandler::setUseDVBTime(bool b)
 				eDebug("[eDVBLocalTimeHandler] invalid system time, refuse to disable transponder time sync");
 				return;
 			}
-			else
+			else if (!m_time_ready)
+			{
 				m_time_ready = true;
+				becameReady = true;
+			}
 		}
 		if (m_use_dvb_time) {
 			eDebug("[eDVBLocalTimeHandler] disable sync local time with transponder time!");
@@ -375,6 +379,8 @@ void eDVBLocalTimeHandler::setUseDVBTime(bool b)
 			}
 		}
 		m_use_dvb_time = b;
+		if (becameReady) // Waiting listeners (e.g. Standby) get no TDT update anymore.
+			/*emit*/ m_timeUpdated();
 	}
 }
 

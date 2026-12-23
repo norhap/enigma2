@@ -194,6 +194,7 @@
 	<parameter name="HelpMenuListHlp" value="0, 0, 600, 28"/>
 	<parameter name="HelpMenuListExtHlp0" value="0, 0, 600, 26"/>
 	<parameter name="HelpMenuListExtHlp1" value="0, 28, 600, 20"/>
+	<parameter name="AboutHeadingColor" value="blue_light"/>
 	<parameter name="InformationColors" value="OE_Background, OE_Foreground, OE_Blue, OE_Blue, OE_Orange"/>
 	<parameter name="PiconManagerList" value="6, 1, 940, 30"/>
 	<parameter name="PiconManagerListFont" value="Regular; 28"/>

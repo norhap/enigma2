@@ -392,6 +392,22 @@ class TryQuitMainloop(MessageBox):
 		self.retval = retvalue
 		self.connected = False
 		self.descramble = False
+		self.standbyRequested = False
+		if retvalue == QUIT_SHUTDOWN and session.nav.getRecordingsCheckBeforeActivateDeepStandby():
+			# Recording(s) running or coming up: the record timer will shut the box down after the recording.
+			if inStandby:  # E.g. OpenWebif: close silently, the shutdown follows after the recording.
+				self.skin = """<screen position="0,0" size="0,0"/>"""
+				Screen.__init__(self, session)
+				self.closeTimer = eTimer()
+				self.closeTimer.callback.append(self.closeWithoutShutdown)
+				self.closeTimer.start(0, True)
+			else:  # Inform the user and enter standby instead of shutting down.
+				self.standbyRequested = True
+				MessageBox.__init__(self, session, _("Recording(s) are in progress or coming up in few seconds!\nEntering standby, after recording the box will shutdown."), type=MessageBox.TYPE_INFO, timeout=10, close_on_any_key=True)
+				self.skinName = "MessageBoxSimple"
+				self.onShow.append(self.__onShow)
+				self.onHide.append(self.__onHide)
+			return
 		if BoxInfo.getItem("CanDescrambleInStandby"):
 			scrambledRecordings = ScrambledRecordings()
 			scrambledList = scrambledRecordings.readList(returnLength=True)
@@ -454,7 +470,16 @@ class TryQuitMainloop(MessageBox):
 		elif event == iRecordableService.evStart:
 			self.stopTimer("Recording started")
 
+	def closeWithoutShutdown(self):
+		print("[Standby] Recording(s) running or coming up, shutdown will follow after the recording.")
+		Screen.close(self, False)
+
 	def close(self, value):
+		if self.standbyRequested:
+			self.standbyRequested = False
+			AddNotification(Standby)
+			MessageBox.close(self, False)
+			return
 		if self.connected:
 			self.connected = False
 			self.session.nav.record_event.remove(self.getRecordEvent)

@@ -2,7 +2,6 @@
 from datetime import datetime, timezone, timedelta
 from json import loads
 from os.path import exists
-from re import compile
 from twisted.internet.reactor import callInThread
 from ssl import create_default_context, _create_unverified_context as SkipCertificateVerification
 from urllib.parse import unquote
@@ -32,6 +31,32 @@ from Components.Pixmap import Pixmap
 # GLOBALS
 inactive_softcam = None
 MODULE_NAME = __name__.split(".")[-1]
+
+
+def isValidHostOrIP(value):
+	try:
+		ip_address(value)
+		return True
+	except ValueError:
+		pass
+	if ":" in value:
+		return False
+	try:
+		hostname = value.encode("idna").decode("ascii").removesuffix(".")
+	except UnicodeError:
+		return False
+	if not hostname or len(hostname) > 253:
+		return False
+	labels = hostname.split(".")
+	if len(labels) == 4 and all(label.isdecimal() for label in labels):
+		return False
+	return all(
+		1 <= len(label) <= 63
+		and label[0].isalnum()
+		and label[-1].isalnum()
+		and all(char.isalnum() or char == "-" for char in label)
+		for label in labels
+	)
 
 
 class OSCamGlobals():
@@ -1031,7 +1056,6 @@ class OSCamInfoSetup(Setup):
 	def __init__(self, session):
 		self.status = None
 		self.oldIP = config.oscaminfo.ip.value
-		self.hostValidator = compile(r"(\d*[a-zA-Z]+[\.]*\d*)+$")
 		Setup.__init__(self, session, setup="OSCamInfoSetup")
 		title = _("Information Settings")
 		self.setTitle(title + " OSCam" if getSysSoftcam() == "OSCam" else title + " NCam")
@@ -1045,13 +1069,9 @@ class OSCamInfoSetup(Setup):
 		self.validate()
 
 	def validate(self):
-		footnote = None
-		if self.getCurrentItem() == config.oscaminfo.ip and self.oldIP != config.oscaminfo.ip.value:
-			try:
-				if not self.hostValidator.match(config.oscaminfo.ip.value):
-					ip_address(config.oscaminfo.ip.value)
-			except ValueError:
-				footnote = _("IP address is invalid!")
+		value = config.oscaminfo.ip.value
+		if self.getCurrentItem() == config.oscaminfo.ip:
+			footnote = _("Hostname or IP address is invalid!") if self.oldIP != value and not isValidHostOrIP(value) else None
 			self.setFootnote(footnote)
 			self.status = footnote
 
@@ -1059,6 +1079,10 @@ class OSCamInfoSetup(Setup):
 		def keySaveCallback(result):
 			Setup.keySave(self)
 		if config.oscaminfo.ip.value != self.oldIP:
+			if not isValidHostOrIP(config.oscaminfo.ip.value):
+				self.status = _("Hostname or IP address is invalid!")
+				self.session.open(MessageBox, self.status, type=MessageBox.TYPE_ERROR)
+				return
 			try:
 				getaddrinfo(config.oscaminfo.ip.value, config.oscaminfo.port.value)
 				self.status = None
