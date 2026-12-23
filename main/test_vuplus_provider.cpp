@@ -133,6 +133,25 @@ int main()
 	assert((events == std::vector<std::string>{"join", "register", "defaults", "create"}));
 	unsetenv("E2EGL_VUPLUS_RELEASE_NXPL");
 	unsetenv("E2EGL_VUPLUS_UNINIT_NEXUS");
+
+	events.clear();
+	{
+		VuplusWindowProvider provider;
+		assert(provider.init(1920, 1080));
+		assert(!provider.releaseForProcessExit());
+		setenv("E2EGL_VUPLUS_RELEASE_NXPL", "1", 1);
+		assert(!provider.releaseForProcessExit());
+		setenv("E2EGL_VUPLUS_UNINIT_NEXUS", "1", 1);
+		assert(!provider.releaseForProcessExit());
+		assert(provider.suspend());
+		assert(provider.releaseForProcessExit());
+		assert(provider.releaseForProcessExit());
+		assert(!provider.allowsFramebufferFallback());
+	}
+	assert((events == std::vector<std::string>{
+		"join", "register", "defaults", "create", "destroy", "unregister", "uninit"}));
+	unsetenv("E2EGL_VUPLUS_RELEASE_NXPL");
+	unsetenv("E2EGL_VUPLUS_UNINIT_NEXUS");
 	return 0;
 }
 #endif

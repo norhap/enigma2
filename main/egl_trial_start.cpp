@@ -8,6 +8,25 @@
 #include <lib/gdi/grc.h>
 
 #ifndef E2_TEST_APPROVAL_PROVIDED
+std::shared_ptr<std::atomic<EGLTrialShutdownStatus>> requestEGLTrialShutdown(
+	gRC &rc, ePtr<gEGLDC> candidate, std::function<bool()> release)
+{
+	auto status = std::make_shared<std::atomic<EGLTrialShutdownStatus>>(EGLTrialShutdownStatus::queued);
+	if (!candidate || !release || !rc.tryInvokeAsync([&rc, candidate, release, status]() {
+		auto expected = EGLTrialShutdownStatus::queued;
+		if (!status->compare_exchange_strong(expected, EGLTrialShutdownStatus::running))
+			return;
+		if (candidate->stopAsMain(rc) != gEGLDC::MainStopResult::unregisterPending) {
+			status->store(EGLTrialShutdownStatus::stopFailed);
+			return;
+		}
+		status->store(release() ? EGLTrialShutdownStatus::releaseCallsReturned :
+			EGLTrialShutdownStatus::releaseRefused);
+	}))
+		status->store(EGLTrialShutdownStatus::unavailable);
+	return status;
+}
+
 EGLTrialApproval::Result EGLTrialApproval::poll(gRC &rc, gEGLTrialChannel &channel, gEGLDC &dc)
 {
 	if (m_approved)
@@ -52,4 +71,20 @@ EGLFramebufferTrialStartResult initializeEGLTrialGraphics(
 		return EGLFramebufferTrialStartResult::invalidState;
 	}
 	return startEGLFramebufferTrial(*rc, provider, notifier, out);
+}
+
+EGLFramebufferTrialStartResult initializeEGLDirectGraphics(
+	INativeWindowProvider &provider, gEGLTrialStopSignal &stopSignal, ePtr<gEGLDC> &out)
+{
+	if (out)
+		return EGLFramebufferTrialStartResult::outputNotEmpty;
+	if (!prepareEGLFramebufferAutoInit())
+		return EGLFramebufferTrialStartResult::preparationFailed;
+	eInit::setRunlevel(eAutoInitNumbers::graphic);
+	gRC *rc = gRC::getInstance();
+	if (!rc) {
+		eWarning("[EGL direct] graphics controller is unavailable");
+		return EGLFramebufferTrialStartResult::invalidState;
+	}
+	return startEGLFramebufferDirect(*rc, provider, stopSignal, out);
 }

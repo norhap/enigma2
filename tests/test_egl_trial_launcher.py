@@ -93,6 +93,19 @@ class EglTrialLauncherTest(unittest.TestCase):
 		self.assertIn("backend=unset", result.stdout)
 		self.assertIn("result=0", result.stdout)
 
+	def test_direct_start_ignores_stale_trial_request(self):
+		self.make_executable("egl_trial_supervisor.py", "#!/bin/sh\nexit 77\n")
+		self.request.touch()
+		result = self.run_launcher(
+			"export E2EGL_DIRECT=1; prepare_egl_trial; (run_enigma); "
+			'RET=$?; finish_egl_trial; echo result=$RET'
+		)
+		self.assertEqual(result.returncode, 0, result.stderr)
+		self.assertIn("backend=unset", result.stdout)
+		self.assertIn("result=0", result.stdout)
+		self.assertTrue(self.request.exists())
+		self.assertFalse(list(self.root.glob("enigma2-egl-trial.*")))
+
 	def test_unconfirmed_trial_restarts_without_repeating_request(self):
 		self.make_executable("egl_trial_supervisor.py", "#!/bin/sh\nprintf 'trial=%s\\n' \"$E2EGL_TRIAL_ACTIVE\"\nexit 124\n")
 		self.request.touch()

@@ -1,5 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <errno.h>
+#include <string.h>
 #include <fcntl.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
@@ -19,6 +21,7 @@ struct EGLFallbackRegistry
 {
 	std::mutex mutex;
 	std::unordered_set<const fbClass *> unsafe;
+	std::unordered_set<const fbClass *> resumeUnsafe;
 };
 
 EGLFallbackRegistry &eglFallbackRegistry()
@@ -32,6 +35,13 @@ bool eglFallbackUnsafe(const fbClass *framebuffer)
 	auto &registry = eglFallbackRegistry();
 	std::lock_guard<std::mutex> guard(registry.mutex);
 	return registry.unsafe.count(framebuffer) != 0;
+}
+
+bool eglResumeUnsafe(const fbClass *framebuffer)
+{
+	auto &registry = eglFallbackRegistry();
+	std::lock_guard<std::mutex> guard(registry.mutex);
+	return registry.resumeUnsafe.count(framebuffer) != 0;
 }
 }
 #endif
@@ -282,6 +292,7 @@ int fbClass::SetMode(int nxRes, int nyRes, int nbpp)
 
 	if (ioctl(fbFd, FBIOGET_VSCREENINFO, &screeninfo) < 0) {
 #ifdef ENABLE_GLES_SHADERS
+		eWarning("[fb] FBIOGET_VSCREENINFO after SetMode: %m");
 		disableEGLFallback();
 #endif
 	}
@@ -372,13 +383,15 @@ int fbClass::blitChecked()
 }
 
 #ifdef ENABLE_GLES_SHADERS
-void fbClass::disableEGLFallback()
+void fbClass::disableEGLFallback(bool blocksEGLResume)
 {
 	auto &registry = eglFallbackRegistry();
 	bool inserted;
 	{
 		std::lock_guard<std::mutex> guard(registry.mutex);
 		inserted = registry.unsafe.insert(this).second;
+		if (blocksEGLResume)
+			registry.resumeUnsafe.insert(this);
 	}
 	if (inserted)
 		eWarning("[fb] EGL fallback disabled after a framebuffer operation failure");
@@ -420,6 +433,7 @@ fbClass::~fbClass()
 	auto &registry = eglFallbackRegistry();
 	std::lock_guard<std::mutex> guard(registry.mutex);
 	registry.unsafe.erase(this);
+	registry.resumeUnsafe.erase(this);
 #endif
 }
 
@@ -470,8 +484,17 @@ void fbClass::unlock()
 	}
 	const int paletteResult = PutCMAP();
 #ifdef ENABLE_GLES_SHADERS
-	if (modeResult < 0 || paletteResult < 0)
+	const int paletteError = paletteResult < 0 ? errno : 0;
+	if (modeResult < 0)
 		disableEGLFallback();
+	if (paletteResult < 0) {
+		eWarning("[fb] FBIOPUTCMAP failed: %s (%d)", strerror(paletteError), paletteError);
+		const bool optionalForEGL = modeResult == 0 && screeninfo.bits_per_pixel == 32 &&
+			paletteError == EINVAL;
+		disableEGLFallback(!optionalForEGL);
+		if (optionalForEGL)
+			eWarning("[fb] 32-bit palette rejected; framebuffer fallback disabled, attempting EGL resume");
+	}
 #else
 	(void)paletteResult;
 #endif
@@ -485,7 +508,7 @@ bool fbClass::unlockForEGL()
 		return false;
 	}
 	unlock();
-	if (eglFallbackUnsafe(this)) {
+	if (eglResumeUnsafe(this)) {
 		eWarning("[fb] framebuffer restoration is not safe for EGL handover");
 		return false;
 	}

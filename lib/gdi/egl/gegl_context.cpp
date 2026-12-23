@@ -88,6 +88,15 @@ bool gEGLContext::init(EGLNativeDisplayType nativeDisplay, EGLNativeWindowType w
 		close();
 		return false;
 	}
+	if (!pbuffer) {
+		EGLint actualWidth = 0, actualHeight = 0;
+		if (eglQuerySurface(m_display, m_surface, EGL_WIDTH, &actualWidth) &&
+			eglQuerySurface(m_display, m_surface, EGL_HEIGHT, &actualHeight))
+			eDebug("[gEGLContext] EGL window surface %dx%d (requested %dx%d)",
+				actualWidth, actualHeight, width, height);
+		else
+			eWarning("[gEGLContext] cannot query EGL window surface size: 0x%x", eglGetError());
+	}
 	return true;
 }
 

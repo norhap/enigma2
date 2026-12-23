@@ -19,6 +19,8 @@ class gEGLPresenter
 	int m_previousVersion = 0;
 	int m_width = 0;
 	int m_height = 0;
+	int m_sceneWidth = 0;
+	int m_sceneHeight = 0;
 	INativeWindowProvider *m_provider = nullptr;
 
 	bool onOwnerThread(const char *operation) const;
@@ -37,5 +39,9 @@ public:
 	bool startWindow(INativeWindowProvider &provider, int width, int height);
 	// Failed draws are not swapped; the caller can retry or stop.
 	bool present(const gUnmanagedSurface &surface);
+	// Overwrite the selected pixels on GLES and copy them back before returning.
+	// Other scene pixels are not authoritative; the CPU surface remains the source
+	// for presentation and may be changed by software between calls.
+	bool fillSurface(gUnmanagedSurface &surface, const gRegion &clip, const gRGB &color);
 	bool stop();
 };

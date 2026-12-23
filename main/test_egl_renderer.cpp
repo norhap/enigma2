@@ -1,4 +1,5 @@
 #include <lib/gdi/egl/gegl_renderer.h>
+#include <lib/gdi/region.h>
 
 #include <cassert>
 #include <cstdint>
@@ -28,6 +29,152 @@ GLuint boundTexture()
 	return static_cast<GLuint>(texture);
 }
 
+void testRetainedScene(gEGLRenderer &renderer)
+{
+	uint32_t sourcePixels[8] = {
+		0xff010203, 0x80112233, 0x40445566, 0xdeadbeef,
+		0x00778899, 0xffaabbcc, 0x7fabcdef, 0xdeadbeef
+	};
+	gUnmanagedSurface source(3, 2, 32);
+	source.data = sourcePixels;
+	source.stride = 4 * sizeof(uint32_t);
+	assert(renderer.createScene(source));
+	assert(!renderer.createScene(source));
+
+	uint32_t outputPixels[8] = {
+		0, 0, 0, 0xcafef00d, 0, 0, 0, 0xcafef00d
+	};
+	gUnmanagedSurface output(3, 2, 32);
+	output.data = outputPixels;
+	output.stride = 4 * sizeof(uint32_t);
+	assert(renderer.readScene(output));
+	for (int index : {0, 1, 2, 4, 5, 6})
+		assert(outputPixels[index] == sourcePixels[index]);
+	assert(outputPixels[3] == 0xcafef00d && outputPixels[7] == 0xcafef00d);
+
+	const gRegion outside(eRect(2, 1, 2, 1));
+	assert(!renderer.fillScene(outside, gRGB(1, 2, 3)));
+	glEnable(GL_SCISSOR_TEST);
+	glScissor(3, 4, 5, 6);
+	glDisable(GL_DITHER);
+	glColorMask(GL_FALSE, GL_TRUE, GL_FALSE, GL_TRUE);
+	glClearColor(0.25f, 0.5f, 0.75f, 1.0f);
+	const gRegion clip = gRegion(eRect(0, 0, 1, 1)) | gRegion(eRect(2, 1, 1, 1));
+	assert(renderer.fillScene(clip, gRGB(0x10, 0x20, 0x30, 0x40)));
+	assert(glIsEnabled(GL_SCISSOR_TEST) && !glIsEnabled(GL_DITHER));
+	GLint box[4] = {};
+	GLboolean mask[4] = {};
+	GLfloat clear[4] = {};
+	glGetIntegerv(GL_SCISSOR_BOX, box);
+	glGetBooleanv(GL_COLOR_WRITEMASK, mask);
+	glGetFloatv(GL_COLOR_CLEAR_VALUE, clear);
+	assert(box[0] == 3 && box[1] == 4 && box[2] == 5 && box[3] == 6);
+	assert(!mask[0] && mask[1] && !mask[2] && mask[3]);
+	assert(clear[0] == 0.25f && clear[1] == 0.5f && clear[2] == 0.75f && clear[3] == 1.0f);
+	assert(renderer.readScene(output));
+	assert(outputPixels[0] == 0xbf102030 && outputPixels[6] == 0xbf102030);
+	for (int index : {1, 2, 4, 5})
+		assert(outputPixels[index] == sourcePixels[index]);
+	assert(outputPixels[3] == 0xcafef00d && outputPixels[7] == 0xcafef00d);
+
+	glDisable(GL_SCISSOR_TEST);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	glDisable(GL_BLEND);
+	assert(renderer.drawScene(8, 8, 3, 2));
+	checkPixel(8, 8, 0x10, 0x20, 0x30, 0xbf);
+	checkPixel(9, 8, 0x11, 0x22, 0x33, 0x80);
+	checkPixel(8, 9, 0x77, 0x88, 0x99, 0x00);
+	checkPixel(10, 9, 0x10, 0x20, 0x30, 0xbf);
+
+	sourcePixels[0] = 0x12345678;
+	sourcePixels[1] = 0xff000000;
+	sourcePixels[5] = 0x90abcdef;
+	const gRegion update = gRegion(eRect(0, 0, 1, 1)) | gRegion(eRect(1, 1, 1, 1));
+	GLuint sentinel = 0;
+	glGenTextures(1, &sentinel);
+	glBindTexture(GL_TEXTURE_2D, sentinel);
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 8);
+	glPixelStorei(GL_PACK_ALIGNMENT, 8);
+	GLint framebuffer = 0;
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
+	assert(!renderer.updateScene(source, outside));
+	assert(!renderer.readScene(output, outside));
+	assert(renderer.updateScene(source, gRegion()));
+	assert(renderer.readScene(output, gRegion()));
+	assert(renderer.updateScene(source, update));
+	assert(boundTexture() == sentinel);
+	GLint alignment = 0;
+	glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
+	assert(alignment == 8);
+	for (uint32_t &pixel : outputPixels)
+		pixel = 0xcafef00d;
+	assert(renderer.readScene(output, update));
+	assert(outputPixels[0] == sourcePixels[0] && outputPixels[5] == sourcePixels[5]);
+	for (int index : {1, 2, 3, 4, 6, 7})
+		assert(outputPixels[index] == 0xcafef00d);
+	glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
+	assert(alignment == 8);
+	GLint restoredFramebuffer = 0;
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &restoredFramebuffer);
+	assert(restoredFramebuffer == framebuffer);
+	assert(renderer.readScene(output));
+	assert(outputPixels[1] == 0x80112233 && outputPixels[6] == 0xbf102030);
+	assert(outputPixels[3] == 0xcafef00d && outputPixels[7] == 0xcafef00d);
+
+	uint32_t patchPixels[] = {0x00112233, 0x80445566, 0xff778899, 0x4099aabb};
+	gUnmanagedSurface patch(2, 2, 32);
+	patch.data = patchPixels;
+	assert(!renderer.blitScene(patch, 2, 0, gRegion(eRect(0, 0, 3, 2))));
+	assert(!renderer.blitScene(patch, 0, 0, outside));
+	glEnable(static_cast<GLenum>(0xffffffff));
+	assert(!renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 2, 2))));
+	glEnable(GL_BLEND);
+	glEnable(GL_SCISSOR_TEST);
+	glEnable(GL_DEPTH_TEST);
+	glEnable(GL_STENCIL_TEST);
+	glEnable(GL_CULL_FACE);
+	glEnable(GL_SAMPLE_COVERAGE);
+	glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+	glScissor(3, 4, 5, 6);
+	glViewport(1, 2, 13, 14);
+	glColorMask(GL_FALSE, GL_TRUE, GL_FALSE, GL_TRUE);
+	const gRegion firstClip(eRect(1, 0, 1, 2));
+	assert(renderer.blitScene(patch, 1, 0, firstClip));
+	assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 1, 1, 1))));
+	assert(glIsEnabled(GL_BLEND) && glIsEnabled(GL_SCISSOR_TEST) && !glIsEnabled(GL_DITHER));
+	assert(glIsEnabled(GL_DEPTH_TEST) && glIsEnabled(GL_STENCIL_TEST) && glIsEnabled(GL_CULL_FACE));
+	assert(glIsEnabled(GL_SAMPLE_COVERAGE) && glIsEnabled(GL_SAMPLE_ALPHA_TO_COVERAGE));
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &restoredFramebuffer);
+	assert(restoredFramebuffer == framebuffer);
+	glGetIntegerv(GL_VIEWPORT, box);
+	assert(box[0] == 1 && box[1] == 2 && box[2] == 13 && box[3] == 14);
+	glGetIntegerv(GL_SCISSOR_BOX, box);
+	assert(box[0] == 3 && box[1] == 4 && box[2] == 5 && box[3] == 6);
+	glGetBooleanv(GL_COLOR_WRITEMASK, mask);
+	assert(!mask[0] && mask[1] && !mask[2] && mask[3]);
+	assert(renderer.readScene(output));
+	assert(outputPixels[0] == sourcePixels[0] && outputPixels[1] == patchPixels[0]);
+	assert(outputPixels[2] == 0x40445566 && outputPixels[4] == patchPixels[2]);
+	assert(outputPixels[5] == patchPixels[2] && outputPixels[6] == 0xbf102030);
+	glDisable(GL_BLEND);
+	glDisable(GL_SCISSOR_TEST);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_STENCIL_TEST);
+	glDisable(GL_CULL_FACE);
+	glDisable(GL_SAMPLE_COVERAGE);
+	glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	glViewport(0, 0, 16, 16);
+	assert(renderer.drawScene(8, 8, 3, 2));
+	checkPixel(9, 8, 0x11, 0x22, 0x33, 0x00);
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+	glPixelStorei(GL_PACK_ALIGNMENT, 4);
+	glDeleteTextures(1, &sentinel);
+	assert(renderer.destroyScene());
+	assert(!renderer.readScene(output));
+	glEnable(GL_DITHER);
+}
+
 void testContextLoss()
 {
 	const EGLDisplay display = eglGetCurrentDisplay();
@@ -54,6 +201,10 @@ void testContextLoss()
 	gEGLRenderer renderer;
 	assert(renderer.init(16, 16));
 	assert(renderer.drawSurface(source, 1, 1, 1, 1));
+	uint32_t scenePixel = 0xff102030;
+	gUnmanagedSurface scene(1, 1, 32);
+	scene.data = &scenePixel;
+	assert(renderer.createScene(scene));
 	checkPixel(1, 1, 42, 42, 42, 255);
 	assert(eglMakeCurrent(display, originalDraw, originalRead, original) == EGL_TRUE);
 	assert(!renderer.drawSurface(source, 1, 1, 1, 1));
@@ -116,6 +267,8 @@ void testEglRenderer()
 	assert(renderer.drawSurface(surface32, 5, 1, 1, 1));
 	checkPixel(5, 1, 0x12, 0x34, 0x56, 255);
 	assert(boundTexture() == 0);
+
+	testRetainedScene(renderer);
 
 	std::vector<uint8_t> largePixels(512 * 513, 42);
 	gUnmanagedSurface large(512, 513, 8);

@@ -19,6 +19,7 @@ public:
 	~VuplusWindowProvider() override;
 	bool init(int width, int height) override;
 	bool suspend() override;
+	bool releaseForProcessExit();
 	EGLNativeDisplayType getNativeDisplay() override;
 	EGLNativeWindowType getNativeWindow() override;
 };

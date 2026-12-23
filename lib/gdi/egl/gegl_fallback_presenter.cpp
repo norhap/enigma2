@@ -105,6 +105,15 @@ bool gEGLFallbackPresenter::retryFallback(const gUnmanagedSurface &surface)
 	return true;
 }
 
+bool gEGLFallbackPresenter::fillSurface(gUnmanagedSurface &surface, const gRegion &clip, const gRGB &color)
+{
+	if (m_state != State::egl || !onOwnerThread("fillSurface")) {
+		eWarning("[gEGLFallbackPresenter] GLES fill requires an active EGL presenter");
+		return false;
+	}
+	return m_presenter.fillSurface(surface, clip, color);
+}
+
 bool gEGLFallbackPresenter::stop()
 {
 	if (m_state == State::idle)

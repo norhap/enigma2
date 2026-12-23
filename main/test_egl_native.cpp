@@ -56,6 +56,8 @@ EGLFramebufferTrialStartResult startIsolatedEGLFramebufferTrial(gRC &rc, INative
 	gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out);
 EGLFramebufferTrialStartResult initializeIsolatedEGLTrialGraphics(
 	INativeWindowProvider &provider, gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out);
+EGLFramebufferTrialStartResult initializeIsolatedEGLDirectGraphics(
+	INativeWindowProvider &provider, gEGLTrialStopSignal &stopSignal, ePtr<gEGLDC> &out);
 bool testResizeFramebufferAutoInit(int width, int height);
 void setEGLTestDesktop(eWidgetDesktop *desktop);
 
@@ -73,11 +75,15 @@ public:
 	int suspendFailures = 0;
 	int initCalls = 0;
 	int suspendCalls = 0;
+	int requestedWidth = 0;
+	int requestedHeight = 0;
 	std::function<void()> onSuspend;
 
 	bool init(int width, int height) override
 	{
 		++initCalls;
+		requestedWidth = width;
+		requestedHeight = height;
 		assert(!m_display && !m_window);
 		m_display = XOpenDisplay(nullptr);
 		assert(m_display);
@@ -743,10 +749,40 @@ void testSupervisedStartup(gRC &rc, const char *scenario, bool retainedFramebuff
 
 void testMainTrialGraphicsInitialization(const char *scenario)
 {
+	const bool direct = !std::strcmp(scenario, "direct");
+	const bool directResolutionFailure = !std::strcmp(scenario, "direct-resolution-failure");
+	const bool directTeletextFailure = !std::strcmp(scenario, "direct-teletext-failure");
+	if (direct || directResolutionFailure || directTeletextFailure) {
+		gEGLTrialStopSignal stopSignal;
+		assert(stopSignal.init());
+		X11TestWindow window;
+		ePtr<gEGLDC> dc;
+		assert(initializeIsolatedEGLDirectGraphics(window, stopSignal, dc) ==
+			EGLFramebufferTrialStartResult::selected);
+		assert(dc && gRC::getInstance());
+		gRC &rc = *gRC::getInstance();
+		rc.invoke([&]() {
+			if (directResolutionFailure)
+				assert(!dc->requestFixedResolution(0, 0, 32));
+			else {
+				assert(dc->suspendForTeletext());
+				assert(dc->resumeAfterTeletext(!directTeletextFailure) == !directTeletextFailure);
+			}
+		});
+		if (directResolutionFailure || directTeletextFailure)
+			assert(stopSignal.consume());
+		assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+		return;
+	}
 	const bool selected = !std::strcmp(scenario, "selected");
 	const bool failed = !std::strcmp(scenario, "failed");
 	const bool pending = !std::strcmp(scenario, "cleanup-pending");
-	assert(selected || failed || pending);
+	const bool shutdownReturned = !std::strcmp(scenario, "shutdown-returned");
+	const bool shutdownRefused = !std::strcmp(scenario, "shutdown-refused");
+	const bool shutdownStopFailed = !std::strcmp(scenario, "shutdown-stop-failed");
+	const bool shutdownCancelled = !std::strcmp(scenario, "shutdown-cancelled");
+	const bool shutdown = shutdownReturned || shutdownRefused || shutdownStopFailed || shutdownCancelled;
+	assert(selected || failed || pending || shutdown);
 	int sockets[2], acknowledgment[2];
 	assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0);
 	assert(pipe(acknowledgment) == 0);
@@ -766,7 +802,49 @@ void testMainTrialGraphicsInitialization(const char *scenario)
 		assert(trial && gAccel::getInstance() && testFramebufferIsLive() && gRC::getInstance());
 		gRC &rc = *gRC::getInstance();
 		ePtr<gMainDC> current;
-		if (selected) {
+		if (shutdown) {
+			assert(result == EGLFramebufferTrialStartResult::selected);
+			window.allowFallback = false;
+			window.suspendFailures = shutdownStopFailed ? 1 : 0;
+			std::thread::id owner;
+			window.onSuspend = [&]() { owner = std::this_thread::get_id(); };
+			std::atomic<int> releaseCalls(0);
+			std::promise<void> blocked, proceed;
+			auto unblocked = proceed.get_future().share();
+			if (shutdownCancelled) {
+				assert(rc.tryInvokeAsync([&]() { blocked.set_value(); unblocked.wait(); }));
+				blocked.get_future().wait();
+			}
+			auto state = requestEGLTrialShutdown(rc, trial, [&]() {
+				assert(std::this_thread::get_id() == owner);
+				assert(!window.allowsFramebufferFallback());
+				++releaseCalls;
+				return !shutdownRefused;
+			});
+			if (shutdownCancelled) {
+				auto queued = EGLTrialShutdownStatus::queued;
+				assert(state->compare_exchange_strong(queued, EGLTrialShutdownStatus::cancelled));
+				proceed.set_value();
+				rc.invoke([]() {});
+			} else {
+				const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+				while (state->load() == EGLTrialShutdownStatus::queued ||
+					state->load() == EGLTrialShutdownStatus::running) {
+					assert(std::chrono::steady_clock::now() < deadline);
+					std::this_thread::sleep_for(std::chrono::milliseconds(10));
+				}
+			}
+			const auto expected = shutdownReturned ? EGLTrialShutdownStatus::releaseCallsReturned :
+				shutdownRefused ? EGLTrialShutdownStatus::releaseRefused :
+				shutdownStopFailed ? EGLTrialShutdownStatus::stopFailed : EGLTrialShutdownStatus::cancelled;
+			assert(state->load() == expected);
+			assert(releaseCalls.load() == (shutdownReturned || shutdownRefused ? 1 : 0));
+			assert(gMainDC::getInstance(current) == 0 && current.operator->() == trial.operator->());
+			current = nullptr;
+			window.allowFallback = true;
+			assert(trial->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+			std::fprintf(stderr, "[EGL trial] isolated orderly shutdown passed: %s\n", scenario);
+		} else if (selected) {
 			assert(result == EGLFramebufferTrialStartResult::selected);
 			assert(gMainDC::getInstance(current) == 0 && current.operator->() == trial.operator->());
 			assert(!trial->isPresentingEGL());
@@ -1077,6 +1155,76 @@ void testScaledSoftwareResolution(gRC &rc)
 	assert(close(sockets[0]) == 0 && close(acknowledgment[1]) == 0);
 }
 
+void testExperimentalGPUFill(gRC &rc)
+{
+	gAccel accel;
+	gEGLTrialStopSignal signal;
+	assert(signal.init());
+	ePtr<gEGLDC> dc;
+	assert(gEGLDC::createDirectSoftwareDC(eSize(16, 16), signal, dc, true));
+	assert(dc->setExperimentalGPUFill(true));
+	X11TestWindow window;
+	assert(dc->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
+	assert(!dc->setExperimentalGPUFill(false));
+	ePtr<gPixmap> pixmap;
+	assert(dc->getPixmap(pixmap) == 0);
+	{
+		gPainter painter(dc);
+		painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+		painter.setBackgroundColor(gRGB(10, 20, 30, 40));
+		painter.clear();
+		painter.setForegroundColor(gRGB(255, 0, 0));
+		painter.fill(eRect(1, 1, 2, 2));
+		painter.fill(gRegion(eRect(4, 4, 1, 1)) | gRegion(eRect(6, 6, 1, 1)));
+		painter.flush();
+	}
+	rc.invoke([&]() {
+		const auto *pixels = static_cast<const uint32_t *>(pixmap->surface->data);
+		assert(dc->gpuFillCount() == 3 && dc->isPresentingEGL());
+		assert(pixels[0] == 0xd70a141e && pixels[17] == 0xffff0000);
+		assert(pixels[4 * 16 + 4] == 0xffff0000 && pixels[6 * 16 + 6] == 0xffff0000);
+		static_cast<uint32_t *>(pixmap->surface->data)[0] = 0xff123456;
+	});
+	{
+		gPainter painter(dc);
+		painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+		painter.setForegroundColor(gRGB(0, 0, 255));
+		painter.fill(eRect(10, 10, 1, 1));
+		painter.flush();
+	}
+	rc.invoke([&]() {
+		const auto *pixels = static_cast<const uint32_t *>(pixmap->surface->data);
+		assert(dc->gpuFillCount() == 4 && pixels[0] == 0xff123456);
+		assert(pixels[10 * 16 + 10] == 0xff0000ff);
+	});
+	dc->setResolution(8, 8, 32);
+	assert(dc->getPixmap(pixmap) == 0 && pixmap->size() == eSize(8, 8));
+	{
+		gPainter painter(dc);
+		painter.resetClip(gRegion(eRect(0, 0, 8, 8)));
+		painter.setForegroundColor(gRGB(255, 0, 0));
+		painter.fill(eRect(0, 0, 8, 8));
+		painter.flush();
+	}
+	rc.invoke([&]() {
+		assert(dc->gpuFillCount() == 5 && dc->isPresentingEGL());
+		assert(static_cast<const uint32_t *>(pixmap->surface->data)[0] == 0xffff0000);
+		glEnable(0);
+	});
+	{
+		gPainter painter(dc);
+		painter.resetClip(gRegion(eRect(0, 0, 8, 8)));
+		painter.setForegroundColor(gRGB(0, 0, 255));
+		painter.fill(eRect(0, 0, 1, 1));
+		painter.flush();
+	}
+	rc.invoke([&]() {
+		assert(dc->gpuFillCount() == 5 && dc->isPresentingEGL());
+		assert(static_cast<const uint32_t *>(pixmap->surface->data)[0] == 0xff0000ff);
+	});
+	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+}
+
 void testInitializedFramebufferWithEgl(gRC &rc)
 {
 	Display *anchor = XOpenDisplay(nullptr);
@@ -1089,6 +1237,7 @@ void testInitializedFramebufferWithEgl(gRC &rc)
 	testEglWithRetainedFramebuffer(rc, pixmap, window);
 	testVisualTeletextWrapper(rc, pixmap, pixels, true);
 	testScaledSoftwareResolution(rc);
+	testExperimentalGPUFill(rc);
 	{
 		eSize size;
 		assert(getIsolatedEGLFramebufferAutoInitSize(size) && size == eSize(720, 576));
@@ -1192,6 +1341,19 @@ void testSupervisedFramebufferPreparation(bool available)
 			pixmap = nullptr;
 			dc = nullptr;
 		}
+		assert(setenv("E2EGL_NATIVE_FULLHD", "1", 1) == 0);
+		assert(unsetenv("E2EGL_SCALE_SOFTWARE_RESOLUTION") == 0);
+		assert(!createIsolatedEGLFramebufferTrialDC(notifier, dc) && !dc);
+		assert(setenv("E2EGL_SCALE_SOFTWARE_RESOLUTION", "1", 1) == 0);
+		assert(createIsolatedEGLFramebufferTrialDC(notifier, dc));
+		ePtr<gPixmap> pixmap;
+		assert(dc->getPixmap(pixmap) == 0 && pixmap->size() == eSize(1920, 1080));
+		pixmap = nullptr;
+		dc = nullptr;
+		assert(setenv("E2EGL_NATIVE_FULLHD", "invalid", 1) == 0);
+		assert(!createIsolatedEGLFramebufferTrialDC(notifier, dc) && !dc);
+		assert(unsetenv("E2EGL_NATIVE_FULLHD") == 0);
+		assert(unsetenv("E2EGL_SCALE_SOFTWARE_RESOLUTION") == 0);
 		assert(testResizeFramebufferAutoInit(720, 576));
 	}
 	ePtr<gMainDC> current;
@@ -1221,6 +1383,17 @@ void testFramebufferTrialSelectionFailures(gRC &rc, bool framebufferAvailable)
 		assert(startIsolatedEGLFramebufferTrial(rc, window, notifier, dc) == EGLFramebufferTrialStartResult::preparationFailed);
 		assert(!dc && window.initCalls == 0);
 	} else {
+		{
+			X11TestWindow window;
+			assert(setenv("E2EGL_SCALE_SOFTWARE_RESOLUTION", "1", 1) == 0);
+			assert(setenv("E2EGL_NATIVE_FULLHD", "1", 1) == 0);
+			assert(startIsolatedEGLFramebufferTrial(rc, window, notifier, dc) == EGLFramebufferTrialStartResult::selected);
+			assert(window.requestedWidth == 1920 && window.requestedHeight == 1080);
+			assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+			dc = nullptr;
+			assert(unsetenv("E2EGL_NATIVE_FULLHD") == 0);
+			assert(unsetenv("E2EGL_SCALE_SOFTWARE_RESOLUTION") == 0);
+		}
 		{
 			X11TestWindow window;
 			window.failInit = true;

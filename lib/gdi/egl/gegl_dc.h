@@ -9,6 +9,7 @@
 
 class gEGLTrialChannel;
 class gEGLTrialNotifier;
+class gEGLTrialStopSignal;
 
 // CPU drawing to a stable, software-owned 32-bit surface, presented through
 // EGL or a supplied fallback. Registration as the main DC is explicit.
@@ -32,6 +33,8 @@ class gEGLDC : public gMainDC
 	bool m_scaleSoftwareResolution = false;
 	bool m_suspendOnPresentationFailure = false;
 	bool m_presentationFailureSuspended = false;
+	bool m_gpuFillEnabled = false;
+	std::uint64_t m_gpuFillCount = 0;
 	std::thread::id m_owner;
 	std::thread::id m_mainRegistrationOwner;
 	INativeWindowProvider *m_mainRegistrationProvider = nullptr;
@@ -76,6 +79,11 @@ public:
 	static bool createSupervisedSoftwareDC(const eSize &size, gEGLTrialNotifier &notifier,
 		ePtr<gEGLDC> &out, bool scaleSoftwareResolution = false);
 
+	// Direct mode reports rendering failures locally and has no readiness handshake.
+	// The stop signal must outlive the DC and all of its callbacks.
+	static bool createDirectSoftwareDC(const eSize &size, gEGLTrialStopSignal &stopSignal,
+		ePtr<gEGLDC> &out, bool scaleSoftwareResolution = false);
+
 	// Configure before startup; callbacks run synchronously and must not re-enter the DC.
 	bool setReadinessObserver(std::function<void(bool)> observer);
 	// Called on the render thread after readiness is revoked and before EGL
@@ -87,6 +95,11 @@ public:
 	// Opt in before startup. A failed EGL presentation permanently suspends this
 	// DC without cleanup or fallback; the caller must stop it on the render thread.
 	bool setSuspendOnPresentationFailure(bool enabled);
+	// Opt in before startup. A failed GLES fill is logged and disables this
+	// path; that command and subsequent drawing use the CPU surface.
+	bool setExperimentalGPUFill(bool enabled);
+	// Read only on the render thread.
+	std::uint64_t gpuFillCount() const { return m_gpuFillCount; }
 	void setResolution(int width, int height, int bpp = 32) override;
 	// Render thread only, after successful EGL startup and before exposing the
 	// main DC to other threads. The caller must serialize backend selection.

@@ -91,6 +91,7 @@ EGL_TRIAL_RUNTIME="/run"
 EGL_TRIAL_REQUEST="${EGL_TRIAL_RUNTIME}/enigma2-egl-trial-request"
 prepare_egl_trial() {
 	EGL_TRIAL_DIR=""
+	[ "${E2EGL_DIRECT:-0}" = "1" ] && return
 	[ -f "${EGL_TRIAL_REQUEST}" ] || return
 	if [ ! -x "@bindir@/egl_trial_supervisor.py" ]; then
 		echo "[enigma2.sh] EGL trial supervisor is unavailable" >&2

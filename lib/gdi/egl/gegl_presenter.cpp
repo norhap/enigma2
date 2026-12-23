@@ -98,6 +98,24 @@ bool gEGLPresenter::present(const gUnmanagedSurface &surface)
 	return m_context.swapBuffers();
 }
 
+bool gEGLPresenter::fillSurface(gUnmanagedSurface &surface, const gRegion &clip, const gRGB &color)
+{
+	if (!m_active || !m_rendererReady || !onOwnerThread("fillSurface") || !m_context.makeCurrent()) {
+		eWarning("[gEGLPresenter] cannot fill without an active owning context");
+		return false;
+	}
+	if (m_sceneWidth != surface.x || m_sceneHeight != surface.y) {
+		if (m_sceneWidth && !m_renderer.destroyScene())
+			return false;
+		m_sceneWidth = m_sceneHeight = 0;
+		if (!m_renderer.createScene(surface))
+			return false;
+		m_sceneWidth = surface.x;
+		m_sceneHeight = surface.y;
+	}
+	return m_renderer.fillScene(clip, color) && m_renderer.readScene(surface, clip);
+}
+
 bool gEGLPresenter::stop()
 {
 	if (!m_active)
@@ -110,6 +128,7 @@ bool gEGLPresenter::stop()
 			return false;
 		released = m_renderer.release();
 		m_rendererReady = false;
+		m_sceneWidth = m_sceneHeight = 0;
 	}
 	if (m_versionSet) {
 		gles::version = m_previousVersion;

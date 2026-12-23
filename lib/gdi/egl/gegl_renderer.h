@@ -5,6 +5,8 @@
 #include <lib/gdi/egl/shader/gtexture_shader.h>
 #include <thread>
 
+class gRegion;
+
 // Experimental off-screen drawing only; this does not own the EGL context,
 // framebuffer or window. All operations run on the initializing thread.
 // The caller controls viewport, blending and clipping, and keeps surface data
@@ -15,6 +17,13 @@ class gEGLRenderer
 	gTextureShader m_shader;
 	EGLContext m_context = EGL_NO_CONTEXT;
 	std::thread::id m_owner;
+	GLuint m_sceneTexture = 0;
+	GLuint m_sceneFramebuffer = 0;
+	int m_sceneWidth = 0;
+	int m_sceneHeight = 0;
+	int m_outputWidth = 0;
+	int m_outputHeight = 0;
+	bool m_sceneValid = false;
 
 	bool onOwnerThread(const char *operation) const;
 	bool currentContext(const char *operation) const;
@@ -28,6 +37,21 @@ public:
 	// Requires an existing current GLES2 context and gles::version == 2.
 	bool init(int width, int height);
 	bool drawSurface(const gUnmanagedSurface &surface, float x, float y, float width, float height);
+	// A retained GPU scene uses the CPU surface's top row as texture row zero.
+	// Fill is an overwrite, with the same inverted alpha convention as gPixmap.
+	// Readback writes only pixel bytes, leaving row padding unchanged.
+	bool createScene(const gUnmanagedSurface &surface);
+	bool fillScene(const gRegion &clip, const gRGB &color);
+	// Copy an unscaled 32-bit surface into the scene without blending. The
+	// destination must fit in the scene; clip rectangles must be in bounds.
+	// No CPU copy of the destination is updated by this operation.
+	bool blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip);
+	// Copy only the indicated regions between the CPU surface and GPU scene.
+	bool updateScene(const gUnmanagedSurface &surface, const gRegion &clip);
+	bool readScene(gUnmanagedSurface &surface, const gRegion &clip);
+	bool readScene(gUnmanagedSurface &surface);
+	bool drawScene(float x, float y, float width, float height);
+	bool destroyScene();
 	// Release before the context is destroyed. contextLost is only for a
 	// genuinely lost or destroyed context; it performs no GL calls.
 	bool release();

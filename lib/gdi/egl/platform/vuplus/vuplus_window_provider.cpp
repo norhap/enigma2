@@ -79,6 +79,24 @@ bool VuplusWindowProvider::suspend()
 	return true;
 }
 
+bool VuplusWindowProvider::releaseForProcessExit()
+{
+	if (m_window || !enabled("E2EGL_VUPLUS_RELEASE_NXPL") ||
+		!enabled("E2EGL_VUPLUS_UNINIT_NEXUS"))
+		return false;
+	if (m_registered) {
+		NXPL_UnregisterNexusDisplayPlatform(m_platform);
+		m_registered = false;
+		m_platform = nullptr;
+	}
+	if (m_joined) {
+		NxClient_Uninit();
+		m_joined = false;
+	}
+	eWarning("[VuplusWindowProvider] shutdown calls returned; display ownership remains unconfirmed");
+	return true;
+}
+
 EGLNativeDisplayType VuplusWindowProvider::getNativeDisplay()
 {
 	return EGL_DEFAULT_DISPLAY;

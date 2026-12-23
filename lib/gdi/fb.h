@@ -49,7 +49,8 @@ public:
 #ifdef ENABLE_GLES_SHADERS
 	int blitChecked();
 	bool supportsEGLFallback32() const;
-	// Reports detected framebuffer errors, not external or display ownership.
+	// Allows EGL resume after a rejected 32-bit palette, but never framebuffer fallback.
+	// Does not establish external or display ownership.
 	// Must be serialized with lock(), unlock() and all framebuffer users.
 	bool unlockForEGL();
 #endif
@@ -70,7 +71,7 @@ public:
 	int islocked() { return locked; }
 #ifdef ENABLE_GLES_SHADERS
 private:
-	void disableEGLFallback();
+	void disableEGLFallback(bool blocksEGLResume = true);
 #endif
 };
 

@@ -82,7 +82,8 @@ class EglTrialGraphicsTest(unittest.TestCase):
 	def test_main_trial_graphics_initialization(self):
 		if EXECUTABLE is None or FONT is None:
 			self.skipTest("requires graphics test executable and font")
-		for scenario in ("selected", "failed", "cleanup-pending"):
+		for scenario in ("selected", "failed", "cleanup-pending", "direct",
+			"direct-resolution-failure", "direct-teletext-failure"):
 			with self.subTest(scenario=scenario):
 				env = os.environ.copy()
 				env["E2EGL_TEST_MAIN_TRIAL_INIT"] = scenario

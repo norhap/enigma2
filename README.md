@@ -5,6 +5,23 @@
 
 ## Experimental GLES shaders
 
+`E2EGL_DIRECT=1` selects an experimental Vu+ EGL session without the trial
+supervisor or its approval timeout when experimental main EGL is compiled.
+It preserves normal launcher exit codes after attempting render-thread and
+NXPL cleanup; returned cleanup calls do not prove physical display release.
+The normal framebuffer remains the default. Teletext suspension and restart
+are attempted without supervisor approval, but receiver behavior is unverified.
+Detected fatal graphics failures still terminate the process with status 125.
+When explicitly enabled with `E2EGL_GPU_FILL=1`, solid fills and clears use
+GLES and immediately read back changed pixels into the CPU pixmap. Other
+drawing and the final full-surface presentation remain CPU-based. Readback may
+be slow; a failed GLES fill is logged and disables this path in favor of CPU
+drawing. The user reports that the direct mode boots and normal restarts work
+on the receiver, while teletext exit still needs a successful retest.
+Renderer and presenter C++ tests and an extracted DC dispatch test passed on a
+local ANGLE GLES2 context with host-side surface and render-thread fixtures.
+They do not replace the full Linux/X11 or receiver tests.
+
 OpenViX EGL comparison: [analysis in Spanish](doc/OPENVIX_EGL_ANALISIS.md).
 
 On a Vu+ Duo 4K SE running the public openATV 8.1.0 beta image dated
@@ -36,6 +53,16 @@ palette contents on every lookup. An off-screen renderer uses that cache and
 uploads other surface formats separately. It requires a caller-owned GLES2
 context; it is not the main Enigma2 renderer. The cache's 16 MiB budget
 estimates snapshot and texture pixel storage; driver overhead is not included.
+The experimental retained GPU scene supports region-based CPU uploads and
+readbacks, and an unscaled, clipped 32-bit overwrite blit directly into the
+scene. The blit is an isolated renderer primitive, not connected to main DC
+drawing, and still needs Linux GLES and receiver validation. It does not
+automatically track surface changes; the optional main
+DC fill path reads changed pixels back immediately and uses the CPU surface
+for subsequent presentation. Device behavior remains unverified.
+The experimental font path also skips glyph dispatch when the paragraph clip
+is empty, following openATV's text clipping optimization. Font atlas identity
+and cache-lifetime changes are not integrated.
 An experimental presenter creates a GLES2 pbuffer or accepts a native window
 provider on the render thread. Optional `--enable-egl-native-tests` builds
 X11 window tests, run with Xvfb in CI. `--enable-vuplus-egl-provider` also
@@ -74,7 +101,16 @@ does not establish that the screen is released for framebuffer use, or that its
 shutdown sequence is safe for Enigma2 and other display users.
 `E2EGL_VUPLUS_RELEASE_NXPL` and `E2EGL_VUPLUS_UNINIT_NEXUS` opt in to
 experimental shutdown cleanup and should not be enabled without device
-validation. This does not replace the main device context or provide an
+validation. An additional, default-off `E2EGL_VUPLUS_ORDERLY_STOP=1` trial
+attempts shutdown on the render thread only after the supervised main loop
+returns. It first stops EGL and the native window; only if unregister remains
+blocked does it attempt the two explicitly enabled NXPL cleanup calls. The
+main thread waits at most two seconds before terminating; a queued but unstarted
+request is cancelled. Errors, forced exits and hung driver calls remain
+unconfirmed, and the persistent guard is not cleared. Returning from the NXPL
+calls is not evidence that the hardware is available to framebuffer. This
+change has not yet been compiled or tested on the receiver.
+This does not replace the main device context or provide an
 automatic framebuffer fallback. An isolated handover presenter can close EGL and send
 the current surface to a caller-supplied fallback only if the provider confirms
 display ownership has been released. The Vu+ provider does not yet confirm this,
@@ -179,7 +215,11 @@ manual-blit disable can still return a descriptor, and that `unlock()` clears
 its lock even when mode and palette restoration fail. In GLES builds, detected
 manual-blit transition, mode-restoration, or palette-restoration failures during
 lock/unlock disable the experimental EGL framebuffer fallback for the remaining
-lifetime of that framebuffer instance. A failed variable-screen-info query or a
+lifetime of that framebuffer instance. For a 32-bit mode, `FBIOPUTCMAP`
+returning `EINVAL` still disables framebuffer fallback but permits a separate
+EGL restart after teletext; other palette errors continue to block that restart.
+This accommodates a reported Vu+ driver rejection and still requires receiver
+verification. A failed variable-screen-info query or a
 reported mode mismatch during `SetMode` also disables it. A failed
 fixed-screen-info query now makes `SetMode` fail before using uninitialized
 data. If that failure occurs while setting the `gFBDC` resolution or restoring
@@ -195,7 +235,8 @@ the framebuffer as locked. This does not distinguish an occupied framebuffer
 from other errors or establish display ownership.
 In GLES builds, `unlockForEGL()` also reports detected framebuffer restoration
 failures, including a failed blit during mode restoration. It returns false for
-an absent lock or a previous unsafe framebuffer operation. A true result is not proof that
+an absent lock or a previous operation unsafe for EGL restart; the rejected
+32-bit palette case above does not prevent an EGL restart. A true result is not proof that
 teletext or another process released the display; callers must serialize
 framebuffer users and establish that separately. The experimental teletext
 integration described below coordinates visual suspension, not exclusive

@@ -31,6 +31,7 @@ public:
 		const gUnmanagedSurface &surface, std::function<bool(const gUnmanagedSurface &)> fallback);
 	bool present(const gUnmanagedSurface &surface, const std::function<void()> &onEglFailure = {},
 		bool fallbackAfterEglFailure = true);
+	bool fillSurface(gUnmanagedSurface &surface, const gRegion &clip, const gRGB &color);
 	// After failed handover, retry with a current surface on the owner thread.
 	bool retryFallback(const gUnmanagedSurface &surface);
 	bool stop();

@@ -32,6 +32,7 @@ unsigned char framebufferMemory[4096];
 fb_var_screeninfo mode = {};
 bool failMode = false;
 bool failPalette = false;
+int paletteError = EIO;
 bool failManualDisable = false;
 bool failManualEnable = false;
 bool failFixedInfo = false;
@@ -184,7 +185,7 @@ extern "C" int __wrap_ioctl(int fd, unsigned long request, ...)
 		++paletteCalls;
 		if (failPalette) {
 			++paletteFailures;
-			errno = EIO;
+			errno = paletteError;
 			return -1;
 		}
 		return 0;
@@ -356,6 +357,34 @@ int main()
 	{
 		fbClass framebuffer(fakeDevice);
 		assert(framebuffer.SetMode(4, 4, 32) == 0);
+		assert(framebuffer.lock() == fakeFd);
+		failPalette = true;
+		paletteError = EINVAL;
+		assert(framebuffer.unlockForEGL());
+		assert(!framebuffer.islocked() && !framebuffer.supportsEGLFallback32());
+
+		assert(framebuffer.lock() == fakeFd);
+		paletteError = EIO;
+		assert(!framebuffer.unlockForEGL());
+		assert(framebuffer.lock() == fakeFd);
+		paletteError = EINVAL;
+		assert(!framebuffer.unlockForEGL());
+		failPalette = false;
+		paletteError = EIO;
+	}
+	{
+		fbClass framebuffer(fakeDevice);
+		assert(framebuffer.SetMode(4, 4, 16) == 0);
+		assert(framebuffer.lock() == fakeFd);
+		failPalette = true;
+		paletteError = EINVAL;
+		assert(!framebuffer.unlockForEGL());
+		failPalette = false;
+		paletteError = EIO;
+	}
+	{
+		fbClass framebuffer(fakeDevice);
+		assert(framebuffer.SetMode(4, 4, 32) == 0);
 		assert(framebuffer.supportsEGLFallback32());
 		assert(framebuffer.lock() == fakeFd);
 		failGetMode = true;
@@ -400,6 +429,8 @@ int main()
 		framebuffer = new (storage) fbClass(fakeDevice);
 		assert(framebuffer->SetMode(4, 4, 32) == 0);
 		assert(framebuffer->supportsEGLFallback32());
+		assert(framebuffer->lock() == fakeFd);
+		assert(framebuffer->unlockForEGL());
 		framebuffer->~fbClass();
 	}
 	std::fprintf(stderr, "[fb test] unconfirmed framebuffer modes disable EGL fallback\n");

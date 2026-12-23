@@ -113,7 +113,9 @@ GFBDC_AUTO_INIT_TEST_FLAGS = -DE2_TEST_GFBDC_AUTO_INIT \
 	-DprepareEGLFramebufferAutoInit=prepareIsolatedEGLFramebufferAutoInit \
 	-DgetEGLFramebufferAutoInitSize=getIsolatedEGLFramebufferAutoInitSize \
 	-DcreateEGLFramebufferTrialDC=createIsolatedEGLFramebufferTrialDC \
-	-DstartEGLFramebufferTrial=startIsolatedEGLFramebufferTrial
+	-DstartEGLFramebufferTrial=startIsolatedEGLFramebufferTrial \
+	-DcreateEGLFramebufferDirectDC=createIsolatedEGLFramebufferDirectDC \
+	-DstartEGLFramebufferDirect=startIsolatedEGLFramebufferDirect
 EINIT_TEST_RENAMES = -DeInit=IsolatedEInit -DeAutoInit=IsolatedEAutoInit \
 	-DeAutoInitP0=IsolatedEAutoInitP0 -DeAutoInitP1=IsolatedEAutoInitP1 \
 	-DeAutoInitPtr=IsolatedEAutoInitPtr
@@ -126,7 +128,8 @@ test_egl_isolated_init.o: $(top_srcdir)/lib/base/init.cpp
 
 test_egl_trial_start.o: $(top_srcdir)/main/egl_trial_start.cpp $(top_srcdir)/main/egl_trial_start.h
 	$(AM_V_CXX)$(CXX) $(AM_CPPFLAGS) $(CPPFLAGS) $(AM_CXXFLAGS) $(CXXFLAGS) $(EINIT_TEST_RENAMES) $(GFBDC_AUTO_INIT_TEST_FLAGS) \
-		$(MAIN_TRIAL_TEST_CPPFLAGS) -DinitializeEGLTrialGraphics=initializeIsolatedEGLTrialGraphics -c -o $@ $<
+		$(MAIN_TRIAL_TEST_CPPFLAGS) -DinitializeEGLTrialGraphics=initializeIsolatedEGLTrialGraphics \
+		-DinitializeEGLDirectGraphics=initializeIsolatedEGLDirectGraphics -c -o $@ $<
 
 test_egl_native.o: $(top_srcdir)/main/test_egl_native.cpp \
 	$(top_srcdir)/lib/gdi/accel.h $(top_srcdir)/lib/gdi/gfbdc.h $(top_srcdir)/lib/gdi/egl/gegl_dc.h \

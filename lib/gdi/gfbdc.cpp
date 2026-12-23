@@ -483,25 +483,47 @@ bool getEGLFramebufferAutoInitSize(eSize &size)
 	return true;
 }
 
-bool createEGLFramebufferTrialDC(gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out)
+static bool getEGLFramebufferInitialSize(eSize &size, bool &scaled)
 {
-	eSize size;
 	if (!getEGLFramebufferAutoInitSize(size))
 		return false;
 	const char *scale = std::getenv("E2EGL_SCALE_SOFTWARE_RESOLUTION");
-	return gEGLDC::createSupervisedSoftwareDC(size, notifier, out,
-		scale && std::strcmp(scale, "1") == 0);
+	scaled = scale && std::strcmp(scale, "1") == 0;
+	const char *fullHD = std::getenv("E2EGL_NATIVE_FULLHD");
+	if (fullHD && std::strcmp(fullHD, "0") != 0 && std::strcmp(fullHD, "1") != 0) {
+		eWarning("[gFBDC] invalid E2EGL_NATIVE_FULLHD value");
+		return false;
+	}
+	if (fullHD && std::strcmp(fullHD, "1") == 0) {
+		if (!scaled) {
+			eWarning("[gFBDC] native Full HD trial requires software resolution scaling");
+			return false;
+		}
+		size = eSize(1920, 1080);
+		eDebug("[gFBDC] requesting initial EGL window and software surface at 1920x1080");
+	}
+	return true;
 }
 
-EGLFramebufferTrialStartResult startEGLFramebufferTrial(gRC &rc, INativeWindowProvider &provider,
-	gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out)
+bool createEGLFramebufferTrialDC(gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out)
 {
-	if (out) {
-		eWarning("[gFBDC] EGL trial output must be empty");
-		return EGLFramebufferTrialStartResult::outputNotEmpty;
-	}
-	if (!createEGLFramebufferTrialDC(notifier, out))
-		return EGLFramebufferTrialStartResult::preparationFailed;
+	eSize size;
+	bool scaled = false;
+	return getEGLFramebufferInitialSize(size, scaled) &&
+		gEGLDC::createSupervisedSoftwareDC(size, notifier, out, scaled);
+}
+
+bool createEGLFramebufferDirectDC(gEGLTrialStopSignal &stopSignal, ePtr<gEGLDC> &out)
+{
+	eSize size;
+	bool scaled = false;
+	return getEGLFramebufferInitialSize(size, scaled) &&
+		gEGLDC::createDirectSoftwareDC(size, stopSignal, out, scaled);
+}
+
+static EGLFramebufferTrialStartResult selectEGLFramebufferDC(gRC &rc, INativeWindowProvider &provider,
+	ePtr<gEGLDC> &out)
+{
 	switch (out->startAsMain(rc, provider)) {
 	case gEGLDC::MainStartResult::selected:
 		return EGLFramebufferTrialStartResult::selected;
@@ -516,6 +538,26 @@ EGLFramebufferTrialStartResult startEGLFramebufferTrial(gRC &rc, INativeWindowPr
 	}
 	eWarning("[gFBDC] unexpected EGL trial startup result");
 	return EGLFramebufferTrialStartResult::invalidState;
+}
+
+EGLFramebufferTrialStartResult startEGLFramebufferTrial(gRC &rc, INativeWindowProvider &provider,
+	gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out)
+{
+	if (out)
+		return EGLFramebufferTrialStartResult::outputNotEmpty;
+	if (!createEGLFramebufferTrialDC(notifier, out))
+		return EGLFramebufferTrialStartResult::preparationFailed;
+	return selectEGLFramebufferDC(rc, provider, out);
+}
+
+EGLFramebufferTrialStartResult startEGLFramebufferDirect(gRC &rc, INativeWindowProvider &provider,
+	gEGLTrialStopSignal &stopSignal, ePtr<gEGLDC> &out)
+{
+	if (out)
+		return EGLFramebufferTrialStartResult::outputNotEmpty;
+	if (!createEGLFramebufferDirectDC(stopSignal, out))
+		return EGLFramebufferTrialStartResult::preparationFailed;
+	return selectEGLFramebufferDC(rc, provider, out);
 }
 
 #ifdef E2_TEST_GFBDC_AUTO_INIT

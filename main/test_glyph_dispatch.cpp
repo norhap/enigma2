@@ -88,6 +88,8 @@ void compareCoverage(const char *text, int border, const gRegion &clip, const eP
 	assert(software.colors.empty());
 	if (expectDrawing)
 		assert(!hardware.colors.empty());
+	else
+		assert(hardware.colors.empty());
 	int drawn = 0;
 	for (int i = 0; i < width * height; ++i)
 	{
@@ -165,6 +167,7 @@ int main(int argc, char **argv)
 	compareCoverage("\xD8\xB3\xD9\x84\xD8\xA7\xD9\x85", 0, clipped, ePoint(-4, 3));
 	compareCoverage("\xD8\xB3\xD9\x84\xD8\xA7\xD9\x85", 2, clipped, ePoint(-4, 3));
 	compareCoverage("Hidden", 0, gRegion(eRect(130, 60, 10, 10)), ePoint(0, 0), false);
+	compareCoverage("Hidden", 2, gRegion(eRect(0, 0, 10, height)), ePoint(0, 0), false);
 
 	const gRGB foreground(230, 240, 250);
 	const gRGB background(3, 5, 7);

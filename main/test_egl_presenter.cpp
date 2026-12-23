@@ -1,6 +1,7 @@
 #include <lib/gdi/egl/gegl_presenter.h>
 #include <lib/gdi/egl/gles_version.h>
 #include <lib/gdi/grc.h>
+#include <lib/gdi/region.h>
 
 #include <cassert>
 #include <cstdint>
@@ -64,6 +65,28 @@ void testScaledSurface(gEGLPresenter &presenter)
 				pixel[2] == (expected & 0xff) && pixel[3] == (expected >> 24));
 		}
 	}
+	assert(presenter.stop());
+}
+
+void testGPUFill(gEGLPresenter &presenter)
+{
+	uint32_t pixels[] = {0xff010203, 0x80112233, 0x40445566, 0x00778899};
+	gUnmanagedSurface surface(2, 2, 32);
+	surface.data = pixels;
+	assert(presenter.startPbuffer(EGL_DEFAULT_DISPLAY, 16, 16));
+	assert(presenter.fillSurface(surface, gRegion(eRect(1, 0, 1, 1)), gRGB(10, 20, 30, 40)));
+	assert(pixels[0] == 0xff010203 && pixels[1] == 0xd70a141e);
+	assert(pixels[2] == 0x40445566 && pixels[3] == 0x00778899);
+	pixels[0] = 0xffaabbcc;
+	assert(presenter.fillSurface(surface, gRegion(eRect(1, 1, 1, 1)), gRGB(255, 0, 0)));
+	assert(pixels[0] == 0xffaabbcc && pixels[3] == 0xffff0000);
+	assert(presenter.present(surface));
+	uint8_t pixel[4] = {};
+	glReadPixels(2, 13, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+	assert(glGetError() == GL_NO_ERROR);
+	assert(pixel[0] == 0xaa && pixel[1] == 0xbb && pixel[2] == 0xcc && pixel[3] == 0xff);
+	assert(!presenter.fillSurface(surface, gRegion(eRect(2, 1, 1, 1)), gRGB(0, 0, 0)));
+	assert(pixels[0] == 0xffaabbcc && pixels[3] == 0xffff0000);
 	assert(presenter.stop());
 }
 }
@@ -137,5 +160,6 @@ void testEglPresenter(gRC &rc)
 		assert(presenter.stop());
 		assert(gles::version == 0);
 		testScaledSurface(presenter);
+		testGPUFill(presenter);
 	});
 }

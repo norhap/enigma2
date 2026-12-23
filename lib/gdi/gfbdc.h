@@ -47,6 +47,7 @@ public:
 #ifdef ENABLE_GLES_SHADERS
 class gEGLDC;
 class gEGLTrialNotifier;
+class gEGLTrialStopSignal;
 class INativeWindowProvider;
 
 enum class EGLFramebufferTrialStartResult
@@ -66,6 +67,7 @@ bool getEGLFramebufferAutoInitSize(eSize &size);
 // teardown, and satisfy createSupervisedSoftwareDC's lifetime requirements.
 // The output must be empty and remains unchanged on failure.
 bool createEGLFramebufferTrialDC(gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out);
+bool createEGLFramebufferDirectDC(gEGLTrialStopSignal &stopSignal, ePtr<gEGLDC> &out);
 // Serialized startup only, after independently establishing safe display
 // ownership. Once preparation succeeds, out retains the candidate for every
 // result, including failure. Keep the candidate, provider, controller and
@@ -75,6 +77,8 @@ bool createEGLFramebufferTrialDC(gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out)
 // stopAsMain() only applies after successful main registration.
 EGLFramebufferTrialStartResult startEGLFramebufferTrial(gRC &rc, INativeWindowProvider &provider,
 	gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out);
+EGLFramebufferTrialStartResult startEGLFramebufferDirect(gRC &rc, INativeWindowProvider &provider,
+	gEGLTrialStopSignal &stopSignal, ePtr<gEGLDC> &out);
 #endif
 #endif
 #ifdef HAVE_OSDANIMATION

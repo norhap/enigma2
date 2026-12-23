@@ -4,6 +4,7 @@
 #include <lib/base/eerror.h>
 
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <utility>
@@ -63,6 +64,28 @@ bool gEGLDC::createSupervisedSoftwareDC(const eSize &size, gEGLTrialNotifier &no
 		!dc->setPresentationFailureObserver([&notifier]() { notifier.notifyFatal(); }) ||
 		!dc->setResolutionFailureObserver([&notifier]() { notifier.notifyFatal(); }) ||
 		!dc->setSuspendOnPresentationFailure(true))
+		return false;
+	dc->m_scaleSoftwareResolution = scaleSoftwareResolution;
+	out = dc;
+	return true;
+}
+
+bool gEGLDC::createDirectSoftwareDC(const eSize &size, gEGLTrialStopSignal &stopSignal,
+	ePtr<gEGLDC> &out, bool scaleSoftwareResolution)
+{
+	if (out || stopSignal.fd() < 0) {
+		eWarning("[gEGLDC] direct software DC requires an empty output and a stop signal");
+		return false;
+	}
+	ePtr<gEGLDC> dc;
+	if (!createSoftwareDC(size, dc))
+		return false;
+	if (!dc->setPresentationFailureObserver([&stopSignal]() { stopSignal.requestOrExit(); }) ||
+		!dc->setResolutionFailureObserver([&stopSignal]() { stopSignal.requestOrExit(); }) ||
+		!dc->setSuspendOnPresentationFailure(true))
+		return false;
+	const char *gpuFill = std::getenv("E2EGL_GPU_FILL");
+	if (gpuFill && std::strcmp(gpuFill, "1") == 0 && !dc->setExperimentalGPUFill(true))
 		return false;
 	dc->m_scaleSoftwareResolution = scaleSoftwareResolution;
 	out = dc;
@@ -144,6 +167,16 @@ bool gEGLDC::setSuspendOnPresentationFailure(bool enabled)
 		return false;
 	}
 	m_suspendOnPresentationFailure = enabled;
+	return true;
+}
+
+bool gEGLDC::setExperimentalGPUFill(bool enabled)
+{
+	if (m_active || m_framebufferHandover || m_teletextState != TeletextState::idle) {
+		eWarning("[gEGLDC] cannot change GPU fill while active");
+		return false;
+	}
+	m_gpuFillEnabled = enabled;
 	return true;
 }
 
@@ -445,7 +478,7 @@ bool gEGLDC::suspendForTeletext()
 	if (!stop()) {
 		m_teletextState = TeletextState::failed;
 		eWarning("[gEGLDC] teletext suspension failed");
-		if (m_teletextTrialApproved)
+		if (m_presentationFailureObserver && (m_teletextTrialApproved || !m_readinessObserver))
 			m_presentationFailureObserver();
 		return false;
 	}
@@ -463,7 +496,7 @@ bool gEGLDC::resumeAfterTeletext(bool framebufferRestored)
 	if (!framebufferRestored) {
 		m_teletextState = TeletextState::failed;
 		eWarning("[gEGLDC] framebuffer access or restoration is uncertain; EGL remains stopped");
-		if (m_teletextTrialApproved)
+		if (m_presentationFailureObserver && (m_teletextTrialApproved || !m_readinessObserver))
 			m_presentationFailureObserver();
 		return false;
 	}
@@ -473,7 +506,7 @@ bool gEGLDC::resumeAfterTeletext(bool framebufferRestored)
 		usingFallback()) {
 		m_teletextState = TeletextState::failed;
 		eWarning("[gEGLDC] graphics restart after teletext failed");
-		if (m_teletextTrialApproved)
+		if (m_presentationFailureObserver && (m_teletextTrialApproved || !m_readinessObserver))
 			m_presentationFailureObserver();
 		return false;
 	}
@@ -538,6 +571,34 @@ void gEGLDC::exec(const gOpcode *opcode)
 		return;
 	default:
 		break;
+	}
+	if (m_gpuFillEnabled && !m_presenter.usingFallback() &&
+		(opcode->opcode == gOpcode::fill || opcode->opcode == gOpcode::fillRegion ||
+		 opcode->opcode == gOpcode::clear)) {
+		gRegion clip = m_current_clip;
+		if (opcode->opcode == gOpcode::fill) {
+			eRect area = opcode->parm.fill->area;
+			area.moveBy(m_current_offset);
+			clip &= area;
+		} else if (opcode->opcode == gOpcode::fillRegion) {
+			gRegion area = opcode->parm.fillRegion->region;
+			area.moveBy(m_current_offset);
+			clip &= area;
+		}
+		const gRGB &color = opcode->opcode == gOpcode::clear ? m_background_color_rgb : m_foreground_color_rgb;
+		if (clip.rects.empty()) {
+			discardOpcode(opcode);
+			return;
+		}
+		if (m_presenter.fillSurface(*m_surface, clip, color)) {
+			++m_gpuFillCount;
+			if (m_gpuFillCount == 1)
+				eWarning("[gEGLDC] experimental GLES fills active with CPU readback");
+			discardOpcode(opcode);
+			return;
+		}
+		m_gpuFillEnabled = false;
+		eWarning("[gEGLDC] GLES fill failed; continuing with software drawing");
 	}
 	const bool flush = opcode->opcode == gOpcode::flush;
 	gDC::exec(opcode);
