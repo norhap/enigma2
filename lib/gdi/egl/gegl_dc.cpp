@@ -17,21 +17,31 @@ bool validSoftwareSize(int width, int height)
 		height <= std::numeric_limits<int>::max() / (width * 4);
 }
 
-bool independentTextureSource(const gUnmanagedSurface &source, const gUnmanagedSurface &target)
+bool disjointFromSurface(const void *data, uintptr_t bytes, const gUnmanagedSurface &target)
 {
-	if (!source.data || source.data_phys || source.bpp != 32 || source.bypp != 4 ||
-		source.x <= 0 || source.y <= 0 || source.stride <= 0 ||
-		source.x > source.stride / 4 || source.stride % 4 ||
-		reinterpret_cast<uintptr_t>(source.data) % alignof(uint32_t) ||
-		source.y > std::numeric_limits<int>::max() / source.stride)
-		return false;
-	const uintptr_t sourceBegin = reinterpret_cast<uintptr_t>(source.data);
+	const uintptr_t begin = reinterpret_cast<uintptr_t>(data);
 	const uintptr_t targetBegin = reinterpret_cast<uintptr_t>(target.data);
-	const uintptr_t sourceBytes = static_cast<uintptr_t>(source.y) * source.stride;
 	const uintptr_t targetBytes = static_cast<uintptr_t>(target.y) * target.stride;
 	const uintptr_t limit = std::numeric_limits<uintptr_t>::max();
-	return sourceBytes <= limit - sourceBegin && targetBytes <= limit - targetBegin &&
-		(sourceBegin + sourceBytes <= targetBegin || targetBegin + targetBytes <= sourceBegin);
+	return bytes <= limit - begin && targetBytes <= limit - targetBegin &&
+		(begin + bytes <= targetBegin || targetBegin + targetBytes <= begin);
+}
+
+bool independentTextureSource(const gUnmanagedSurface &source, const gUnmanagedSurface &target)
+{
+	const int bypp = source.bpp == 32 ? 4 : source.bpp == 8 ? 1 : 0;
+	if (!source.data || source.data_phys || !bypp || source.bypp != bypp ||
+		source.x <= 0 || source.y <= 0 || source.stride <= 0 ||
+		source.x > source.stride / bypp ||
+		(bypp == 4 && (source.stride % 4 || reinterpret_cast<uintptr_t>(source.data) % alignof(uint32_t))) ||
+		(source.bpp == 8 && source.clut.data && (source.clut.colors < 0 || source.clut.colors > 256)) ||
+		source.y > std::numeric_limits<int>::max() / source.stride)
+		return false;
+	const uintptr_t sourceBytes = static_cast<uintptr_t>(source.y) * source.stride;
+	if (!disjointFromSurface(source.data, sourceBytes, target))
+		return false;
+	return source.bpp != 8 || !source.clut.data || !source.clut.colors ||
+		disjointFromSurface(source.clut.data, static_cast<uintptr_t>(source.clut.colors) * sizeof(gRGB), target);
 }
 }
 

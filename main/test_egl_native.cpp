@@ -1572,6 +1572,120 @@ void testAlignedTextureBlits(gRC &rc)
 	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
 }
 
+void testIndexedTextureBlits(gRC &rc)
+{
+	gAccel accel;
+	gEGLTrialStopSignal signal;
+	assert(signal.init());
+	ePtr<gEGLDC> dc;
+	assert(gEGLDC::createDirectSoftwareDC(eSize(16, 16), signal, dc, true));
+	assert(dc->setExperimentalTextureScene(true));
+	X11TestWindow window;
+	assert(dc->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
+	ePtr<gPixmap> target;
+	assert(dc->getPixmap(target) == 0);
+	ePtr<gPixmap> expected = new gPixmap(eSize(16, 16), 32, gPixmap::accelNever);
+	ePtr<gPixmap> source = new gPixmap(eSize(3, 2), 8, gPixmap::accelNever);
+	const uint8_t indices[] = {0, 1, 2, 3, 4, 255};
+	std::memcpy(source->surface->data, indices, sizeof(indices));
+	gRGB *palette = new gRGB[4]{gRGB(0x10, 0x20, 0x30, 255), gRGB(0x40, 0x50, 0x60, 128),
+		gRGB(0x70, 0x80, 0x90, 127), gRGB(0xa0, 0xb0, 0xc0, 0)};
+	source->surface->clut.data = palette;
+	source->surface->clut.colors = 4;
+	source->surface->transparent = true;
+	rc.invoke([&]() {
+		auto *pixels = static_cast<uint32_t *>(target->surface->data);
+		auto *reference = static_cast<uint32_t *>(expected->surface->data);
+		std::fill(pixels, pixels + 16 * 16, 0xff112233);
+		std::fill(reference, reference + 16 * 16, 0xff112233);
+		const gRegion whole(eRect(0, 0, 16, 16));
+		gOpcode clip = {};
+		clip.opcode = gOpcode::setClip;
+		clip.parm.clip = new gOpcode::para::psetClip;
+		clip.parm.clip->region = whole;
+		dc->exec(&clip);
+
+		auto blit = [&](int x, int y, const eRect &blitClip, int flags) {
+			const eRect position(x, y, 0, 0);
+			gRegion refClip = whole;
+			if (blitClip.valid())
+				refClip &= blitClip;
+			const int refFlags = source->surface->transparent ? flags :
+				flags & ~(gPixmap::blitAlphaTest | gPixmap::blitAlphaBlend);
+			expected->blit(*source, position, refClip, 0, 0, refFlags);
+			gOpcode op = {};
+			op.opcode = gOpcode::blit;
+			op.parm.blit = new gOpcode::para::pblit;
+			source->AddRef();
+			op.parm.blit->pixmap = source;
+			op.parm.blit->position = position;
+			op.parm.blit->clip = blitClip;
+			op.parm.blit->flags = flags;
+			dc->exec(&op);
+		};
+		blit(1, 1, eRect(), gPixmap::blitAlphaTest);
+		blit(5, 1, eRect(6, 1, 2, 2), 0);
+		source->surface->clut.colors = 2;
+		blit(9, 1, eRect(), gPixmap::blitAlphaTest | gPixmap::blitAlphaBlend);
+		source->surface->clut.colors = 0;
+		blit(1, 5, eRect(), gPixmap::blitAlphaTest);
+		source->surface->clut.data = nullptr;
+		blit(5, 5, eRect(), gPixmap::blitAlphaTest);
+		source->surface->clut.data = palette;
+		source->surface->clut.colors = 4;
+		source->surface->transparent = false;
+		blit(9, 5, eRect(), gPixmap::blitAlphaBlend);
+		assert(dc->textureBlitCount() == 6);
+		source->surface->transparent = true;
+		blit(1, 9, eRect(), gPixmap::blitAlphaBlend);
+		assert(dc->textureBlitCount() == 6);
+		for (int i = 0; i < 16 * 16; ++i)
+			assert(pixels[i] == reference[i]);
+
+		gUnmanagedSurface aliasSurface(2, 2, 8);
+		aliasSurface.data = pixels;
+		aliasSurface.transparent = false;
+		ePtr<gPixmap> alias = new gPixmap(&aliasSurface);
+		const eRect aliasPosition(12, 12, 0, 0);
+		expected->blit(*alias, aliasPosition, whole, 0, 0, 0);
+		gOpcode op = {};
+		op.opcode = gOpcode::blit;
+		op.parm.blit = new gOpcode::para::pblit;
+		alias->AddRef();
+		op.parm.blit->pixmap = alias;
+		op.parm.blit->position = aliasPosition;
+		op.parm.blit->clip = eRect();
+		op.parm.blit->flags = 0;
+		dc->exec(&op);
+		assert(dc->textureBlitCount() == 6);
+		for (int i = 0; i < 16 * 16; ++i)
+			assert(pixels[i] == reference[i]);
+
+		uint8_t paletteIndices[] = {0, 0, 0, 0};
+		gUnmanagedSurface paletteAliasSurface(2, 2, 8);
+		paletteAliasSurface.data = paletteIndices;
+		paletteAliasSurface.clut.data = reinterpret_cast<gRGB *>(pixels);
+		paletteAliasSurface.clut.colors = 1;
+		paletteAliasSurface.transparent = false;
+		ePtr<gPixmap> paletteAlias = new gPixmap(&paletteAliasSurface);
+		const eRect palettePosition(12, 9, 0, 0);
+		expected->blit(*paletteAlias, palettePosition, whole, 0, 0, 0);
+		gOpcode paletteOp = {};
+		paletteOp.opcode = gOpcode::blit;
+		paletteOp.parm.blit = new gOpcode::para::pblit;
+		paletteAlias->AddRef();
+		paletteOp.parm.blit->pixmap = paletteAlias;
+		paletteOp.parm.blit->position = palettePosition;
+		paletteOp.parm.blit->clip = eRect();
+		paletteOp.parm.blit->flags = 0;
+		dc->exec(&paletteOp);
+		assert(dc->textureBlitCount() == 6);
+		for (int i = 0; i < 16 * 16; ++i)
+			assert(pixels[i] == reference[i]);
+	});
+	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+}
+
 void testInitializedFramebufferWithEgl(gRC &rc)
 {
 	Display *anchor = XOpenDisplay(nullptr);
@@ -1589,6 +1703,7 @@ void testInitializedFramebufferWithEgl(gRC &rc)
 	testExplicitTextureClip(rc);
 	testOpaqueTextureFlags(rc);
 	testAlignedTextureBlits(rc);
+	testIndexedTextureBlits(rc);
 	{
 		eSize size;
 		assert(getIsolatedEGLFramebufferAutoInitSize(size) && size == eSize(720, 576));

@@ -26,6 +26,21 @@ bool validSceneSurface(const gUnmanagedSurface &surface)
 		(height - 1) <= (limit - width * 4) / stride;
 }
 
+bool validSceneBlitSource(const gUnmanagedSurface &surface)
+{
+	if (surface.bpp != 8)
+		return validSceneSurface(surface);
+	if (!surface.data || surface.bypp != 1 || surface.x <= 0 || surface.y <= 0 ||
+		surface.stride < surface.x ||
+		(surface.clut.data && (surface.clut.colors < 0 || surface.clut.colors > 256)))
+		return false;
+	const size_t width = static_cast<size_t>(surface.x);
+	const size_t height = static_cast<size_t>(surface.y);
+	const size_t limit = static_cast<size_t>(std::numeric_limits<std::ptrdiff_t>::max());
+	return height <= limit / width / 4 &&
+		(height - 1) <= (limit - width) / static_cast<size_t>(surface.stride);
+}
+
 bool sceneRegionBytes(const gRegion &clip, int width, int height, size_t &bytes)
 {
 	bytes = 0;
@@ -239,7 +254,7 @@ bool gEGLRenderer::fillScene(const gRegion &clip, const gRGB &color)
 
 bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip, bool alphaTest)
 {
-	if (!currentContext("blitScene") || !m_sceneValid || !validSceneSurface(source)) {
+	if (!currentContext("blitScene") || !m_sceneValid || !validSceneBlitSource(source)) {
 		eWarning("[gEGLRenderer] invalid scene blit");
 		return false;
 	}
@@ -272,7 +287,7 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 	const GLuint texture = uploadSurfaceTexture(source);
 	if (!texture)
 		return false;
-	if (alphaTest) {
+	if (alphaTest || source.bpp == 8) {
 		GLint previousTexture = 0;
 		glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture);
 		glBindTexture(GL_TEXTURE_2D, texture);
@@ -299,7 +314,8 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 		if (!rect.empty()) {
 			glScissor(rect.left(), rect.top(), rect.width(), rect.height());
 			success = m_shader.drawTexture(x, y, source.x, source.y, texture, 1.0f, 0.0f, 0,
-				0.0f, 0.0f, 1.0f, 1.0f, alphaTest ? gTextureShader::alphaTestNonZero : gTextureShader::alphaTestOff);
+				0.0f, 0.0f, 1.0f, 1.0f, gTextureShader::alphaTestMode(alphaTest, false, source.bpp == 8),
+				source.bpp == 8 && !source.clut.data);
 		}
 	}
 	m_shader.setResolution(m_outputWidth, m_outputHeight);
