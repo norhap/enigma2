@@ -1225,6 +1225,92 @@ void testExperimentalGPUFill(gRC &rc)
 	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
 }
 
+void testExperimentalTextureScene(gRC &rc)
+{
+	gAccel accel;
+	gEGLTrialStopSignal signal;
+	assert(signal.init());
+	ePtr<gEGLDC> dc;
+	assert(gEGLDC::createDirectSoftwareDC(eSize(16, 16), signal, dc, true));
+	assert(dc->setExperimentalTextureScene(true));
+	X11TestWindow window;
+	assert(dc->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
+	assert(!dc->setExperimentalTextureScene(false));
+	ePtr<gPixmap> target;
+	assert(dc->getPixmap(target) == 0);
+	ePtr<gPixmap> source = new gPixmap(eSize(2, 2), 32, gPixmap::accelNever);
+	auto *sourcePixels = static_cast<uint32_t *>(source->surface->data);
+	sourcePixels[0] = 0xff102030;
+	sourcePixels[1] = 0xff405060;
+	sourcePixels[2] = 0xff708090;
+	sourcePixels[3] = 0xffa0b0c0;
+	{
+		gPainter painter(dc);
+		painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+		painter.blit(source, ePoint(-1, 0));
+		painter.blit(source, ePoint(2, 2));
+		painter.flush();
+	}
+	rc.invoke([&]() {
+		const auto *pixels = static_cast<const uint32_t *>(target->surface->data);
+		assert(dc->textureBlitCount() == 2 && dc->isPresentingEGL());
+		assert(pixels[0] == sourcePixels[1] && pixels[16] == sourcePixels[3]);
+		assert(pixels[2 * 16 + 2] == sourcePixels[0]);
+	});
+	{
+		gPainter painter(dc);
+		painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+		painter.blit(source, ePoint(5, 5));
+		painter.setForegroundColor(gRGB(0, 255, 0));
+		painter.fill(eRect(6, 6, 1, 1));
+		painter.flush();
+	}
+	rc.invoke([&]() {
+		const auto *pixels = static_cast<const uint32_t *>(target->surface->data);
+		assert(dc->textureBlitCount() == 3 && pixels[5 * 16 + 5] == sourcePixels[0]);
+		assert(pixels[6 * 16 + 6] == 0xff00ff00);
+	});
+	{
+		gPainter painter(dc);
+		painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+		painter.blit(source, ePoint(8, 8));
+		rc.invoke([&]() {
+			auto *pixels = static_cast<uint32_t *>(target->surface->data);
+			assert(dc->textureBlitCount() == 4 && pixels[8 * 16 + 8] == sourcePixels[0]);
+			pixels[0] = 0xff123456;
+		});
+		painter.flush();
+	}
+	rc.invoke([&]() {
+		const auto *pixels = static_cast<const uint32_t *>(target->surface->data);
+		assert(pixels[0] == 0xff123456 && dc->isPresentingEGL());
+		assert(dc->suspendForTeletext());
+		assert(dc->resumeAfterTeletext(true));
+	});
+	{
+		gPainter painter(dc);
+		painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+		painter.blit(source, ePoint(10, 10));
+		painter.flush();
+	}
+	rc.invoke([&]() {
+		assert(dc->textureBlitCount() == 5 && dc->isPresentingEGL());
+		glEnable(0);
+	});
+	{
+		gPainter painter(dc);
+		painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+		painter.blit(source, ePoint(12, 12));
+		painter.flush();
+	}
+	rc.invoke([&]() {
+		const auto *pixels = static_cast<const uint32_t *>(target->surface->data);
+		assert(dc->textureBlitCount() == 5 && pixels[12 * 16 + 12] == sourcePixels[0]);
+		assert(dc->isPresentingEGL());
+	});
+	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+}
+
 void testInitializedFramebufferWithEgl(gRC &rc)
 {
 	Display *anchor = XOpenDisplay(nullptr);
@@ -1238,6 +1324,7 @@ void testInitializedFramebufferWithEgl(gRC &rc)
 	testVisualTeletextWrapper(rc, pixmap, pixels, true);
 	testScaledSoftwareResolution(rc);
 	testExperimentalGPUFill(rc);
+	testExperimentalTextureScene(rc);
 	{
 		eSize size;
 		assert(getIsolatedEGLFramebufferAutoInitSize(size) && size == eSize(720, 576));

@@ -35,6 +35,10 @@ class gEGLDC : public gMainDC
 	bool m_presentationFailureSuspended = false;
 	bool m_gpuFillEnabled = false;
 	std::uint64_t m_gpuFillCount = 0;
+	bool m_textureSceneEnabled = false;
+	bool m_textureBatchPending = false;
+	gRegion m_textureDirty;
+	std::uint64_t m_textureBlitCount = 0;
 	std::thread::id m_owner;
 	std::thread::id m_mainRegistrationOwner;
 	INativeWindowProvider *m_mainRegistrationProvider = nullptr;
@@ -55,6 +59,8 @@ class gEGLDC : public gMainDC
 	void suspendDrawing();
 	void resumeDrawing();
 	void reportReadiness(bool ready);
+	void reportTextureFailure();
+	bool syncTextureBatch();
 
 public:
 	enum class MainStartResult { selected, mainPresent, invalidState, failedStopped, cleanupPending };
@@ -98,8 +104,14 @@ public:
 	// Opt in before startup. A failed GLES fill is logged and disables this
 	// path; that command and subsequent drawing use the CPU surface.
 	bool setExperimentalGPUFill(bool enabled);
+	// Opt in before startup; only unscaled, unblended software 32-bit sources
+	// are drawn into the retained GLES scene.
+	bool setExperimentalTextureScene(bool enabled);
 	// Read only on the render thread.
 	std::uint64_t gpuFillCount() const { return m_gpuFillCount; }
+	std::uint64_t textureBlitCount() const { return m_textureBlitCount; }
+	// Synchronize before a render-thread callback accesses the CPU pixmap.
+	bool syncForExternalAccess();
 	void setResolution(int width, int height, int bpp = 32) override;
 	// Render thread only, after successful EGL startup and before exposing the
 	// main DC to other threads. The caller must serialize backend selection.

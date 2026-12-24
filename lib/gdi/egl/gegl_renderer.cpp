@@ -239,9 +239,7 @@ bool gEGLRenderer::fillScene(const gRegion &clip, const gRGB &color)
 
 bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip)
 {
-	if (!currentContext("blitScene") || !m_sceneValid || !validSceneSurface(source) ||
-		x < 0 || y < 0 || source.x > m_sceneWidth || source.y > m_sceneHeight ||
-		x > m_sceneWidth - source.x || y > m_sceneHeight - source.y) {
+	if (!currentContext("blitScene") || !m_sceneValid || !validSceneSurface(source)) {
 		eWarning("[gEGLRenderer] invalid scene blit");
 		return false;
 	}
@@ -250,7 +248,8 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 		eWarning("[gEGLRenderer] invalid scene blit region");
 		return false;
 	}
-	if (!bytes)
+	if (!bytes || static_cast<int64_t>(x) + source.x <= 0 ||
+		static_cast<int64_t>(y) + source.y <= 0 || x >= m_sceneWidth || y >= m_sceneHeight)
 		return true;
 	GLint framebuffer = 0, viewport[4] = {}, scissor[4] = {};
 	GLboolean colorMask[4] = {};

@@ -75,13 +75,18 @@ bool gEGLPresenter::startRenderer(int width, int height)
 	return true;
 }
 
-bool gEGLPresenter::present(const gUnmanagedSurface &surface)
+bool gEGLPresenter::prepareSceneOperation(const char *operation)
 {
-	if (!m_active || !m_rendererReady) {
-		eWarning("[gEGLPresenter] cannot present before startup");
+	if (!m_active || !m_rendererReady || !onOwnerThread(operation) || !m_context.makeCurrent()) {
+		eWarning("[gEGLPresenter] %s requires an active owning context", operation);
 		return false;
 	}
-	if (!onOwnerThread("present") || !m_context.makeCurrent())
+	return true;
+}
+
+bool gEGLPresenter::preparePresentation(const char *operation)
+{
+	if (!prepareSceneOperation(operation))
 		return false;
 	glViewport(0, 0, m_width, m_height);
 	glDisable(GL_BLEND);
@@ -91,8 +96,57 @@ bool gEGLPresenter::present(const gUnmanagedSurface &surface)
 		eWarning("[gEGLPresenter] failed to prepare presentation: 0x%x", error);
 		return false;
 	}
+	return true;
+}
+
+bool gEGLPresenter::present(const gUnmanagedSurface &surface)
+{
+	if (!preparePresentation("present"))
+		return false;
 	if (!m_renderer.drawSurface(surface, 0, 0, m_width, m_height)) {
 		eWarning("[gEGLPresenter] surface drawing failed");
+		return false;
+	}
+	return m_context.swapBuffers();
+}
+
+bool gEGLPresenter::resetScene(const gUnmanagedSurface &surface)
+{
+	if (!prepareSceneOperation("resetScene"))
+		return false;
+	if (m_sceneWidth && !m_renderer.destroyScene()) {
+		m_sceneWidth = m_sceneHeight = 0;
+		return false;
+	}
+	m_sceneWidth = m_sceneHeight = 0;
+	if (!m_renderer.createScene(surface))
+		return false;
+	m_sceneWidth = surface.x;
+	m_sceneHeight = surface.y;
+	return true;
+}
+
+bool gEGLPresenter::updateScene(const gUnmanagedSurface &surface, const gRegion &clip)
+{
+	return prepareSceneOperation("updateScene") && m_renderer.updateScene(surface, clip);
+}
+
+bool gEGLPresenter::blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip)
+{
+	return prepareSceneOperation("blitScene") && m_renderer.blitScene(source, x, y, clip);
+}
+
+bool gEGLPresenter::readScene(gUnmanagedSurface &surface, const gRegion &clip)
+{
+	return prepareSceneOperation("readScene") && m_renderer.readScene(surface, clip);
+}
+
+bool gEGLPresenter::presentScene()
+{
+	if (!preparePresentation("presentScene"))
+		return false;
+	if (!m_renderer.drawScene(0, 0, m_width, m_height)) {
+		eWarning("[gEGLPresenter] scene drawing failed");
 		return false;
 	}
 	return m_context.swapBuffers();

@@ -124,7 +124,6 @@ void testRetainedScene(gEGLRenderer &renderer)
 	uint32_t patchPixels[] = {0x00112233, 0x80445566, 0xff778899, 0x4099aabb};
 	gUnmanagedSurface patch(2, 2, 32);
 	patch.data = patchPixels;
-	assert(!renderer.blitScene(patch, 2, 0, gRegion(eRect(0, 0, 3, 2))));
 	assert(!renderer.blitScene(patch, 0, 0, outside));
 	glEnable(static_cast<GLenum>(0xffffffff));
 	assert(!renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 2, 2))));
@@ -167,6 +166,19 @@ void testRetainedScene(gEGLRenderer &renderer)
 	glViewport(0, 0, 16, 16);
 	assert(renderer.drawScene(8, 8, 3, 2));
 	checkPixel(9, 8, 0x11, 0x22, 0x33, 0x00);
+	const gRegion whole(eRect(0, 0, 3, 2));
+	assert(renderer.blitScene(patch, -1, 0, whole));
+	assert(renderer.readScene(output));
+	assert(outputPixels[0] == patchPixels[1] && outputPixels[4] == patchPixels[3]);
+	assert(renderer.blitScene(patch, 2, 1, whole));
+	assert(renderer.readScene(output));
+	assert(outputPixels[6] == patchPixels[0]);
+	assert(renderer.blitScene(patch, 0, -1, whole));
+	assert(renderer.readScene(output));
+	assert(outputPixels[0] == patchPixels[2] && outputPixels[1] == patchPixels[3]);
+	assert(renderer.blitScene(patch, 4, 0, whole));
+	assert(renderer.readScene(output));
+	assert(outputPixels[0] == patchPixels[2] && outputPixels[6] == patchPixels[0]);
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 	glPixelStorei(GL_PACK_ALIGNMENT, 4);
 	glDeleteTextures(1, &sentinel);

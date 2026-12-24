@@ -60,6 +60,18 @@ bool gEGLFallbackPresenter::presentFallback(const gUnmanagedSurface &surface)
 bool gEGLFallbackPresenter::present(const gUnmanagedSurface &surface, const std::function<void()> &onEglFailure,
 	bool fallbackAfterEglFailure)
 {
+	return presentImpl(surface, onEglFailure, fallbackAfterEglFailure, false);
+}
+
+bool gEGLFallbackPresenter::presentScene(const gUnmanagedSurface &surface, const std::function<void()> &onEglFailure,
+	bool fallbackAfterEglFailure)
+{
+	return presentImpl(surface, onEglFailure, fallbackAfterEglFailure, true);
+}
+
+bool gEGLFallbackPresenter::presentImpl(const gUnmanagedSurface &surface, const std::function<void()> &onEglFailure,
+	bool fallbackAfterEglFailure, bool retainedScene)
+{
 	if (m_state == State::idle) {
 		eWarning("[gEGLFallbackPresenter] cannot present before startup");
 		return false;
@@ -76,7 +88,7 @@ bool gEGLFallbackPresenter::present(const gUnmanagedSurface &surface, const std:
 		m_state = State::transition;
 		return false;
 	}
-	if (m_presenter.present(surface))
+	if (retainedScene ? m_presenter.presentScene() : m_presenter.present(surface))
 		return true;
 	if (onEglFailure)
 		onEglFailure();
@@ -87,6 +99,33 @@ bool gEGLFallbackPresenter::present(const gUnmanagedSurface &surface, const std:
 	}
 	eWarning("[gEGLFallbackPresenter] EGL presentation failed; attempting fallback");
 	return retryFallback(surface);
+}
+
+bool gEGLFallbackPresenter::resetScene(const gUnmanagedSurface &surface)
+{
+	if (m_state != State::egl || !onOwnerThread("resetScene")) {
+		eWarning("[gEGLFallbackPresenter] scene reset requires an active EGL presenter");
+		return false;
+	}
+	return m_presenter.resetScene(surface);
+}
+
+bool gEGLFallbackPresenter::blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip)
+{
+	if (m_state != State::egl || !onOwnerThread("blitScene")) {
+		eWarning("[gEGLFallbackPresenter] scene blit requires an active EGL presenter");
+		return false;
+	}
+	return m_presenter.blitScene(source, x, y, clip);
+}
+
+bool gEGLFallbackPresenter::readScene(gUnmanagedSurface &surface, const gRegion &clip)
+{
+	if (m_state != State::egl || !onOwnerThread("readScene")) {
+		eWarning("[gEGLFallbackPresenter] scene readback requires an active EGL presenter");
+		return false;
+	}
+	return m_presenter.readScene(surface, clip);
 }
 
 bool gEGLFallbackPresenter::retryFallback(const gUnmanagedSurface &surface)

@@ -16,6 +16,23 @@ bool validSoftwareSize(int width, int height)
 	return width > 0 && height > 0 && width <= std::numeric_limits<int>::max() / 4 &&
 		height <= std::numeric_limits<int>::max() / (width * 4);
 }
+
+bool independentTextureSource(const gUnmanagedSurface &source, const gUnmanagedSurface &target)
+{
+	if (!source.data || source.data_phys || source.bpp != 32 || source.bypp != 4 ||
+		source.x <= 0 || source.y <= 0 || source.stride <= 0 ||
+		source.x > source.stride / 4 || source.stride % 4 ||
+		reinterpret_cast<uintptr_t>(source.data) % alignof(uint32_t) ||
+		source.y > std::numeric_limits<int>::max() / source.stride)
+		return false;
+	const uintptr_t sourceBegin = reinterpret_cast<uintptr_t>(source.data);
+	const uintptr_t targetBegin = reinterpret_cast<uintptr_t>(target.data);
+	const uintptr_t sourceBytes = static_cast<uintptr_t>(source.y) * source.stride;
+	const uintptr_t targetBytes = static_cast<uintptr_t>(target.y) * target.stride;
+	const uintptr_t limit = std::numeric_limits<uintptr_t>::max();
+	return sourceBytes <= limit - sourceBegin && targetBytes <= limit - targetBegin &&
+		(sourceBegin + sourceBytes <= targetBegin || targetBegin + targetBytes <= sourceBegin);
+}
 }
 
 gEGLDC::gEGLDC(gPixmap *pixmap) : gMainDC(pixmap, false)
@@ -87,6 +104,15 @@ bool gEGLDC::createDirectSoftwareDC(const eSize &size, gEGLTrialStopSignal &stop
 	const char *gpuFill = std::getenv("E2EGL_GPU_FILL");
 	if (gpuFill && std::strcmp(gpuFill, "1") == 0 && !dc->setExperimentalGPUFill(true))
 		return false;
+	const char *textureScene = std::getenv("E2EGL_TEXTURE_SCENE");
+	if (textureScene && *textureScene) {
+		if (std::strcmp(textureScene, "0") != 0 && std::strcmp(textureScene, "1") != 0) {
+			eWarning("[gEGLDC] invalid E2EGL_TEXTURE_SCENE value");
+			return false;
+		}
+		if (std::strcmp(textureScene, "1") == 0 && !dc->setExperimentalTextureScene(true))
+			return false;
+	}
 	dc->m_scaleSoftwareResolution = scaleSoftwareResolution;
 	out = dc;
 	return true;
@@ -178,6 +204,51 @@ bool gEGLDC::setExperimentalGPUFill(bool enabled)
 	}
 	m_gpuFillEnabled = enabled;
 	return true;
+}
+
+bool gEGLDC::setExperimentalTextureScene(bool enabled)
+{
+	if (m_active || m_framebufferHandover || m_teletextState != TeletextState::idle) {
+		eWarning("[gEGLDC] cannot change texture scene while active");
+		return false;
+	}
+	m_textureSceneEnabled = enabled;
+	return true;
+}
+
+void gEGLDC::reportTextureFailure()
+{
+	if (m_presentationFailureSuspended)
+		return;
+	eWarning("[gEGLDC] retained texture scene failed; drawing suspended");
+	m_presentationState.store(PresentationState::unavailable);
+	m_presentationFailureSuspended = true;
+	reportReadiness(false);
+	suspendDrawing();
+	if (m_presentationFailureObserver)
+		m_presentationFailureObserver();
+}
+
+bool gEGLDC::syncTextureBatch()
+{
+	if (!m_textureBatchPending)
+		return true;
+	if (!matchesSurface() || !m_presenter.readScene(*m_surface, m_textureDirty)) {
+		reportTextureFailure();
+		return false;
+	}
+	m_textureDirty = gRegion();
+	m_textureBatchPending = false;
+	return true;
+}
+
+bool gEGLDC::syncForExternalAccess()
+{
+	if (!m_textureBatchPending)
+		return true;
+	if (!onOwnerThread("syncForExternalAccess"))
+		return false;
+	return syncTextureBatch();
 }
 
 void gEGLDC::setResolution(int width, int height, int bpp)
@@ -331,6 +402,8 @@ bool gEGLDC::requestFixedResolution(int width, int height, int bpp)
 		eWarning("[gEGLDC] cannot request resolution without an active, usable DC");
 		return false;
 	}
+	if (!syncTextureBatch())
+		return false;
 	if (width == m_width && height == m_height && bpp == 32 && matchesSurface())
 		return true;
 	if (m_scaleSoftwareResolution && bpp == 32 && validSoftwareSize(width, height) &&
@@ -403,6 +476,8 @@ bool gEGLDC::stop()
 	if (!m_active)
 		return true;
 	if (!onOwnerThread("stop"))
+		return false;
+	if (!syncTextureBatch())
 		return false;
 	m_presentationState.store(PresentationState::unavailable);
 	reportReadiness(false);
@@ -542,6 +617,49 @@ void gEGLDC::exec(const gOpcode *opcode)
 		discardOpcode(opcode);
 		return;
 	}
+	if (m_textureSceneEnabled && m_mainRegistrationProvider && !m_presenter.usingFallback() &&
+		opcode->opcode == gOpcode::blit &&
+		!m_radius && opcode->parm.blit->flags == 0 && !opcode->parm.blit->clip.valid() &&
+		opcode->parm.blit->pixmap && opcode->parm.blit->pixmap->surface &&
+		independentTextureSource(*opcode->parm.blit->pixmap->surface, *m_surface)) {
+		const gUnmanagedSurface &source = *opcode->parm.blit->pixmap->surface;
+		const int64_t x = static_cast<int64_t>(opcode->parm.blit->position.left()) + m_current_offset.x();
+		const int64_t y = static_cast<int64_t>(opcode->parm.blit->position.top()) + m_current_offset.y();
+		const int64_t min = std::numeric_limits<int>::min();
+		const int64_t max = std::numeric_limits<int>::max();
+		if (x >= min && y >= min && x + source.x <= max && y + source.y <= max) {
+			const gRegion clip = m_current_clip & eRect(static_cast<int>(x), static_cast<int>(y), source.x, source.y);
+			if (clip.rects.empty()) {
+				m_radius_edges = 0;
+				discardOpcode(opcode);
+				return;
+			}
+			const bool hadPending = m_textureBatchPending;
+			if ((hadPending || m_presenter.resetScene(*m_surface)) &&
+				m_presenter.blitScene(source, static_cast<int>(x), static_cast<int>(y), clip)) {
+				m_textureDirty |= clip;
+				m_textureBatchPending = true;
+				m_radius_edges = 0;
+				++m_textureBlitCount;
+				if (m_textureBlitCount == 1)
+					eWarning("[gEGLDC] experimental retained GLES texture blits active");
+				discardOpcode(opcode);
+				return;
+			}
+			if (hadPending) {
+				reportTextureFailure();
+				discardOpcode(opcode);
+				return;
+			}
+			m_textureSceneEnabled = false;
+			eWarning("[gEGLDC] texture scene unavailable; continuing with software blits");
+		}
+	}
+	const bool presentRetainedScene = m_textureBatchPending && opcode->opcode == gOpcode::flush;
+	if (!syncTextureBatch()) {
+		discardOpcode(opcode);
+		return;
+	}
 	switch (opcode->opcode) {
 	case gOpcode::enableSpinner:
 		gDC::exec(opcode);
@@ -604,13 +722,16 @@ void gEGLDC::exec(const gOpcode *opcode)
 	gDC::exec(opcode);
 	if (flush) {
 		m_presentationState.store(PresentationState::unavailable);
-		const bool success = m_presenter.present(*m_surface, [this]() {
+		const auto onFailure = [this]() {
 			reportReadiness(false);
 			if (m_suspendOnPresentationFailure)
 				m_presentationFailureSuspended = true;
 			if (m_presentationFailureObserver)
 				m_presentationFailureObserver();
-		}, !m_suspendOnPresentationFailure);
+		};
+		const bool success = presentRetainedScene ?
+			m_presenter.presentScene(*m_surface, onFailure, !m_suspendOnPresentationFailure) :
+			m_presenter.present(*m_surface, onFailure, !m_suspendOnPresentationFailure);
 		m_presentationState.store(!success ? PresentationState::unavailable :
 			m_presenter.usingFallback() ? PresentationState::fallback : PresentationState::egl);
 		reportReadiness(success && !m_presenter.usingFallback());

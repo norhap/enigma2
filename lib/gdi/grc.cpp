@@ -1,4 +1,5 @@
 #include <unistd.h>
+#include <cstdlib>
 #include <fstream>
 #include <future>
 #include <memory>
@@ -27,6 +28,7 @@ struct gRenderInvocation
 	std::function<void()> function;
 	std::promise<void> completion;
 	bool wake = true;
+	bool painter = false;
 };
 
 #ifdef ENABLE_GLES_SHADERS
@@ -43,6 +45,15 @@ EGLPainterRegistry &eglPainterRegistry()
 {
 	static EGLPainterRegistry registry;
 	return registry;
+}
+
+bool synchronizeEGLContexts()
+{
+	ePtr<gMainDC> main;
+	if (gMainDC::getInstance(main) != 0)
+		return true;
+	gEGLDC *context = findEGLDC(main.operator->());
+	return !context || context->syncForExternalAccess();
 }
 
 }
@@ -186,6 +197,12 @@ void gRC::invoke(const std::function<void()> &function)
 #ifndef SYNC_PAINT
 	if (pthread_equal(pthread_self(), the_thread))
 	{
+#ifdef ENABLE_GLES_SHADERS
+		if (!synchronizeEGLContexts()) {
+			eFatal("[gRC] cannot synchronize EGL pixmap for render callback");
+			std::abort();
+		}
+#endif
 		function();
 		return;
 	}
@@ -268,6 +285,12 @@ void *gRC::thread()
 			else if (o.opcode == gOpcode::invoke)
 			{
 				std::unique_ptr<gRenderInvocation> task(o.parm.invoke);
+#ifdef ENABLE_GLES_SHADERS
+				if (!task->painter && !synchronizeEGLContexts()) {
+					eFatal("[gRC] cannot synchronize EGL pixmap for render callback");
+					std::abort();
+				}
+#endif
 				task->function();
 				task->completion.set_value();
 			}
@@ -463,7 +486,7 @@ void gPainter::submit(gOpcode &opcode)
 				else
 					egl->discardUntracked(&queued);
 				queued.dc->Release();
-			}, std::promise<void>(), opcode.opcode == gOpcode::flush});
+			}, std::promise<void>(), opcode.opcode == gOpcode::flush, true});
 		gOpcode wrapped;
 		wrapped.opcode = gOpcode::invoke;
 		wrapped.dc = nullptr;

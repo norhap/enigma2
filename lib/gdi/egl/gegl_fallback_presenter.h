@@ -18,6 +18,8 @@ class gEGLFallbackPresenter
 
 	bool onOwnerThread(const char *operation) const;
 	bool presentFallback(const gUnmanagedSurface &surface);
+	bool presentImpl(const gUnmanagedSurface &surface, const std::function<void()> &onEglFailure,
+		bool fallbackAfterEglFailure, bool retainedScene);
 
 public:
 	gEGLFallbackPresenter() = default;
@@ -31,6 +33,13 @@ public:
 		const gUnmanagedSurface &surface, std::function<bool(const gUnmanagedSurface &)> fallback);
 	bool present(const gUnmanagedSurface &surface, const std::function<void()> &onEglFailure = {},
 		bool fallbackAfterEglFailure = true);
+	// The CPU surface must be current before presenting a retained scene, so
+	// that a failed EGL presentation can safely hand over to the fallback.
+	bool presentScene(const gUnmanagedSurface &surface, const std::function<void()> &onEglFailure = {},
+		bool fallbackAfterEglFailure = true);
+	bool resetScene(const gUnmanagedSurface &surface);
+	bool blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip);
+	bool readScene(gUnmanagedSurface &surface, const gRegion &clip);
 	bool fillSurface(gUnmanagedSurface &surface, const gRegion &clip, const gRGB &color);
 	// After failed handover, retry with a current surface on the owner thread.
 	bool retryFallback(const gUnmanagedSurface &surface);

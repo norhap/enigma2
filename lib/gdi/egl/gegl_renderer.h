@@ -42,8 +42,8 @@ public:
 	// Readback writes only pixel bytes, leaving row padding unchanged.
 	bool createScene(const gUnmanagedSurface &surface);
 	bool fillScene(const gRegion &clip, const gRGB &color);
-	// Copy an unscaled 32-bit surface into the scene without blending. The
-	// destination must fit in the scene; clip rectangles must be in bounds.
+	// Copy an unscaled 32-bit surface into the scene without blending.
+	// The destination may extend outside the scene; clip rectangles must be in bounds.
 	// No CPU copy of the destination is updated by this operation.
 	bool blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip);
 	// Copy only the indicated regions between the CPU surface and GPU scene.

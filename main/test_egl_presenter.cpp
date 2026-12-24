@@ -89,6 +89,45 @@ void testGPUFill(gEGLPresenter &presenter)
 	assert(pixels[0] == 0xffaabbcc && pixels[3] == 0xffff0000);
 	assert(presenter.stop());
 }
+
+void testScenePresentation(gEGLPresenter &presenter)
+{
+	uint32_t pixels[] = {0xff010203, 0xff112233, 0xff445566, 0xff778899};
+	uint32_t patchPixels[] = {0xffff0000, 0xff00ff00};
+	gUnmanagedSurface surface(2, 2, 32);
+	surface.data = pixels;
+	gUnmanagedSurface patch(2, 1, 32);
+	patch.data = patchPixels;
+	const gRegion whole(eRect(0, 0, 2, 2));
+	assert(presenter.startPbuffer(EGL_DEFAULT_DISPLAY, 16, 16));
+	assert(!presenter.presentScene());
+	assert(presenter.resetScene(surface));
+	assert(presenter.blitScene(patch, -1, 0, whole));
+	assert(pixels[0] == 0xff010203);
+	assert(presenter.presentScene());
+	uint8_t pixel[4] = {};
+	glReadPixels(0, 15, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+	assert(glGetError() == GL_NO_ERROR);
+	assert(pixel[0] == 0 && pixel[1] == 255 && pixel[2] == 0 && pixel[3] == 255);
+	assert(presenter.readScene(surface, whole));
+	assert(pixels[0] == 0xff00ff00 && pixels[1] == 0xff112233);
+	pixels[3] = 0xff0011aa;
+	assert(presenter.updateScene(surface, gRegion(eRect(1, 1, 1, 1))));
+	assert(presenter.presentScene());
+	glReadPixels(15, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+	assert(glGetError() == GL_NO_ERROR);
+	assert(pixel[0] == 0 && pixel[1] == 0x11 && pixel[2] == 0xaa && pixel[3] == 0xff);
+	uint32_t resizedPixels[] = {0xff123456, 0xffabcdef, 0xff789abc};
+	gUnmanagedSurface resized(3, 1, 32);
+	resized.data = resizedPixels;
+	assert(presenter.resetScene(resized));
+	assert(!presenter.readScene(surface, whole));
+	assert(presenter.presentScene());
+	glReadPixels(0, 15, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+	assert(glGetError() == GL_NO_ERROR);
+	assert(pixel[0] == 0x12 && pixel[1] == 0x34 && pixel[2] == 0x56 && pixel[3] == 0xff);
+	assert(presenter.stop());
+}
 }
 
 void testEglPresenter(gRC &rc)
@@ -161,5 +200,6 @@ void testEglPresenter(gRC &rc)
 		assert(gles::version == 0);
 		testScaledSurface(presenter);
 		testGPUFill(presenter);
+		testScenePresentation(presenter);
 	});
 }

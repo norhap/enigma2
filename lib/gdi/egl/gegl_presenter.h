@@ -25,6 +25,8 @@ class gEGLPresenter
 
 	bool onOwnerThread(const char *operation) const;
 	bool startRenderer(int width, int height);
+	bool preparePresentation(const char *operation);
+	bool prepareSceneOperation(const char *operation);
 
 public:
 	gEGLPresenter() = default;
@@ -43,5 +45,12 @@ public:
 	// Other scene pixels are not authoritative; the CPU surface remains the source
 	// for presentation and may be changed by software between calls.
 	bool fillSurface(gUnmanagedSurface &surface, const gRegion &clip, const gRGB &color);
+	// Scene operations are render-thread only. The caller must synchronize CPU
+	// reads and writes explicitly and retain its CPU copy if recovery is needed.
+	bool resetScene(const gUnmanagedSurface &surface);
+	bool updateScene(const gUnmanagedSurface &surface, const gRegion &clip);
+	bool blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip);
+	bool readScene(gUnmanagedSurface &surface, const gRegion &clip);
+	bool presentScene();
 	bool stop();
 };

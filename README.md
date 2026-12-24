@@ -16,8 +16,19 @@ When explicitly enabled with `E2EGL_GPU_FILL=1`, solid fills and clears use
 GLES and immediately read back changed pixels into the CPU pixmap. Other
 drawing and the final full-surface presentation remain CPU-based. Readback may
 be slow; a failed GLES fill is logged and disables this path in favor of CPU
-drawing. The user reports that the direct mode boots and normal restarts work
-on the receiver, while teletext exit still needs a successful retest.
+drawing. The user reports that direct mode boots, restarts and exits teletext
+successfully on the receiver.
+`E2EGL_TEXTURE_SCENE=1` additionally enables an experimental main-DC path for
+unscaled, unblended 32-bit software pixmaps with the default blit clip. Those
+copies are drawn to a retained GLES scene, with changed regions synchronized
+to CPU before software drawing, a render-thread callback, presentation,
+resize or shutdown. Other blits and drawing continue on the CPU. The scene
+starts each batch from the CPU surface, so it is not yet a full GPU renderer
+and may not improve performance. This option is disabled by default. Direct
+access to pixmap memory is not intercepted; callers must serialize CPU access
+with the render thread. Compatibility with all external plugins is unverified.
+If pending GPU pixels cannot be synchronized before a render callback, Enigma2
+terminates rather than allowing that callback to use an outdated CPU pixmap.
 Renderer and presenter C++ tests and an extracted DC dispatch test passed on a
 local ANGLE GLES2 context with host-side surface and render-thread fixtures.
 They do not replace the full Linux/X11 or receiver tests.
