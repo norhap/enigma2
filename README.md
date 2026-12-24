@@ -24,9 +24,9 @@ explicit blit clip and alpha test. Scale flags are also accepted when the size
 is unchanged.
 For sources marked opaque, alpha flags are ignored as in software.
 Alpha blending remains on the CPU by default. With the additional experimental
-`E2EGL_EXACT_BLEND=1` opt-in in direct mode, unscaled 32-bit alpha-blended blits can use a
+`E2EGL_EXACT_BLEND=1` opt-in in direct mode, unscaled 32-bit and indexed 8-bit alpha-blended blits can use a
 high-precision GLES shader and a snapshot of the destination. Unsupported
-precision, indexed sources and actual scaling stay on the CPU. The shader has
+precision and actual scaling stay on the CPU. The shader has
 not been validated on the receiver; copying the scene may also be expensive.
 This option does not implement a fade-in animation or prove a speedup.
 Those copies

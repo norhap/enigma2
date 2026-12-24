@@ -261,7 +261,7 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 	bool alphaTest, bool alphaBlend)
 {
 	if (!currentContext("blitScene") || !m_sceneValid || !validSceneBlitSource(source) ||
-		(alphaBlend && (alphaTest || source.bpp != 32 || !m_shader.supportsExactBlend()))) {
+		(alphaBlend && (alphaTest || !m_shader.supportsExactBlend()))) {
 		eWarning("[gEGLRenderer] invalid scene blit");
 		return false;
 	}

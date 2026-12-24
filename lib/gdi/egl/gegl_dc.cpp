@@ -657,7 +657,8 @@ void gEGLDC::exec(const gOpcode *opcode)
 		(!(opcode->parm.blit->flags & gPixmap::blitAlphaBlend) ||
 		 (opcode->parm.blit->flags & gPixmap::blitAlphaTest) ||
 		 !opcode->parm.blit->pixmap->surface->transparent ||
-		 (m_exactBlendEnabled && opcode->parm.blit->pixmap->surface->bpp == 32 &&
+		 (m_exactBlendEnabled &&
+		  (opcode->parm.blit->pixmap->surface->bpp == 32 || opcode->parm.blit->pixmap->surface->bpp == 8) &&
 		  m_presenter.supportsExactBlend())) &&
 		independentTextureSource(*opcode->parm.blit->pixmap->surface, *m_surface)) {
 		const gUnmanagedSurface &source = *opcode->parm.blit->pixmap->surface;

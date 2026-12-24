@@ -1610,7 +1610,7 @@ void testAlignedTextureBlits(gRC &rc)
 	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
 }
 
-void testIndexedTextureBlits(gRC &rc)
+void testIndexedTextureBlits(gRC &rc, bool exactBlend)
 {
 	gAccel accel;
 	gEGLTrialStopSignal signal;
@@ -1618,6 +1618,7 @@ void testIndexedTextureBlits(gRC &rc)
 	ePtr<gEGLDC> dc;
 	assert(gEGLDC::createDirectSoftwareDC(eSize(16, 16), signal, dc, true));
 	assert(dc->setExperimentalTextureScene(true));
+	assert(dc->setExperimentalExactBlend(exactBlend));
 	X11TestWindow window;
 	assert(dc->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
 	ePtr<gPixmap> target;
@@ -1675,7 +1676,22 @@ void testIndexedTextureBlits(gRC &rc)
 		assert(dc->textureBlitCount() == 6);
 		source->surface->transparent = true;
 		blit(1, 9, eRect(), gPixmap::blitAlphaBlend);
-		assert(dc->textureBlitCount() == 6);
+		blit(5, 9, eRect(6, 9, 2, 2), gPixmap::blitAlphaBlend);
+		source->surface->clut.colors = 2;
+		blit(9, 9, eRect(), gPixmap::blitAlphaBlend);
+		source->surface->clut.colors = 0;
+		blit(1, 12, eRect(), gPixmap::blitAlphaBlend);
+		source->surface->clut.data = nullptr;
+		blit(5, 12, eRect(), gPixmap::blitAlphaBlend);
+		source->surface->clut.data = palette;
+		source->surface->clut.colors = 4;
+		GLint range[2] = {}, precision = 0;
+		glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_HIGH_FLOAT, range, &precision);
+		const std::uint64_t expectedCount = 6 + (exactBlend && precision >= 23 ? 5 : 0);
+		assert(dc->textureBlitCount() == expectedCount);
+		gOpcode flush = {};
+		flush.opcode = gOpcode::flush;
+		dc->exec(&flush);
 		for (int i = 0; i < 16 * 16; ++i)
 			assert(pixels[i] == reference[i]);
 
@@ -1694,7 +1710,7 @@ void testIndexedTextureBlits(gRC &rc)
 		op.parm.blit->clip = eRect();
 		op.parm.blit->flags = 0;
 		dc->exec(&op);
-		assert(dc->textureBlitCount() == 6);
+		assert(dc->textureBlitCount() == expectedCount);
 		for (int i = 0; i < 16 * 16; ++i)
 			assert(pixels[i] == reference[i]);
 
@@ -1716,7 +1732,7 @@ void testIndexedTextureBlits(gRC &rc)
 		paletteOp.parm.blit->clip = eRect();
 		paletteOp.parm.blit->flags = 0;
 		dc->exec(&paletteOp);
-		assert(dc->textureBlitCount() == 6);
+		assert(dc->textureBlitCount() == expectedCount);
 		for (int i = 0; i < 16 * 16; ++i)
 			assert(pixels[i] == reference[i]);
 	});
@@ -1740,7 +1756,8 @@ void testInitializedFramebufferWithEgl(gRC &rc)
 	testExplicitTextureClip(rc);
 	testOpaqueTextureFlags(rc);
 	testAlignedTextureBlits(rc);
-	testIndexedTextureBlits(rc);
+	testIndexedTextureBlits(rc, false);
+	testIndexedTextureBlits(rc, true);
 	{
 		eSize size;
 		assert(getIsolatedEGLFramebufferAutoInitSize(size) && size == eSize(720, 576));

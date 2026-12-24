@@ -261,6 +261,30 @@ void testRetainedScene(gEGLRenderer &renderer)
 	assert(renderer.readScene(output));
 	assert(outputPixels[0] == 0xff000000 && outputPixels[1] == 0xff010101);
 	assert(outputPixels[4] == 0xff020202 && outputPixels[5] == 0xff030303);
+	if (renderer.supportsExactBlend()) {
+		indexed.clut.data = palette;
+		indexed.clut.colors = 4;
+		assert(renderer.fillScene(whole, gRGB(0x20, 0x30, 0x40, 0x30)));
+		assert(renderer.blitScene(indexed, 0, 0, whole, false, true));
+		assert(renderer.readScene(output));
+		for (int i = 0; i < 4; ++i) {
+			gRGB expected(0xcf203040u);
+			expected.alpha_blend(gRGB(palette[i].argb() ^ 0xff000000u));
+			assert(outputPixels[(i / 2) * 4 + i % 2] == expected.value);
+		}
+		indexed.clut.colors = 1;
+		assert(renderer.fillScene(whole, gRGB(0x20, 0x30, 0x40, 0x30)));
+		assert(renderer.blitScene(indexed, 0, 0, whole, false, true));
+		assert(renderer.readScene(output));
+		gRGB missing(0xcf203040u);
+		missing.alpha_blend(gRGB(0xff010101u));
+		assert(outputPixels[1] == missing.value);
+		indexed.clut.data = nullptr;
+		assert(renderer.fillScene(whole, gRGB(0x20, 0x30, 0x40, 0x30)));
+		assert(renderer.blitScene(indexed, 0, 0, whole, false, true));
+		assert(renderer.readScene(output));
+		assert(outputPixels[1] == missing.value);
+	}
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 	glPixelStorei(GL_PACK_ALIGNMENT, 4);
 	glDeleteTextures(1, &sentinel);
