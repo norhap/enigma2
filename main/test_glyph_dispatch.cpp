@@ -2,6 +2,8 @@
 #include <lib/gdi/grc.h>
 #include <lib/gdi/epng.h>
 #include <lib/gdi/pixmapcache.h>
+#include <lib/gui/elistbox.h>
+#include <lib/actions/action.h>
 
 #include <cassert>
 #include <cstdint>
@@ -29,6 +31,52 @@ namespace
 {
 constexpr int width = 160;
 constexpr int height = 90;
+
+class EmptyGridContent : public iListboxContent
+{
+	DECLARE_REF(EmptyGridContent);
+	void cursorHome() override {}
+	void cursorEnd() override {}
+	int cursorMove(int) override { return 0; }
+	int cursorValid() override { return 0; }
+	int cursorSet(int) override { return 0; }
+	int cursorGet() override { return 0; }
+	void cursorSave() override {}
+	void cursorRestore() override {}
+	void cursorSaveLine(int) override {}
+	int cursorRestoreLine() override { return 0; }
+	int size() override { return 0; }
+	void setSize(const eSize &) override {}
+	void paint(gPainter &, eWindowStyle &, const ePoint &, int) override {}
+	int getItemHeight() override { return 100; }
+	int getItemWidth() override { return 100; }
+	uint8_t getOrientation() override { return eListbox::orGrid; }
+};
+
+DEFINE_REF(EmptyGridContent);
+
+void testGridJustification()
+{
+	ePtr<eActionMap> actions;
+	if (eActionMap::getInstance(actions) != 0)
+		actions = new eActionMap;
+	ePtr<EmptyGridContent> content = new EmptyGridContent;
+	eListbox grid(nullptr);
+	grid.setOrientation(eListbox::orGrid);
+	grid.setItemWidth(100);
+	grid.setItemHeight(100);
+	grid.setItemAlignment(eListbox::itemAlignJustifyFull);
+	grid.setContent(content);
+
+	grid.resize(eSize(150, 150));
+	assert(grid.getItemsPerPage() == 1);
+	grid.resize(eSize(150, 250));
+	assert(grid.getItemsPerPage() == 2);
+	grid.resize(eSize(250, 150));
+	assert(grid.getItemsPerPage() == 2);
+	grid.resize(eSize(250, 250));
+	assert(grid.getItemsPerPage() == 4);
+}
 
 void testSvgCache()
 {
@@ -208,6 +256,7 @@ int main(int argc, char **argv)
 		return 0;
 #endif
 	testSvgCache();
+	testGridJustification();
 	testFontAtlas();
 	fontRenderClass renderer;
 	const std::string added = renderer.AddFont(argv[1], "glyph-test", 100);
