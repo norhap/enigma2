@@ -1390,6 +1390,7 @@ void testFullScreenTextureOverwrite(gRC &rc)
 	ePtr<gEGLDC> dc;
 	assert(gEGLDC::createDirectSoftwareDC(eSize(16, 16), signal, dc, true));
 	assert(dc->setExperimentalTextureScene(true));
+	assert(dc->setExperimentalStandardBlend(true));
 	X11TestWindow window;
 	assert(dc->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
 	ePtr<gPixmap> target;
@@ -1403,34 +1404,56 @@ void testFullScreenTextureOverwrite(gRC &rc)
 		clip.parm.clip = new gOpcode::para::psetClip;
 		clip.parm.clip->region = gRegion(eRect(0, 0, 16, 16));
 		dc->exec(&clip);
-		auto blit = [&]() {
+		auto blit = [&](int flags, const eRect &blitClip) {
 			gOpcode op = {};
 			op.opcode = gOpcode::blit;
 			op.parm.blit = new gOpcode::para::pblit;
 			source->AddRef();
 			op.parm.blit->pixmap = source;
 			op.parm.blit->position = eRect(0, 0, 0, 0);
-			op.parm.blit->clip = eRect();
-			op.parm.blit->flags = 0;
+			op.parm.blit->clip = blitClip;
+			op.parm.blit->flags = flags;
 			dc->exec(&op);
 		};
 		std::fill(sourcePixels, sourcePixels + 16 * 16, 0xff123456);
-		blit();
+		blit(0, eRect());
 		assert(dc->syncForExternalAccess());
 		assert(pixels[0] == 0xff123456 && pixels[255] == 0xff123456);
 		pixels[0] = 0xffabcdef;
 		std::fill(sourcePixels, sourcePixels + 16 * 16, 0xff789abc);
-		blit();
+		blit(0, eRect());
 		assert(pixels[0] == 0xffabcdef);
 		assert(dc->syncForExternalAccess());
 		assert(pixels[0] == 0xff789abc && pixels[255] == 0xff789abc);
 		std::fill(sourcePixels, sourcePixels + 16 * 16, 0xfffedcba);
-		blit();
+		blit(0, eRect());
 		gOpcode flush = {};
 		flush.opcode = gOpcode::flush;
 		dc->exec(&flush);
 		assert(pixels[0] == 0xfffedcba && pixels[255] == 0xfffedcba);
 		assert(dc->textureBlitCount() == 3 && dc->isPresentingEGL());
+
+		pixels[255] = 0xffabcdef;
+		std::fill(sourcePixels, sourcePixels + 16 * 16, 0xff123456);
+		blit(0, eRect(0, 0, 15, 16));
+		source->surface->transparent = true;
+		std::fill(sourcePixels, sourcePixels + 16 * 16, 0);
+		blit(gPixmap::blitAlphaTest, eRect());
+		assert(dc->syncForExternalAccess());
+		assert(pixels[0] == 0xff123456 && pixels[255] == 0xffabcdef);
+
+		pixels[0] = 0xff102030;
+		pixels[255] = 0xff405060;
+		blit(gPixmap::blitAlphaTest, eRect());
+		assert(dc->syncForExternalAccess());
+		assert(pixels[0] == 0xff102030 && pixels[255] == 0xff405060);
+
+		pixels[0] = 0xff708090;
+		pixels[255] = 0xffa0b0c0;
+		blit(gPixmap::blitAlphaBlend, eRect());
+		assert(dc->syncForExternalAccess());
+		assert(pixels[0] == 0xff708090 && pixels[255] == 0xffa0b0c0);
+		assert(dc->textureBlitCount() == 7);
 	});
 	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
 }
