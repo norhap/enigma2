@@ -1488,6 +1488,90 @@ void testOpaqueTextureFlags(gRC &rc)
 	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
 }
 
+void testAlignedTextureBlits(gRC &rc)
+{
+	gAccel accel;
+	gEGLTrialStopSignal signal;
+	assert(signal.init());
+	ePtr<gEGLDC> dc;
+	assert(gEGLDC::createDirectSoftwareDC(eSize(16, 16), signal, dc, true));
+	assert(dc->setExperimentalTextureScene(true));
+	X11TestWindow window;
+	assert(dc->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
+	ePtr<gPixmap> target;
+	assert(dc->getPixmap(target) == 0);
+	ePtr<gPixmap> expected = new gPixmap(eSize(16, 16), 32, gPixmap::accelNever);
+	ePtr<gPixmap> source = new gPixmap(eSize(2, 2), 32, gPixmap::accelNever);
+	auto *sourcePixels = static_cast<uint32_t *>(source->surface->data);
+	sourcePixels[0] = 0x00102030;
+	sourcePixels[1] = 0x01405060;
+	sourcePixels[2] = 0x7f708090;
+	sourcePixels[3] = 0xffa0b0c0;
+	source->surface->transparent = true;
+	rc.invoke([&]() {
+		auto *pixels = static_cast<uint32_t *>(target->surface->data);
+		auto *reference = static_cast<uint32_t *>(expected->surface->data);
+		std::fill(pixels, pixels + 16 * 16, 0xff112233);
+		std::fill(reference, reference + 16 * 16, 0xff112233);
+		const gRegion whole(eRect(0, 0, 16, 16));
+		const ePoint offsetValue(1, 1);
+		gOpcode clip = {};
+		clip.opcode = gOpcode::setClip;
+		clip.parm.clip = new gOpcode::para::psetClip;
+		clip.parm.clip->region = whole;
+		dc->exec(&clip);
+		gOpcode offset = {};
+		offset.opcode = gOpcode::setOffset;
+		offset.parm.setOffset = new gOpcode::para::psetOffset;
+		offset.parm.setOffset->value = offsetValue;
+		offset.parm.setOffset->rel = 0;
+		dc->exec(&offset);
+
+		auto blit = [&](const eRect &position, const eRect &blitClip, int flags) {
+			eRect refPosition = position;
+			refPosition.moveBy(offsetValue);
+			gRegion refClip = whole;
+			if (blitClip.valid()) {
+				eRect movedClip = blitClip;
+				movedClip.moveBy(offsetValue);
+				refClip &= movedClip;
+			}
+			expected->blit(*source, refPosition, refClip, 0, 0, flags);
+			gOpcode op = {};
+			op.opcode = gOpcode::blit;
+			op.parm.blit = new gOpcode::para::pblit;
+			source->AddRef();
+			op.parm.blit->pixmap = source;
+			op.parm.blit->position = position;
+			op.parm.blit->clip = blitClip;
+			op.parm.blit->flags = flags;
+			dc->exec(&op);
+		};
+		const int alpha = gPixmap::blitAlphaTest;
+		blit(eRect(0, 0, 5, 5), eRect(1, 0, 3, 5),
+			alpha | gPixmap::blitHAlignCenter | gPixmap::blitVAlignCenter);
+		blit(eRect(6, 0, 4, 4), eRect(), alpha | gPixmap::blitHAlignRight | gPixmap::blitVAlignBottom);
+		blit(eRect(0, 6, 1, 1), eRect(), alpha | gPixmap::blitHAlignCenter | gPixmap::blitVAlignCenter);
+		blit(eRect(4, 6, 0, 0), eRect(), alpha | gPixmap::blitHAlignCenter | gPixmap::blitVAlignCenter);
+		blit(eRect(ePoint(8, 6), eSize()), eRect(), alpha | gPixmap::blitHAlignRight | gPixmap::blitVAlignBottom);
+		blit(eRect(12, 6, 2, 2), eRect(), alpha | gPixmap::blitScale | gPixmap::blitKeepAspectRatio |
+			gPixmap::blitHAlignRight | gPixmap::blitVAlignBottom);
+		blit(eRect(6, 10, 4, 4), eRect(), alpha | gPixmap::blitKeepAspectRatio |
+			gPixmap::blitHAlignCenter | gPixmap::blitHAlignRight |
+			gPixmap::blitVAlignCenter | gPixmap::blitVAlignBottom);
+		assert(dc->textureBlitCount() == 7);
+		assert(dc->syncForExternalAccess());
+		for (int i = 0; i < 16 * 16; ++i)
+			assert(pixels[i] == reference[i]);
+
+		blit(eRect(0, 10, 3, 3), eRect(), alpha | gPixmap::blitScale);
+		assert(dc->textureBlitCount() == 7);
+		for (int i = 0; i < 16 * 16; ++i)
+			assert(pixels[i] == reference[i]);
+	});
+	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+}
+
 void testInitializedFramebufferWithEgl(gRC &rc)
 {
 	Display *anchor = XOpenDisplay(nullptr);
@@ -1504,6 +1588,7 @@ void testInitializedFramebufferWithEgl(gRC &rc)
 	testExperimentalTextureScene(rc);
 	testExplicitTextureClip(rc);
 	testOpaqueTextureFlags(rc);
+	testAlignedTextureBlits(rc);
 	{
 		eSize size;
 		assert(getIsolatedEGLFramebufferAutoInitSize(size) && size == eSize(720, 576));

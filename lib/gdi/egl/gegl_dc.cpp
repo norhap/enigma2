@@ -621,22 +621,46 @@ void gEGLDC::exec(const gOpcode *opcode)
 		opcode->opcode == gOpcode::blit &&
 		!m_radius &&
 		opcode->parm.blit->pixmap && opcode->parm.blit->pixmap->surface &&
-		!(opcode->parm.blit->flags & ~(gPixmap::blitAlphaTest | gPixmap::blitAlphaBlend)) &&
+		!(opcode->parm.blit->flags & ~(gPixmap::blitAlphaTest | gPixmap::blitAlphaBlend |
+			gPixmap::blitScale | gPixmap::blitKeepAspectRatio | gPixmap::blitHAlignCenter |
+			gPixmap::blitHAlignRight | gPixmap::blitVAlignCenter | gPixmap::blitVAlignBottom)) &&
 		(!(opcode->parm.blit->flags & gPixmap::blitAlphaBlend) ||
 		 (opcode->parm.blit->flags & gPixmap::blitAlphaTest) ||
 		 !opcode->parm.blit->pixmap->surface->transparent) &&
 		independentTextureSource(*opcode->parm.blit->pixmap->surface, *m_surface)) {
 		const gUnmanagedSurface &source = *opcode->parm.blit->pixmap->surface;
-		const int64_t x = static_cast<int64_t>(opcode->parm.blit->position.left()) + m_current_offset.x();
-		const int64_t y = static_cast<int64_t>(opcode->parm.blit->position.top()) + m_current_offset.y();
+		const eRect &position = opcode->parm.blit->position;
+		const int flags = opcode->parm.blit->flags;
+		const int64_t width = static_cast<int64_t>(position.right()) - position.left();
+		const int64_t height = static_cast<int64_t>(position.bottom()) - position.top();
+		const int64_t left = static_cast<int64_t>(position.left()) + m_current_offset.x();
+		const int64_t top = static_cast<int64_t>(position.top()) + m_current_offset.y();
+		int64_t x = left;
+		int64_t y = top;
 		const int64_t min = std::numeric_limits<int>::min();
 		const int64_t max = std::numeric_limits<int>::max();
+		const int64_t right = static_cast<int64_t>(position.right()) + m_current_offset.x();
+		const int64_t bottom = static_cast<int64_t>(position.bottom()) + m_current_offset.y();
+		if (!(flags & gPixmap::blitScale) && width >= 0 && height >= 0 && width <= max && height <= max) {
+			if (flags & gPixmap::blitHAlignCenter)
+				x += (width - source.x) / 2;
+			else if (flags & gPixmap::blitHAlignRight)
+				x += width - source.x;
+			if (flags & gPixmap::blitVAlignCenter)
+				y += (height - source.y) / 2;
+			else if (flags & gPixmap::blitVAlignBottom)
+				y += height - source.y;
+		}
 		const eRect &blitClip = opcode->parm.blit->clip;
 		const int64_t clipLeft = static_cast<int64_t>(blitClip.left()) + m_current_offset.x();
 		const int64_t clipTop = static_cast<int64_t>(blitClip.top()) + m_current_offset.y();
 		const int64_t clipRight = static_cast<int64_t>(blitClip.right()) + m_current_offset.x();
 		const int64_t clipBottom = static_cast<int64_t>(blitClip.bottom()) + m_current_offset.y();
-		if (x >= min && y >= min && x + source.x <= max && y + source.y <= max &&
+		if (width >= min && width <= max && height >= min && height <= max &&
+			left >= min && left <= max && top >= min && top <= max &&
+			right >= min && right <= max && bottom >= min && bottom <= max &&
+			(!(flags & gPixmap::blitScale) || (width == source.x && height == source.y)) &&
+			x >= min && y >= min && x + source.x <= max && y + source.y <= max &&
 			(!blitClip.valid() || (clipLeft >= min && clipTop >= min &&
 				clipRight <= max && clipBottom <= max))) {
 			gRegion clip = m_current_clip & eRect(static_cast<int>(x), static_cast<int>(y), source.x, source.y);
