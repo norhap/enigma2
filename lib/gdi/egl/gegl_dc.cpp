@@ -132,6 +132,15 @@ bool gEGLDC::createDirectSoftwareDC(const eSize &size, gEGLTrialStopSignal &stop
 		if (std::strcmp(exactBlend, "1") == 0 && !dc->setExperimentalExactBlend(true))
 			return false;
 	}
+	const char *standardBlend = std::getenv("E2EGL_STANDARD_BLEND");
+	if (standardBlend && *standardBlend) {
+		if (std::strcmp(standardBlend, "0") != 0 && std::strcmp(standardBlend, "1") != 0) {
+			eWarning("[gEGLDC] invalid E2EGL_STANDARD_BLEND value");
+			return false;
+		}
+		if (std::strcmp(standardBlend, "1") == 0 && !dc->setExperimentalStandardBlend(true))
+			return false;
+	}
 	dc->m_scaleSoftwareResolution = scaleSoftwareResolution;
 	out = dc;
 	return true;
@@ -238,11 +247,23 @@ bool gEGLDC::setExperimentalTextureScene(bool enabled)
 
 bool gEGLDC::setExperimentalExactBlend(bool enabled)
 {
-	if (m_active || m_framebufferHandover || m_teletextState != TeletextState::idle) {
-		eWarning("[gEGLDC] cannot change exact blend while active");
+	if (m_active || m_framebufferHandover || m_teletextState != TeletextState::idle ||
+		(enabled && m_standardBlendEnabled)) {
+		eWarning("[gEGLDC] cannot change exact blend while active or standard blend is enabled");
 		return false;
 	}
 	m_exactBlendEnabled = enabled;
+	return true;
+}
+
+bool gEGLDC::setExperimentalStandardBlend(bool enabled)
+{
+	if (m_active || m_framebufferHandover || m_teletextState != TeletextState::idle ||
+		(enabled && m_exactBlendEnabled)) {
+		eWarning("[gEGLDC] cannot change standard blend while active or exact blend is enabled");
+		return false;
+	}
+	m_standardBlendEnabled = enabled;
 	return true;
 }
 
@@ -657,6 +678,7 @@ void gEGLDC::exec(const gOpcode *opcode)
 		(!(opcode->parm.blit->flags & gPixmap::blitAlphaBlend) ||
 		 (opcode->parm.blit->flags & gPixmap::blitAlphaTest) ||
 		 !opcode->parm.blit->pixmap->surface->transparent ||
+		 m_standardBlendEnabled ||
 		 (m_exactBlendEnabled &&
 		  (opcode->parm.blit->pixmap->surface->bpp == 32 || opcode->parm.blit->pixmap->surface->bpp == 8) &&
 		  m_presenter.supportsExactBlend())) &&
@@ -709,15 +731,17 @@ void gEGLDC::exec(const gOpcode *opcode)
 			const bool alphaTest = source.transparent && (opcode->parm.blit->flags & gPixmap::blitAlphaTest);
 			const bool alphaBlend = source.transparent && !alphaTest &&
 				(opcode->parm.blit->flags & gPixmap::blitAlphaBlend);
+			const gEGLBlendMode blend = !alphaBlend ? gEGLBlendMode::none :
+				m_standardBlendEnabled ? gEGLBlendMode::standard : gEGLBlendMode::exact;
 			if ((hadPending || m_presenter.resetScene(*m_surface)) &&
-				m_presenter.blitScene(source, static_cast<int>(x), static_cast<int>(y), clip, alphaTest, alphaBlend)) {
+				m_presenter.blitScene(source, static_cast<int>(x), static_cast<int>(y), clip, alphaTest, blend)) {
 				m_textureDirty |= clip;
 				m_textureBatchPending = true;
 				m_radius_edges = 0;
 				++m_textureBlitCount;
 				if (m_textureBlitCount == 1)
 					eWarning("[gEGLDC] experimental retained GLES texture blits active");
-				if (alphaBlend && !m_exactBlendReported) {
+				if (blend == gEGLBlendMode::exact && !m_exactBlendReported) {
 					m_exactBlendReported = true;
 					eWarning("[gEGLDC] experimental GLES exact alpha blending active");
 				}

@@ -195,7 +195,7 @@ void testRetainedScene(gEGLRenderer &renderer)
 	assert(outputPixels[0] == patchPixels[0] && outputPixels[1] == patchPixels[1]);
 	if (renderer.supportsExactBlend()) {
 		glEnable(static_cast<GLenum>(0xffffffff));
-		assert(!renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1)), false, true));
+		assert(!renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1)), false, gEGLBlendMode::exact));
 		assert(renderer.readScene(output));
 		assert(outputPixels[0] == patchPixels[0] && outputPixels[1] == patchPixels[1]);
 		for (unsigned int alpha : {0u, 1u, 127u, 128u, 255u}) {
@@ -204,7 +204,7 @@ void testRetainedScene(gEGLRenderer &renderer)
 			patchPixels[1] = (alpha << 24) | 0x0000ff10;
 			glActiveTexture(GL_TEXTURE1);
 			glBindTexture(GL_TEXTURE_2D, sentinel);
-			assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1)), false, true));
+			assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1)), false, gEGLBlendMode::exact));
 			GLint active = 0, bound = 0;
 			glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
 			glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
@@ -214,7 +214,7 @@ void testRetainedScene(gEGLRenderer &renderer)
 			expected.alpha_blend(gRGB(patchPixels[0]));
 			assert(outputPixels[0] == expected.value);
 			assert(outputPixels[1] == 0xcf203040u);
-			assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1)), false, true));
+			assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1)), false, gEGLBlendMode::exact));
 			assert(renderer.readScene(output));
 			expected.alpha_blend(gRGB(patchPixels[0]));
 			assert(outputPixels[0] == expected.value && outputPixels[1] == 0xcf203040u);
@@ -224,7 +224,7 @@ void testRetainedScene(gEGLRenderer &renderer)
 		patchPixels[1] = 0x80405060;
 		patchPixels[3] = 0xff102030;
 		const gRegion edges = gRegion(eRect(0, 0, 1, 1)) | gRegion(eRect(0, 1, 1, 1));
-		assert(renderer.blitScene(patch, -1, 0, edges, false, true));
+		assert(renderer.blitScene(patch, -1, 0, edges, false, gEGLBlendMode::exact));
 		assert(renderer.readScene(output));
 		gRGB top(0xcf203040u), bottom(0xcf203040u);
 		top.alpha_blend(gRGB(patchPixels[1]));
@@ -232,6 +232,51 @@ void testRetainedScene(gEGLRenderer &renderer)
 		assert(outputPixels[0] == top.value && outputPixels[4] == bottom.value);
 		assert(outputPixels[1] == 0xcf203040u && outputPixels[5] == 0xcf203040u);
 	}
+	assert(renderer.fillScene(whole, gRGB(0x20, 0x30, 0x40, 0x30)));
+	patchPixels[0] = 0x80ff0080;
+	glDisable(GL_BLEND);
+	glBlendFuncSeparate(GL_ONE, GL_ZERO, GL_ZERO, GL_ONE);
+	glBlendEquationSeparate(GL_FUNC_REVERSE_SUBTRACT, GL_FUNC_SUBTRACT);
+	assert(!renderer.blitScene(patch, 0, 0, whole, true, gEGLBlendMode::standard));
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_2D, sentinel);
+	glActiveTexture(GL_TEXTURE1);
+	glBindTexture(GL_TEXTURE_2D, sentinel);
+	assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1)), false, gEGLBlendMode::standard));
+	GLint active = 0, bound = 0;
+	glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+	glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+	assert(active == GL_TEXTURE1 && static_cast<GLuint>(bound) == sentinel);
+	glActiveTexture(GL_TEXTURE0);
+	assert(boundTexture() == sentinel);
+	assert(!glIsEnabled(GL_BLEND));
+	GLint blendState = 0;
+	glGetIntegerv(GL_BLEND_SRC_RGB, &blendState);
+	assert(blendState == GL_ONE);
+	glGetIntegerv(GL_BLEND_DST_RGB, &blendState);
+	assert(blendState == GL_ZERO);
+	glGetIntegerv(GL_BLEND_SRC_ALPHA, &blendState);
+	assert(blendState == GL_ZERO);
+	glGetIntegerv(GL_BLEND_DST_ALPHA, &blendState);
+	assert(blendState == GL_ONE);
+	glGetIntegerv(GL_BLEND_EQUATION_RGB, &blendState);
+	assert(blendState == GL_FUNC_REVERSE_SUBTRACT);
+	glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &blendState);
+	assert(blendState == GL_FUNC_SUBTRACT);
+	assert(renderer.readScene(output));
+	const uint32_t standard = outputPixels[0];
+	assert(((standard >> 24) & 0xff) >= 230 && ((standard >> 24) & 0xff) <= 232);
+	assert(((standard >> 16) & 0xff) >= 143 && ((standard >> 16) & 0xff) <= 145);
+	assert(((standard >> 8) & 0xff) >= 23 && ((standard >> 8) & 0xff) <= 25);
+	assert((standard & 0xff) >= 95 && (standard & 0xff) <= 97);
+	assert(outputPixels[1] == 0xcf203040u);
+	glEnable(GL_BLEND);
+	patchPixels[0] = 0x00ffffff;
+	assert(renderer.blitScene(patch, 0, 0, whole, false, gEGLBlendMode::standard));
+	assert(glIsEnabled(GL_BLEND));
+	glDisable(GL_BLEND);
+	glBlendEquation(GL_FUNC_ADD);
+	glBlendFunc(GL_ONE, GL_ZERO);
 	uint8_t indices[] = {0, 1, 99, 2, 3, 99};
 	gRGB palette[] = {gRGB(0x10, 0x20, 0x30, 255), gRGB(0x40, 0x50, 0x60, 128),
 		gRGB(0x70, 0x80, 0x90, 127), gRGB(0xa0, 0xb0, 0xc0, 0)};
@@ -261,11 +306,21 @@ void testRetainedScene(gEGLRenderer &renderer)
 	assert(renderer.readScene(output));
 	assert(outputPixels[0] == 0xff000000 && outputPixels[1] == 0xff010101);
 	assert(outputPixels[4] == 0xff020202 && outputPixels[5] == 0xff030303);
+	indexed.clut.data = palette;
+	indexed.clut.colors = 4;
+	assert(renderer.fillScene(whole, gRGB(0x20, 0x30, 0x40)));
+	assert(renderer.blitScene(indexed, 0, 0, gRegion(eRect(0, 0, 1, 2)), false, gEGLBlendMode::standard));
+	assert(renderer.readScene(output));
+	assert(outputPixels[0] == 0xff203040);
+	assert(outputPixels[1] == 0xff203040 && outputPixels[5] == 0xff203040);
+	assert(((outputPixels[4] >> 16) & 0xff) >= 71 && ((outputPixels[4] >> 16) & 0xff) <= 73);
+	assert(((outputPixels[4] >> 8) & 0xff) >= 87 && ((outputPixels[4] >> 8) & 0xff) <= 89);
+	assert((outputPixels[4] & 0xff) >= 103 && (outputPixels[4] & 0xff) <= 105);
 	if (renderer.supportsExactBlend()) {
 		indexed.clut.data = palette;
 		indexed.clut.colors = 4;
 		assert(renderer.fillScene(whole, gRGB(0x20, 0x30, 0x40, 0x30)));
-		assert(renderer.blitScene(indexed, 0, 0, whole, false, true));
+		assert(renderer.blitScene(indexed, 0, 0, whole, false, gEGLBlendMode::exact));
 		assert(renderer.readScene(output));
 		for (int i = 0; i < 4; ++i) {
 			gRGB expected(0xcf203040u);
@@ -274,14 +329,14 @@ void testRetainedScene(gEGLRenderer &renderer)
 		}
 		indexed.clut.colors = 1;
 		assert(renderer.fillScene(whole, gRGB(0x20, 0x30, 0x40, 0x30)));
-		assert(renderer.blitScene(indexed, 0, 0, whole, false, true));
+		assert(renderer.blitScene(indexed, 0, 0, whole, false, gEGLBlendMode::exact));
 		assert(renderer.readScene(output));
 		gRGB missing(0xcf203040u);
 		missing.alpha_blend(gRGB(0xff010101u));
 		assert(outputPixels[1] == missing.value);
 		indexed.clut.data = nullptr;
 		assert(renderer.fillScene(whole, gRGB(0x20, 0x30, 0x40, 0x30)));
-		assert(renderer.blitScene(indexed, 0, 0, whole, false, true));
+		assert(renderer.blitScene(indexed, 0, 0, whole, false, gEGLBlendMode::exact));
 		assert(renderer.readScene(output));
 		assert(outputPixels[1] == missing.value);
 	}

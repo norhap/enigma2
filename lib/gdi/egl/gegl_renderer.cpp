@@ -258,13 +258,17 @@ bool gEGLRenderer::supportsExactBlend()
 }
 
 bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip,
-	bool alphaTest, bool alphaBlend)
+	bool alphaTest, gEGLBlendMode blend)
 {
 	if (!currentContext("blitScene") || !m_sceneValid || !validSceneBlitSource(source) ||
-		(alphaBlend && (alphaTest || !m_shader.supportsExactBlend()))) {
+		(blend != gEGLBlendMode::none && alphaTest) ||
+		(blend == gEGLBlendMode::exact && !m_shader.supportsExactBlend())) {
 		eWarning("[gEGLRenderer] invalid scene blit");
 		return false;
 	}
+	const bool alphaBlend = blend != gEGLBlendMode::none;
+	const bool exactBlend = blend == gEGLBlendMode::exact;
+	const bool standardBlend = blend == gEGLBlendMode::standard;
 	size_t bytes = 0;
 	if (!sceneRegionBytes(clip, m_sceneWidth, m_sceneHeight, bytes)) {
 		eWarning("[gEGLRenderer] invalid scene blit region");
@@ -275,6 +279,8 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 		return true;
 	GLint framebuffer = 0, viewport[4] = {}, scissor[4] = {};
 	GLint activeTexture = 0, texture0 = 0, texture1 = 0;
+	GLint blendSrcRgb = 0, blendDstRgb = 0, blendSrcAlpha = 0, blendDstAlpha = 0;
+	GLint blendEquationRgb = 0, blendEquationAlpha = 0;
 	GLboolean colorMask[4] = {};
 	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
 	glGetIntegerv(GL_VIEWPORT, viewport);
@@ -288,13 +294,23 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 	const bool cullEnabled = glIsEnabled(GL_CULL_FACE);
 	const bool sampleCoverageEnabled = glIsEnabled(GL_SAMPLE_COVERAGE);
 	const bool alphaCoverageEnabled = glIsEnabled(GL_SAMPLE_ALPHA_TO_COVERAGE);
+	if (standardBlend) {
+		glGetIntegerv(GL_BLEND_SRC_RGB, &blendSrcRgb);
+		glGetIntegerv(GL_BLEND_DST_RGB, &blendDstRgb);
+		glGetIntegerv(GL_BLEND_SRC_ALPHA, &blendSrcAlpha);
+		glGetIntegerv(GL_BLEND_DST_ALPHA, &blendDstAlpha);
+		glGetIntegerv(GL_BLEND_EQUATION_RGB, &blendEquationRgb);
+		glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &blendEquationAlpha);
+	}
 	if (alphaBlend) {
 		glGetIntegerv(GL_ACTIVE_TEXTURE, &activeTexture);
 		glActiveTexture(GL_TEXTURE0);
 		glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture0);
-		glActiveTexture(GL_TEXTURE1);
-		glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture1);
-		glActiveTexture(GL_TEXTURE0);
+		if (exactBlend) {
+			glActiveTexture(GL_TEXTURE1);
+			glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture1);
+			glActiveTexture(GL_TEXTURE0);
+		}
 	}
 	if (glGetError() != GL_NO_ERROR) {
 		if (alphaBlend)
@@ -319,7 +335,12 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 	glBindFramebuffer(GL_FRAMEBUFFER, m_sceneFramebuffer);
 	glViewport(0, 0, m_sceneWidth, m_sceneHeight);
 	glEnable(GL_SCISSOR_TEST);
-	glDisable(GL_BLEND);
+	if (standardBlend) {
+		glEnable(GL_BLEND);
+		glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+		glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+	} else
+		glDisable(GL_BLEND);
 	glDisable(GL_DITHER);
 	glDisable(GL_DEPTH_TEST);
 	glDisable(GL_STENCIL_TEST);
@@ -329,7 +350,7 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	m_shader.setFramebufferResolution(m_sceneWidth, m_sceneHeight);
 	GLuint destination = 0;
-	if (alphaBlend) {
+	if (exactBlend) {
 		glGenTextures(1, &destination);
 		glActiveTexture(GL_TEXTURE1);
 		glBindTexture(GL_TEXTURE_2D, destination);
@@ -341,13 +362,13 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 			glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, m_sceneWidth, m_sceneHeight, 0);
 		glActiveTexture(GL_TEXTURE0);
 	}
-	bool success = (!alphaBlend || destination) && glGetError() == GL_NO_ERROR;
+	bool success = (!exactBlend || destination) && glGetError() == GL_NO_ERROR;
 	for (const eRect &rect : clip.rects) {
 		if (!success)
 			break;
 		if (!rect.empty()) {
 			glScissor(rect.left(), rect.top(), rect.width(), rect.height());
-			success = alphaBlend ?
+			success = exactBlend ?
 				m_shader.drawExactBlend(x, y, source.x, source.y, texture, destination, m_sceneWidth, m_sceneHeight) :
 				m_shader.drawTexture(x, y, source.x, source.y, texture, 1.0f, 0.0f, 0,
 					0.0f, 0.0f, 1.0f, 1.0f, gTextureShader::alphaTestMode(alphaTest, false, source.bpp == 8),
@@ -362,6 +383,12 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 		glDisable(GL_SCISSOR_TEST);
 	if (blendEnabled)
 		glEnable(GL_BLEND);
+	else
+		glDisable(GL_BLEND);
+	if (standardBlend) {
+		glBlendFuncSeparate(blendSrcRgb, blendDstRgb, blendSrcAlpha, blendDstAlpha);
+		glBlendEquationSeparate(blendEquationRgb, blendEquationAlpha);
+	}
 	if (ditherEnabled)
 		glEnable(GL_DITHER);
 	if (depthEnabled)
@@ -376,13 +403,15 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 		glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
 	glColorMask(colorMask[0], colorMask[1], colorMask[2], colorMask[3]);
 	glDeleteTextures(1, &texture);
+	if (destination)
+		glDeleteTextures(1, &destination);
 	if (alphaBlend) {
-		if (destination)
-			glDeleteTextures(1, &destination);
 		glActiveTexture(GL_TEXTURE0);
 		glBindTexture(GL_TEXTURE_2D, texture0);
-		glActiveTexture(GL_TEXTURE1);
-		glBindTexture(GL_TEXTURE_2D, texture1);
+		if (exactBlend) {
+			glActiveTexture(GL_TEXTURE1);
+			glBindTexture(GL_TEXTURE_2D, texture1);
+		}
 		glActiveTexture(activeTexture);
 	}
 	const GLenum error = glGetError();

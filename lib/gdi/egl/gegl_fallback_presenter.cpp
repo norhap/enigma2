@@ -116,13 +116,13 @@ bool gEGLFallbackPresenter::supportsExactBlend()
 }
 
 bool gEGLFallbackPresenter::blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip,
-	bool alphaTest, bool alphaBlend)
+	bool alphaTest, gEGLBlendMode blend)
 {
 	if (m_state != State::egl || !onOwnerThread("blitScene")) {
 		eWarning("[gEGLFallbackPresenter] scene blit requires an active EGL presenter");
 		return false;
 	}
-	return m_presenter.blitScene(source, x, y, clip, alphaTest, alphaBlend);
+	return m_presenter.blitScene(source, x, y, clip, alphaTest, blend);
 }
 
 bool gEGLFallbackPresenter::readScene(gUnmanagedSurface &surface, const gRegion &clip)

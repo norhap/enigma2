@@ -7,6 +7,8 @@
 
 class gRegion;
 
+enum class gEGLBlendMode { none, exact, standard };
+
 // Experimental off-screen drawing only; this does not own the EGL context,
 // framebuffer or window. All operations run on the initializing thread.
 // The caller controls viewport, blending and clipping, and keeps surface data
@@ -48,7 +50,7 @@ public:
 	// No CPU copy of the destination is updated by this operation.
 	bool supportsExactBlend();
 	bool blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip,
-		bool alphaTest = false, bool alphaBlend = false);
+		bool alphaTest = false, gEGLBlendMode blend = gEGLBlendMode::none);
 	// Copy only the indicated regions between the CPU surface and GPU scene.
 	bool updateScene(const gUnmanagedSurface &surface, const gRegion &clip);
 	bool readScene(gUnmanagedSurface &surface, const gRegion &clip);

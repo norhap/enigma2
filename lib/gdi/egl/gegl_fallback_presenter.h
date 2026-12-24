@@ -40,7 +40,7 @@ public:
 	bool resetScene(const gUnmanagedSurface &surface);
 	bool supportsExactBlend();
 	bool blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip,
-		bool alphaTest = false, bool alphaBlend = false);
+		bool alphaTest = false, gEGLBlendMode blend = gEGLBlendMode::none);
 	bool readScene(gUnmanagedSurface &surface, const gRegion &clip);
 	bool fillSurface(gUnmanagedSurface &surface, const gRegion &clip, const gRGB &color);
 	// After failed handover, retry with a current surface on the owner thread.

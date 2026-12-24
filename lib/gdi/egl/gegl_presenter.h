@@ -51,7 +51,7 @@ public:
 	bool updateScene(const gUnmanagedSurface &surface, const gRegion &clip);
 	bool supportsExactBlend();
 	bool blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip,
-		bool alphaTest = false, bool alphaBlend = false);
+		bool alphaTest = false, gEGLBlendMode blend = gEGLBlendMode::none);
 	bool readScene(gUnmanagedSurface &surface, const gRegion &clip);
 	bool presentScene();
 	bool stop();

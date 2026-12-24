@@ -26,11 +26,16 @@ For sources marked opaque, alpha flags are ignored as in software.
 Alpha blending remains on the CPU by default. With the additional experimental
 `E2EGL_EXACT_BLEND=1` opt-in in direct mode, unscaled 32-bit and indexed 8-bit alpha-blended blits can use a
 high-precision GLES shader and a snapshot of the destination. Unsupported
-precision and actual scaling stay on the CPU. The shader has
-not been validated on the receiver; copying the scene may also be expensive.
+precision and actual scaling stay on the CPU. The user observed crashes with
+this option enabled, but their cause is unconfirmed; copying the scene may also be expensive.
 This option does not implement a fade-in animation or prove a speedup.
-Those copies
-are drawn to a retained GLES scene, with changed regions synchronized
+Alternatively, `E2EGL_STANDARD_BLEND=1` enables experimental standard GLES
+alpha blending for eligible unscaled blits, similar to openATV. It avoids the
+per-blit destination snapshot but can differ from software blending by pixel
+values. It is off by default and cannot be combined with `E2EGL_EXACT_BLEND=1`.
+It still requires `E2EGL_TEXTURE_SCENE=1` and has not been validated on the
+receiver. Neither option changes the framebuffer renderer.
+Texture blits are drawn to a retained GLES scene, with changed regions synchronized
 to CPU before software drawing, a render-thread callback, presentation,
 resize or shutdown. State-only commands can run between texture blits without
 ending the batch. Other blits and drawing continue on the CPU. The scene

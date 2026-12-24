@@ -1511,6 +1511,9 @@ void testAlignedTextureBlits(gRC &rc)
 	assert(setenv("E2EGL_EXACT_BLEND", "invalid", 1) == 0);
 	assert(!gEGLDC::createDirectSoftwareDC(eSize(16, 16), signal, dc, true) && !dc);
 	assert(setenv("E2EGL_EXACT_BLEND", "1", 1) == 0);
+	assert(setenv("E2EGL_STANDARD_BLEND", "1", 1) == 0);
+	assert(!gEGLDC::createDirectSoftwareDC(eSize(16, 16), signal, dc, true) && !dc);
+	assert(unsetenv("E2EGL_STANDARD_BLEND") == 0);
 	assert(gEGLDC::createDirectSoftwareDC(eSize(16, 16), signal, dc, true));
 	assert(unsetenv("E2EGL_EXACT_BLEND") == 0);
 	assert(dc->setExperimentalTextureScene(true));
@@ -1606,6 +1609,53 @@ void testAlignedTextureBlits(gRC &rc)
 		assert(dc->textureBlitCount() == blendedCount + (precision >= 23 ? 1 : 0));
 		for (int i = 0; i < 16 * 16; ++i)
 			assert(pixels[i] == reference[i]);
+	});
+	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+}
+
+void testStandardTextureBlend(gRC &rc)
+{
+	gAccel accel;
+	gEGLTrialStopSignal signal;
+	assert(signal.init());
+	ePtr<gEGLDC> dc;
+	assert(setenv("E2EGL_STANDARD_BLEND", "invalid", 1) == 0);
+	assert(!gEGLDC::createDirectSoftwareDC(eSize(16, 16), signal, dc, true) && !dc);
+	assert(setenv("E2EGL_STANDARD_BLEND", "1", 1) == 0);
+	assert(gEGLDC::createDirectSoftwareDC(eSize(16, 16), signal, dc, true));
+	assert(unsetenv("E2EGL_STANDARD_BLEND") == 0);
+	assert(dc->setExperimentalTextureScene(true));
+	assert(!dc->setExperimentalExactBlend(true));
+	X11TestWindow window;
+	assert(dc->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
+	assert(!dc->setExperimentalStandardBlend(false));
+	ePtr<gPixmap> target;
+	assert(dc->getPixmap(target) == 0);
+	ePtr<gPixmap> source = new gPixmap(eSize(2, 1), 32, gPixmap::accelNever);
+	auto *sourcePixels = static_cast<uint32_t *>(source->surface->data);
+	sourcePixels[0] = 0x00112233;
+	sourcePixels[1] = 0xffabcdef;
+	source->surface->transparent = true;
+	rc.invoke([&]() {
+		auto *pixels = static_cast<uint32_t *>(target->surface->data);
+		std::fill(pixels, pixels + 16 * 16, 0xff203040);
+		gOpcode clip = {};
+		clip.opcode = gOpcode::setClip;
+		clip.parm.clip = new gOpcode::para::psetClip;
+		clip.parm.clip->region = gRegion(eRect(0, 0, 16, 16));
+		dc->exec(&clip);
+		gOpcode op = {};
+		op.opcode = gOpcode::blit;
+		op.parm.blit = new gOpcode::para::pblit;
+		source->AddRef();
+		op.parm.blit->pixmap = source;
+		op.parm.blit->position = eRect(0, 0, 0, 0);
+		op.parm.blit->clip = eRect();
+		op.parm.blit->flags = gPixmap::blitAlphaBlend;
+		dc->exec(&op);
+		assert(dc->textureBlitCount() == 1);
+		assert(dc->syncForExternalAccess());
+		assert(pixels[0] == 0xff203040 && pixels[1] == 0xffabcdef);
 	});
 	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
 }
@@ -1756,6 +1806,7 @@ void testInitializedFramebufferWithEgl(gRC &rc)
 	testExplicitTextureClip(rc);
 	testOpaqueTextureFlags(rc);
 	testAlignedTextureBlits(rc);
+	testStandardTextureBlend(rc);
 	testIndexedTextureBlits(rc, false);
 	testIndexedTextureBlits(rc, true);
 	{

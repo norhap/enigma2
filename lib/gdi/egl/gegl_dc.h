@@ -37,6 +37,7 @@ class gEGLDC : public gMainDC
 	std::uint64_t m_gpuFillCount = 0;
 	bool m_textureSceneEnabled = false;
 	bool m_exactBlendEnabled = false;
+	bool m_standardBlendEnabled = false;
 	bool m_exactBlendReported = false;
 	bool m_textureBatchPending = false;
 	gRegion m_textureDirty;
@@ -108,8 +109,9 @@ public:
 	bool setExperimentalGPUFill(bool enabled);
 	// Opt in before startup for eligible unscaled software pixmaps.
 	bool setExperimentalTextureScene(bool enabled);
-	// Separately opt in to unscaled 32-bit GLES alpha blending.
+	// Select at most one experimental GLES alpha blending mode before startup.
 	bool setExperimentalExactBlend(bool enabled);
+	bool setExperimentalStandardBlend(bool enabled);
 	// Read only on the render thread.
 	std::uint64_t gpuFillCount() const { return m_gpuFillCount; }
 	std::uint64_t textureBlitCount() const { return m_textureBlitCount; }
