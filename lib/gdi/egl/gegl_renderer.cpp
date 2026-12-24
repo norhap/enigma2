@@ -252,9 +252,16 @@ bool gEGLRenderer::fillScene(const gRegion &clip, const gRGB &color)
 	return true;
 }
 
-bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip, bool alphaTest)
+bool gEGLRenderer::supportsExactBlend()
 {
-	if (!currentContext("blitScene") || !m_sceneValid || !validSceneBlitSource(source)) {
+	return currentContext("supportsExactBlend") && m_shader.supportsExactBlend();
+}
+
+bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip,
+	bool alphaTest, bool alphaBlend)
+{
+	if (!currentContext("blitScene") || !m_sceneValid || !validSceneBlitSource(source) ||
+		(alphaBlend && (alphaTest || source.bpp != 32 || !m_shader.supportsExactBlend()))) {
 		eWarning("[gEGLRenderer] invalid scene blit");
 		return false;
 	}
@@ -267,6 +274,7 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 		static_cast<int64_t>(y) + source.y <= 0 || x >= m_sceneWidth || y >= m_sceneHeight)
 		return true;
 	GLint framebuffer = 0, viewport[4] = {}, scissor[4] = {};
+	GLint activeTexture = 0, texture0 = 0, texture1 = 0;
 	GLboolean colorMask[4] = {};
 	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
 	glGetIntegerv(GL_VIEWPORT, viewport);
@@ -280,14 +288,27 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 	const bool cullEnabled = glIsEnabled(GL_CULL_FACE);
 	const bool sampleCoverageEnabled = glIsEnabled(GL_SAMPLE_COVERAGE);
 	const bool alphaCoverageEnabled = glIsEnabled(GL_SAMPLE_ALPHA_TO_COVERAGE);
+	if (alphaBlend) {
+		glGetIntegerv(GL_ACTIVE_TEXTURE, &activeTexture);
+		glActiveTexture(GL_TEXTURE0);
+		glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture0);
+		glActiveTexture(GL_TEXTURE1);
+		glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture1);
+		glActiveTexture(GL_TEXTURE0);
+	}
 	if (glGetError() != GL_NO_ERROR) {
+		if (alphaBlend)
+			glActiveTexture(activeTexture);
 		eWarning("[gEGLRenderer] cannot save GL state for scene blit");
 		return false;
 	}
 	const GLuint texture = uploadSurfaceTexture(source);
-	if (!texture)
+	if (!texture) {
+		if (alphaBlend)
+			glActiveTexture(activeTexture);
 		return false;
-	if (alphaTest || source.bpp == 8) {
+	}
+	if (alphaTest || alphaBlend || source.bpp == 8) {
 		GLint previousTexture = 0;
 		glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture);
 		glBindTexture(GL_TEXTURE_2D, texture);
@@ -307,15 +328,30 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 	glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	m_shader.setFramebufferResolution(m_sceneWidth, m_sceneHeight);
-	bool success = glGetError() == GL_NO_ERROR;
+	GLuint destination = 0;
+	if (alphaBlend) {
+		glGenTextures(1, &destination);
+		glActiveTexture(GL_TEXTURE1);
+		glBindTexture(GL_TEXTURE_2D, destination);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		if (destination)
+			glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, m_sceneWidth, m_sceneHeight, 0);
+		glActiveTexture(GL_TEXTURE0);
+	}
+	bool success = (!alphaBlend || destination) && glGetError() == GL_NO_ERROR;
 	for (const eRect &rect : clip.rects) {
 		if (!success)
 			break;
 		if (!rect.empty()) {
 			glScissor(rect.left(), rect.top(), rect.width(), rect.height());
-			success = m_shader.drawTexture(x, y, source.x, source.y, texture, 1.0f, 0.0f, 0,
-				0.0f, 0.0f, 1.0f, 1.0f, gTextureShader::alphaTestMode(alphaTest, false, source.bpp == 8),
-				source.bpp == 8 && !source.clut.data);
+			success = alphaBlend ?
+				m_shader.drawExactBlend(x, y, source.x, source.y, texture, destination, m_sceneWidth, m_sceneHeight) :
+				m_shader.drawTexture(x, y, source.x, source.y, texture, 1.0f, 0.0f, 0,
+					0.0f, 0.0f, 1.0f, 1.0f, gTextureShader::alphaTestMode(alphaTest, false, source.bpp == 8),
+					source.bpp == 8 && !source.clut.data);
 		}
 	}
 	m_shader.setResolution(m_outputWidth, m_outputHeight);
@@ -340,6 +376,15 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 		glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
 	glColorMask(colorMask[0], colorMask[1], colorMask[2], colorMask[3]);
 	glDeleteTextures(1, &texture);
+	if (alphaBlend) {
+		if (destination)
+			glDeleteTextures(1, &destination);
+		glActiveTexture(GL_TEXTURE0);
+		glBindTexture(GL_TEXTURE_2D, texture0);
+		glActiveTexture(GL_TEXTURE1);
+		glBindTexture(GL_TEXTURE_2D, texture1);
+		glActiveTexture(activeTexture);
+	}
 	const GLenum error = glGetError();
 	if (!success || error != GL_NO_ERROR) {
 		m_sceneValid = false;

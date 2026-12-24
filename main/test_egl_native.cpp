@@ -1508,10 +1508,15 @@ void testAlignedTextureBlits(gRC &rc)
 	gEGLTrialStopSignal signal;
 	assert(signal.init());
 	ePtr<gEGLDC> dc;
+	assert(setenv("E2EGL_EXACT_BLEND", "invalid", 1) == 0);
+	assert(!gEGLDC::createDirectSoftwareDC(eSize(16, 16), signal, dc, true) && !dc);
+	assert(setenv("E2EGL_EXACT_BLEND", "1", 1) == 0);
 	assert(gEGLDC::createDirectSoftwareDC(eSize(16, 16), signal, dc, true));
+	assert(unsetenv("E2EGL_EXACT_BLEND") == 0);
 	assert(dc->setExperimentalTextureScene(true));
 	X11TestWindow window;
 	assert(dc->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
+	assert(!dc->setExperimentalExactBlend(false));
 	ePtr<gPixmap> target;
 	assert(dc->getPixmap(target) == 0);
 	ePtr<gPixmap> expected = new gPixmap(eSize(16, 16), 32, gPixmap::accelNever);
@@ -1578,9 +1583,27 @@ void testAlignedTextureBlits(gRC &rc)
 		assert(dc->syncForExternalAccess());
 		for (int i = 0; i < 16 * 16; ++i)
 			assert(pixels[i] == reference[i]);
-
 		blit(eRect(0, 10, 3, 3), eRect(), alpha | gPixmap::blitScale);
 		assert(dc->textureBlitCount() == 7);
+		for (int i = 0; i < 16 * 16; ++i)
+			assert(pixels[i] == reference[i]);
+
+		blit(eRect(0, 12, 2, 2), eRect(), alpha);
+		assert(dc->textureBlitCount() == 8);
+		blit(eRect(4, 12, 2, 2), eRect(4, 12, 2, 2), gPixmap::blitAlphaBlend);
+		const auto blendedCount = dc->textureBlitCount();
+		GLint precisionRange[2] = {}, precision = 0;
+		glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_HIGH_FLOAT, precisionRange, &precision);
+		assert(glGetError() == GL_NO_ERROR);
+		assert(blendedCount == (precision >= 23 ? 9 : 8));
+		sourcePixels[1] = 0x80405060;
+		blit(eRect(8, 12, 2, 2), eRect(), gPixmap::blitAlphaBlend);
+		assert(dc->textureBlitCount() == blendedCount + (precision >= 23 ? 1 : 0));
+		assert(dc->syncForExternalAccess());
+		for (int i = 0; i < 16 * 16; ++i)
+			assert(pixels[i] == reference[i]);
+		blit(eRect(11, 11, 3, 3), eRect(), gPixmap::blitAlphaBlend | gPixmap::blitScale);
+		assert(dc->textureBlitCount() == blendedCount + (precision >= 23 ? 1 : 0));
 		for (int i = 0; i < 16 * 16; ++i)
 			assert(pixels[i] == reference[i]);
 	});

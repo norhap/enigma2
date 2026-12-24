@@ -131,9 +131,15 @@ bool gEGLPresenter::updateScene(const gUnmanagedSurface &surface, const gRegion 
 	return prepareSceneOperation("updateScene") && m_renderer.updateScene(surface, clip);
 }
 
-bool gEGLPresenter::blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip, bool alphaTest)
+bool gEGLPresenter::supportsExactBlend()
 {
-	return prepareSceneOperation("blitScene") && m_renderer.blitScene(source, x, y, clip, alphaTest);
+	return prepareSceneOperation("supportsExactBlend") && m_renderer.supportsExactBlend();
+}
+
+bool gEGLPresenter::blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip,
+	bool alphaTest, bool alphaBlend)
+{
+	return prepareSceneOperation("blitScene") && m_renderer.blitScene(source, x, y, clip, alphaTest, alphaBlend);
 }
 
 bool gEGLPresenter::readScene(gUnmanagedSurface &surface, const gRegion &clip)

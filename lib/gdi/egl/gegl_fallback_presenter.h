@@ -38,7 +38,9 @@ public:
 	bool presentScene(const gUnmanagedSurface &surface, const std::function<void()> &onEglFailure = {},
 		bool fallbackAfterEglFailure = true);
 	bool resetScene(const gUnmanagedSurface &surface);
-	bool blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip, bool alphaTest = false);
+	bool supportsExactBlend();
+	bool blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip,
+		bool alphaTest = false, bool alphaBlend = false);
 	bool readScene(gUnmanagedSurface &surface, const gRegion &clip);
 	bool fillSurface(gUnmanagedSurface &surface, const gRegion &clip, const gRGB &color);
 	// After failed handover, retry with a current surface on the owner thread.

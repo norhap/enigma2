@@ -36,6 +36,8 @@ class gEGLDC : public gMainDC
 	bool m_gpuFillEnabled = false;
 	std::uint64_t m_gpuFillCount = 0;
 	bool m_textureSceneEnabled = false;
+	bool m_exactBlendEnabled = false;
+	bool m_exactBlendReported = false;
 	bool m_textureBatchPending = false;
 	gRegion m_textureDirty;
 	std::uint64_t m_textureBlitCount = 0;
@@ -104,9 +106,10 @@ public:
 	// Opt in before startup. A failed GLES fill is logged and disables this
 	// path; that command and subsequent drawing use the CPU surface.
 	bool setExperimentalGPUFill(bool enabled);
-	// Opt in before startup; only unscaled, unblended software 32-bit sources
-	// are drawn into the retained GLES scene.
+	// Opt in before startup for eligible unscaled software pixmaps.
 	bool setExperimentalTextureScene(bool enabled);
+	// Separately opt in to unscaled 32-bit GLES alpha blending.
+	bool setExperimentalExactBlend(bool enabled);
 	// Read only on the render thread.
 	std::uint64_t gpuFillCount() const { return m_gpuFillCount; }
 	std::uint64_t textureBlitCount() const { return m_textureBlitCount; }

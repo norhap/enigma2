@@ -111,6 +111,14 @@ void testScenePresentation(gEGLPresenter &presenter)
 	assert(pixel[0] == 0 && pixel[1] == 255 && pixel[2] == 0 && pixel[3] == 255);
 	assert(presenter.readScene(surface, whole));
 	assert(pixels[0] == 0xff00ff00 && pixels[1] == 0xff112233);
+	if (presenter.supportsExactBlend()) {
+		patchPixels[0] = 0x80102030;
+		gRGB expected(pixels[0]);
+		expected.alpha_blend(gRGB(patchPixels[0]));
+		assert(presenter.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1)), false, true));
+		assert(presenter.readScene(surface, whole));
+		assert(pixels[0] == expected.value && pixels[1] == 0xff112233);
+	}
 	pixels[3] = 0xff0011aa;
 	assert(presenter.updateScene(surface, gRegion(eRect(1, 1, 1, 1))));
 	assert(presenter.presentScene());

@@ -49,7 +49,9 @@ public:
 	// reads and writes explicitly and retain its CPU copy if recovery is needed.
 	bool resetScene(const gUnmanagedSurface &surface);
 	bool updateScene(const gUnmanagedSurface &surface, const gRegion &clip);
-	bool blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip, bool alphaTest = false);
+	bool supportsExactBlend();
+	bool blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip,
+		bool alphaTest = false, bool alphaBlend = false);
 	bool readScene(gUnmanagedSurface &surface, const gRegion &clip);
 	bool presentScene();
 	bool stop();

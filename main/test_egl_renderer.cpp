@@ -193,6 +193,45 @@ void testRetainedScene(gEGLRenderer &renderer)
 	assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1)), true));
 	assert(renderer.readScene(output));
 	assert(outputPixels[0] == patchPixels[0] && outputPixels[1] == patchPixels[1]);
+	if (renderer.supportsExactBlend()) {
+		glEnable(static_cast<GLenum>(0xffffffff));
+		assert(!renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1)), false, true));
+		assert(renderer.readScene(output));
+		assert(outputPixels[0] == patchPixels[0] && outputPixels[1] == patchPixels[1]);
+		for (unsigned int alpha : {0u, 1u, 127u, 128u, 255u}) {
+			assert(renderer.fillScene(whole, gRGB(0x20, 0x30, 0x40, 0x30)));
+			patchPixels[0] = (alpha << 24) | 0x00ff0080;
+			patchPixels[1] = (alpha << 24) | 0x0000ff10;
+			glActiveTexture(GL_TEXTURE1);
+			glBindTexture(GL_TEXTURE_2D, sentinel);
+			assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1)), false, true));
+			GLint active = 0, bound = 0;
+			glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+			glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+			assert(active == GL_TEXTURE1 && static_cast<GLuint>(bound) == sentinel);
+			assert(renderer.readScene(output));
+			gRGB expected(0xcf203040u);
+			expected.alpha_blend(gRGB(patchPixels[0]));
+			assert(outputPixels[0] == expected.value);
+			assert(outputPixels[1] == 0xcf203040u);
+			assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1)), false, true));
+			assert(renderer.readScene(output));
+			expected.alpha_blend(gRGB(patchPixels[0]));
+			assert(outputPixels[0] == expected.value && outputPixels[1] == 0xcf203040u);
+			glActiveTexture(GL_TEXTURE0);
+		}
+		assert(renderer.fillScene(whole, gRGB(0x20, 0x30, 0x40, 0x30)));
+		patchPixels[1] = 0x80405060;
+		patchPixels[3] = 0xff102030;
+		const gRegion edges = gRegion(eRect(0, 0, 1, 1)) | gRegion(eRect(0, 1, 1, 1));
+		assert(renderer.blitScene(patch, -1, 0, edges, false, true));
+		assert(renderer.readScene(output));
+		gRGB top(0xcf203040u), bottom(0xcf203040u);
+		top.alpha_blend(gRGB(patchPixels[1]));
+		bottom.alpha_blend(gRGB(patchPixels[3]));
+		assert(outputPixels[0] == top.value && outputPixels[4] == bottom.value);
+		assert(outputPixels[1] == 0xcf203040u && outputPixels[5] == 0xcf203040u);
+	}
 	uint8_t indices[] = {0, 1, 99, 2, 3, 99};
 	gRGB palette[] = {gRGB(0x10, 0x20, 0x30, 255), gRGB(0x40, 0x50, 0x60, 128),
 		gRGB(0x70, 0x80, 0x90, 127), gRGB(0xa0, 0xb0, 0xc0, 0)};

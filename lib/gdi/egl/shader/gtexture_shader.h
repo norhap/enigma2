@@ -31,6 +31,12 @@ public:
 private:
 	GLuint m_program_id;
 	GLuint m_vbo;
+	GLuint m_blend_program = 0;
+	bool m_blend_checked = false;
+	GLint m_blend_projection = -1;
+	GLint m_blend_scene_size = -1;
+	GLint m_blend_source = -1;
+	GLint m_blend_destination = -1;
 
 	GLint m_projection_location;
 	GLint m_texture_location;
@@ -68,6 +74,9 @@ public:
 	void bind();
 
 	bool isInitialized() const { return m_program_id != 0; }
+	bool supportsExactBlend();
+	bool drawExactBlend(float x, float y, float width, float height, GLuint texture,
+		GLuint destination, int sceneWidth, int sceneHeight);
 	void setResolution(float width, float height);
 	void setFramebufferResolution(float width, float height);
 	bool drawTexture(float x, float y, float width, float height, GLuint texture_id, float global_alpha = 1.0f, float radius = 0.0f, uint8_t edges = 0, float u0 = 0.0f, float v0 = 0.0f,

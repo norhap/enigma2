@@ -110,13 +110,19 @@ bool gEGLFallbackPresenter::resetScene(const gUnmanagedSurface &surface)
 	return m_presenter.resetScene(surface);
 }
 
-bool gEGLFallbackPresenter::blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip, bool alphaTest)
+bool gEGLFallbackPresenter::supportsExactBlend()
+{
+	return m_state == State::egl && onOwnerThread("supportsExactBlend") && m_presenter.supportsExactBlend();
+}
+
+bool gEGLFallbackPresenter::blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip,
+	bool alphaTest, bool alphaBlend)
 {
 	if (m_state != State::egl || !onOwnerThread("blitScene")) {
 		eWarning("[gEGLFallbackPresenter] scene blit requires an active EGL presenter");
 		return false;
 	}
-	return m_presenter.blitScene(source, x, y, clip, alphaTest);
+	return m_presenter.blitScene(source, x, y, clip, alphaTest, alphaBlend);
 }
 
 bool gEGLFallbackPresenter::readScene(gUnmanagedSurface &surface, const gRegion &clip)

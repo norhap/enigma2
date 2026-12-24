@@ -191,8 +191,12 @@ void gTextureShader::release(bool contextCurrent)
         glDeleteBuffers(1, &m_vbo);
     if (contextCurrent && m_program_id)
         glDeleteProgram(m_program_id);
+    if (contextCurrent && m_blend_program)
+        glDeleteProgram(m_blend_program);
     m_vbo = 0;
     m_program_id = 0;
+    m_blend_program = 0;
+    m_blend_checked = false;
 }
 
 GLuint gTextureShader::compileShader(GLenum type, const char *source)
@@ -334,6 +338,123 @@ bool gTextureShader::checkError(const char* stage)
         return true;
     eWarning("[gTextureShader] GL error during %s: 0x%x", stage, error);
     return false;
+}
+
+bool gTextureShader::supportsExactBlend()
+{
+    if (m_blend_checked)
+        return m_blend_program != 0;
+    if (!m_program_id)
+        return false;
+    m_blend_checked = true;
+    GLint range[2] = {}, precision = 0;
+    glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_HIGH_FLOAT, range, &precision);
+    if (!checkError("query blend precision") || precision < 23) {
+        eWarning("[gTextureShader] exact blend requires fragment highp precision");
+        return false;
+    }
+    gles::ShaderLocale shaderLocale;
+    if (!shaderLocale.valid()) {
+        eWarning("[gTextureShader] failed to select C numeric locale for blend");
+        return false;
+    }
+    static const char *vertexSource = R"(
+        attribute vec4 pos_uv;
+        uniform mat4 projection;
+        varying highp vec2 uv;
+        varying highp vec2 destination_pos;
+        void main() {
+            gl_Position = projection * vec4(pos_uv.xy, 0.0, 1.0);
+            uv = pos_uv.zw;
+            destination_pos = pos_uv.xy;
+        }
+    )";
+    static const char *fragmentSource = R"(
+        precision highp float;
+        varying highp vec2 uv;
+        varying highp vec2 destination_pos;
+        uniform sampler2D source;
+        uniform sampler2D destination;
+        uniform vec2 scene_size;
+        void main() {
+            vec4 s = floor(texture2D(source, uv) * 255.0 + 0.5);
+            vec4 d = floor(texture2D(destination, destination_pos / scene_size) * 255.0 + 0.5);
+            gl_FragColor = (d + floor((vec4(s.rgb, 255.0) - d) * s.a / 256.0)) / 255.0;
+        }
+    )";
+    const GLuint vertex = compileShader(GL_VERTEX_SHADER, vertexSource);
+    const GLuint fragment = compileShader(GL_FRAGMENT_SHADER, fragmentSource);
+    if (!vertex || !fragment) {
+        if (vertex) glDeleteShader(vertex);
+        if (fragment) glDeleteShader(fragment);
+        checkError("compile exact blend");
+        return false;
+    }
+    GLuint program = glCreateProgram();
+    if (program) {
+        glBindAttribLocation(program, 0, "pos_uv");
+        glAttachShader(program, vertex);
+        glAttachShader(program, fragment);
+        glLinkProgram(program);
+    }
+    glDeleteShader(vertex);
+    glDeleteShader(fragment);
+    GLint linked = GL_FALSE;
+    if (program)
+        glGetProgramiv(program, GL_LINK_STATUS, &linked);
+    const bool noError = checkError("initialize exact blend");
+    if (!program || !linked || !noError) {
+        eWarning("[gTextureShader] exact blend shader unavailable");
+        if (program) glDeleteProgram(program);
+        return false;
+    }
+    m_blend_projection = glGetUniformLocation(program, "projection");
+    m_blend_scene_size = glGetUniformLocation(program, "scene_size");
+    m_blend_source = glGetUniformLocation(program, "source");
+    m_blend_destination = glGetUniformLocation(program, "destination");
+    const bool uniformsValid = checkError("query blend uniforms");
+    if (!uniformsValid || m_blend_projection < 0 || m_blend_scene_size < 0 ||
+        m_blend_source < 0 || m_blend_destination < 0) {
+        eWarning("[gTextureShader] exact blend shader is missing uniforms");
+        glDeleteProgram(program);
+        return false;
+    }
+    m_blend_program = program;
+    return true;
+}
+
+bool gTextureShader::drawExactBlend(float x, float y, float width, float height, GLuint texture,
+    GLuint destination, int sceneWidth, int sceneHeight)
+{
+    if (!m_blend_program || !texture || !destination || sceneWidth <= 0 || sceneHeight <= 0)
+        return false;
+    const float projection[16] = {
+        2.0f / sceneWidth, 0, 0, 0, 0, 2.0f / sceneHeight, 0, 0,
+        0, 0, -1, 0, -1, -1, 0, 1
+    };
+    const float vertices[24] = {
+        x, y, 0, 0, x, y + height, 0, 1, x + width, y, 1, 0,
+        x + width, y, 1, 0, x, y + height, 0, 1, x + width, y + height, 1, 1
+    };
+    glUseProgram(m_blend_program);
+    glUniformMatrix4fv(m_blend_projection, 1, GL_FALSE, projection);
+    glUniform2f(m_blend_scene_size, sceneWidth, sceneHeight);
+    glUniform1i(m_blend_source, 0);
+    glUniform1i(m_blend_destination, 1);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, destination);
+    glActiveTexture(GL_TEXTURE0);
+    bindVAO();
+    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(vertices), vertices);
+    bool success = checkError("upload blend vertices");
+    if (success) {
+        glDrawArrays(GL_TRIANGLES, 0, 6);
+        success = checkError("draw exact blend");
+    }
+    unbindVAO();
+    return checkError("restore blend vertex state") && success;
 }
 
 void gTextureShader::bind()
