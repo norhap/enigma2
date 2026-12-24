@@ -341,6 +341,16 @@ void testRetainedScene(gEGLRenderer &renderer)
 	assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1)), false, gEGLBlendMode::standard));
 	assert(renderer.readScene(output));
 	assert(outputPixels[0] == 0xff123456u);
+	assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1))));
+	assert(boundTexture() == 0);
+	assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1)), true));
+	assert(boundTexture() == 0);
+	assert(renderer.readScene(output));
+	assert(outputPixels[0] == patchPixels[0]);
+	patchPixels[0] = 0xff654321;
+	assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1))));
+	assert(renderer.readScene(output));
+	assert(outputPixels[0] == patchPixels[0]);
 	glEnable(GL_BLEND);
 	patchPixels[0] = 0x00ffffff;
 	assert(renderer.blitScene(patch, 0, 0, whole, false, gEGLBlendMode::standard));

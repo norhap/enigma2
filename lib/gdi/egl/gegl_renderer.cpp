@@ -335,19 +335,20 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 		eWarning("[gEGLRenderer] cannot save GL state for scene blit");
 		return false;
 	}
-	const bool cached = standardBlend && gTextureCache::canCache32(source);
+	const bool cached = (standardBlend || blend == gEGLBlendMode::none) && gTextureCache::canCache32(source);
 	const GLuint texture = cached ? m_cache.getTexture(source) : uploadSurfaceTexture(source);
 	if (!texture) {
 		if (alphaBlend)
 			glActiveTexture(activeTexture);
 		return false;
 	}
-	if (alphaTest || alphaBlend || source.bpp == 8) {
+	if (alphaTest || alphaBlend || source.bpp == 8 || cached) {
 		GLint previousTexture = 0;
 		glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture);
 		glBindTexture(GL_TEXTURE_2D, texture);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		const GLint filter = alphaTest || alphaBlend || source.bpp == 8 ? GL_NEAREST : GL_LINEAR;
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
 		glBindTexture(GL_TEXTURE_2D, previousTexture);
 	}
 	glBindFramebuffer(GL_FRAMEBUFFER, m_sceneFramebuffer);
@@ -422,6 +423,10 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 	glColorMask(colorMask[0], colorMask[1], colorMask[2], colorMask[3]);
 	if (!cached)
 		glDeleteTextures(1, &texture);
+	else if (!alphaBlend) {
+		glActiveTexture(GL_TEXTURE0);
+		glBindTexture(GL_TEXTURE_2D, 0);
+	}
 	if (destination)
 		glDeleteTextures(1, &destination);
 	if (alphaBlend) {

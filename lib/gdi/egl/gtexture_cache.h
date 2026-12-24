@@ -41,7 +41,7 @@ public:
 	// Only 8-bit surfaces up to 262144 pixels are cached. For other formats or
 	// larger surfaces, use uploadSurfaceTexture and manage its result separately.
 	static bool canCache(const gUnmanagedSurface &surface);
-	// Standard-blend sources may also reuse small 32-bit snapshots.
+	// Scene blits may also reuse small 32-bit snapshots.
 	static bool canCache32(const gUnmanagedSurface &surface);
 	GLuint getTexture(const gUnmanagedSurface &surface);
 	bool clear();
