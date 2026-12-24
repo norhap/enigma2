@@ -38,10 +38,18 @@ bool gTextureCache::canCache(const gUnmanagedSurface &surface)
 		static_cast<size_t>(surface.y) <= maxPixels / static_cast<size_t>(surface.x);
 }
 
+bool gTextureCache::canCache32(const gUnmanagedSurface &surface)
+{
+	return surface.bpp == 32 && surface.x > 0 && surface.y > 0 &&
+		static_cast<size_t>(surface.y) <= maxPixels / static_cast<size_t>(surface.x);
+}
+
 GLuint gTextureCache::getTexture(const gUnmanagedSurface &surface)
 {
-	if (surface.bpp != 8 || surface.bypp != 1 || !surface.data ||
-		surface.x <= 0 || surface.y <= 0 || surface.stride < surface.x ||
+	const int bytesPerPixel = surface.bpp == 8 ? 1 : surface.bpp == 32 ? 4 : 0;
+	if (!bytesPerPixel || surface.bypp != bytesPerPixel || !surface.data ||
+		surface.x <= 0 || surface.y <= 0 || surface.stride <= 0 ||
+		surface.x > surface.stride / bytesPerPixel ||
 		(surface.clut.data && (surface.clut.colors < 0 || surface.clut.colors > 256))) {
 		eWarning("[gTextureCache] invalid or unsupported surface %dx%d bpp=%d stride=%d",
 			surface.x, surface.y, surface.bpp, surface.stride);
@@ -50,24 +58,26 @@ GLuint gTextureCache::getTexture(const gUnmanagedSurface &surface)
 
 	const size_t width = static_cast<size_t>(surface.x);
 	const size_t height = static_cast<size_t>(surface.y);
+	const size_t rowBytes = width * static_cast<size_t>(bytesPerPixel);
 	const size_t addressLimit = static_cast<size_t>(std::numeric_limits<std::ptrdiff_t>::max());
 	if (height > maxPixels / width ||
-		(height - 1) > (addressLimit - width) / static_cast<size_t>(surface.stride)) {
+		rowBytes > addressLimit ||
+		(height - 1) > (addressLimit - rowBytes) / static_cast<size_t>(surface.stride)) {
 		eWarning("[gTextureCache] surface %dx%d exceeds cache or address limit", surface.x, surface.y);
 		return 0;
 	}
 
-	const bool hasPalette = surface.clut.data != nullptr;
+	const bool hasPalette = surface.bpp == 8 && surface.clut.data != nullptr;
 	const size_t paletteSize = hasPalette ? static_cast<size_t>(surface.clut.colors) : 0;
 	const uint8_t *source = static_cast<const uint8_t *>(surface.data);
 	for (size_t i = 0; i < m_count; ++i) {
 		const Entry &entry = m_entries[i];
-		if (entry.width != surface.x || entry.height != surface.y ||
+		if (entry.width != surface.x || entry.height != surface.y || entry.bpp != surface.bpp ||
 			entry.hasPalette != hasPalette || entry.paletteSize != paletteSize)
 			continue;
 		bool equal = true;
 		for (size_t y = 0; y < height && equal; ++y)
-			equal = std::memcmp(entry.pixels.get() + y * width, source + y * surface.stride, width) == 0;
+			equal = std::memcmp(entry.pixels.get() + y * rowBytes, source + y * surface.stride, rowBytes) == 0;
 		for (size_t p = 0; p < paletteSize && equal; ++p)
 			equal = entry.palette[p] == surface.clut.data[p];
 		if (equal) {
@@ -79,7 +89,7 @@ GLuint gTextureCache::getTexture(const gUnmanagedSurface &surface)
 		}
 	}
 
-	std::unique_ptr<uint8_t[]> pixels(new (std::nothrow) uint8_t[width * height]);
+	std::unique_ptr<uint8_t[]> pixels(new (std::nothrow) uint8_t[rowBytes * height]);
 	std::unique_ptr<gRGB[]> palette;
 	if (paletteSize)
 		palette.reset(new (std::nothrow) gRGB[paletteSize]);
@@ -88,11 +98,11 @@ GLuint gTextureCache::getTexture(const gUnmanagedSurface &surface)
 		return 0;
 	}
 	for (size_t y = 0; y < height; ++y)
-		std::memcpy(pixels.get() + y * width, source + y * surface.stride, width);
+		std::memcpy(pixels.get() + y * rowBytes, source + y * surface.stride, rowBytes);
 	for (size_t p = 0; p < paletteSize; ++p)
 		palette[p] = surface.clut.data[p];
 
-	gUnmanagedSurface snapshot(surface.x, surface.y, 8);
+	gUnmanagedSurface snapshot(surface.x, surface.y, surface.bpp);
 	snapshot.data = pixels.get();
 	gRGB emptyPalette;
 	if (hasPalette) {
@@ -103,7 +113,8 @@ GLuint gTextureCache::getTexture(const gUnmanagedSurface &surface)
 	if (!texture)
 		return 0;
 
-	const size_t bytes = width * height * (hasPalette ? 5 : 2) + paletteSize * sizeof(gRGB);
+	const size_t bytes = surface.bpp == 32 ? rowBytes * height * 2 :
+		width * height * (hasPalette ? 5 : 2) + paletteSize * sizeof(gRGB);
 	while (m_count >= maxEntries || m_bytes > maxBytes - bytes) {
 		if (!deleteLast()) {
 			glDeleteTextures(1, &texture);
@@ -118,6 +129,7 @@ GLuint gTextureCache::getTexture(const gUnmanagedSurface &surface)
 	Entry &entry = m_entries[0];
 	entry.width = surface.x;
 	entry.height = surface.y;
+	entry.bpp = surface.bpp;
 	entry.hasPalette = hasPalette;
 	entry.paletteSize = paletteSize;
 	entry.pixels = std::move(pixels);

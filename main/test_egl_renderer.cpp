@@ -270,6 +270,14 @@ void testRetainedScene(gEGLRenderer &renderer)
 	assert(((standard >> 8) & 0xff) >= 23 && ((standard >> 8) & 0xff) <= 25);
 	assert((standard & 0xff) >= 95 && (standard & 0xff) <= 97);
 	assert(outputPixels[1] == 0xcf203040u);
+	assert(renderer.fillScene(whole, gRGB(0x20, 0x30, 0x40, 0x30)));
+	assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1)), false, gEGLBlendMode::standard));
+	assert(renderer.readScene(output));
+	assert(outputPixels[0] == standard);
+	patchPixels[0] = 0xff123456;
+	assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1)), false, gEGLBlendMode::standard));
+	assert(renderer.readScene(output));
+	assert(outputPixels[0] == 0xff123456u);
 	glEnable(GL_BLEND);
 	patchPixels[0] = 0x00ffffff;
 	assert(renderer.blitScene(patch, 0, 0, whole, false, gEGLBlendMode::standard));

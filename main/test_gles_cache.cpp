@@ -129,6 +129,30 @@ void testGlesCache()
 	assert(cache.clear());
 	assert(!glIsTexture(original) && !glIsTexture(changedPalette) && !glIsTexture(changedPixels));
 
+	uint32_t rgbaPixels[] = {0x80112233, 0xff445566, 0xdeadbeef, 0x00778899, 0xffaabbcc, 0xdeadbeef};
+	gUnmanagedSurface rgba(2, 2, 32);
+	rgba.data = rgbaPixels;
+	rgba.stride = 3 * sizeof(uint32_t);
+	const GLuint rgbaOriginal = cache.getTexture(rgba);
+	assert(rgbaOriginal && glIsTexture(rgbaOriginal));
+	uint32_t packedPixels[] = {0x80112233, 0xff445566, 0x00778899, 0xffaabbcc};
+	gUnmanagedSurface packed(2, 2, 32);
+	packed.data = packedPixels;
+	assert(cache.getTexture(packed) == rgbaOriginal);
+	rgbaPixels[2] = 0;
+	assert(cache.getTexture(rgba) == rgbaOriginal);
+	rgbaPixels[0] = 0x40112233;
+	const GLuint rgbaChanged = cache.getTexture(rgba);
+	assert(rgbaChanged && rgbaChanged != rgbaOriginal);
+	glClear(GL_COLOR_BUFFER_BIT);
+	shader.drawTexture(2, 2, 2, 2, rgbaChanged);
+	checkCachePixel(2, 2, 0x11, 0x22, 0x33, 0x40);
+	assert(cache.getTexture(packed) == rgbaOriginal);
+	rgba.stride = 7;
+	assert(!cache.getTexture(rgba));
+	assert(cache.clear());
+	assert(!glIsTexture(rgbaOriginal) && !glIsTexture(rgbaChanged));
+
 	uint8_t index = 0;
 	gUnmanagedSurface single(1, 1, 8);
 	single.data = &index;
@@ -168,6 +192,18 @@ void testGlesCache()
 		assert(largeIds[i]);
 	}
 	assert(!glIsTexture(largeIds[0]) && glIsTexture(largeIds[1]) && glIsTexture(largeIds[12]));
+	assert(cache.clear());
+
+	std::vector<uint32_t> largeRgbaPixels(512 * 512, 0);
+	gUnmanagedSurface largeRgba(512, 512, 32);
+	largeRgba.data = largeRgbaPixels.data();
+	GLuint largeRgbaIds[9] = {};
+	for (int i = 0; i < 9; ++i) {
+		largeRgbaPixels[0] = static_cast<uint32_t>(i);
+		largeRgbaIds[i] = cache.getTexture(largeRgba);
+		assert(largeRgbaIds[i]);
+	}
+	assert(!glIsTexture(largeRgbaIds[0]) && glIsTexture(largeRgbaIds[1]) && glIsTexture(largeRgbaIds[8]));
 	assert(cache.clear());
 	shader.release();
 	assert(glGetError() == GL_NO_ERROR);

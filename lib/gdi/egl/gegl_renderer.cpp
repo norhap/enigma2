@@ -318,7 +318,8 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 		eWarning("[gEGLRenderer] cannot save GL state for scene blit");
 		return false;
 	}
-	const GLuint texture = uploadSurfaceTexture(source);
+	const bool cached = standardBlend && gTextureCache::canCache32(source);
+	const GLuint texture = cached ? m_cache.getTexture(source) : uploadSurfaceTexture(source);
 	if (!texture) {
 		if (alphaBlend)
 			glActiveTexture(activeTexture);
@@ -402,7 +403,8 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 	if (alphaCoverageEnabled)
 		glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
 	glColorMask(colorMask[0], colorMask[1], colorMask[2], colorMask[3]);
-	glDeleteTextures(1, &texture);
+	if (!cached)
+		glDeleteTextures(1, &texture);
 	if (destination)
 		glDeleteTextures(1, &destination);
 	if (alphaBlend) {

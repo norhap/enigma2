@@ -32,7 +32,8 @@ This option does not implement a fade-in animation or prove a speedup.
 Alternatively, `E2EGL_STANDARD_BLEND=1` enables experimental standard GLES
 alpha blending for eligible unscaled blits, similar to openATV. It avoids the
 per-blit destination snapshot but can differ from software blending by pixel
-values. It is off by default and cannot be combined with `E2EGL_EXACT_BLEND=1`.
+values. Small 32-bit source textures use a bounded, content-checked cache to
+avoid repeated uploads. It is off by default and cannot be combined with `E2EGL_EXACT_BLEND=1`.
 It still requires `E2EGL_TEXTURE_SCENE=1` and has not been validated on the
 receiver. Neither option changes the framebuffer renderer.
 Texture blits are drawn to a retained GLES scene, with changed regions synchronized

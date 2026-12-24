@@ -17,6 +17,7 @@ class gTextureCache
 	struct Entry {
 		int width = 0;
 		int height = 0;
+		int bpp = 0;
 		bool hasPalette = false;
 		size_t paletteSize = 0;
 		std::unique_ptr<uint8_t[]> pixels;
@@ -40,6 +41,8 @@ public:
 	// Only 8-bit surfaces up to 262144 pixels are cached. For other formats or
 	// larger surfaces, use uploadSurfaceTexture and manage its result separately.
 	static bool canCache(const gUnmanagedSurface &surface);
+	// Standard-blend sources may also reuse small 32-bit snapshots.
+	static bool canCache32(const gUnmanagedSurface &surface);
 	GLuint getTexture(const gUnmanagedSurface &surface);
 	bool clear();
 	// Call only after the owning context has been lost or destroyed.
