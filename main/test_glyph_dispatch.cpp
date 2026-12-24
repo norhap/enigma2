@@ -1,15 +1,18 @@
 #include <lib/gdi/font.h>
 #include <lib/gdi/grc.h>
+#include <lib/gdi/epng.h>
+#include <lib/gdi/pixmapcache.h>
 
 #include <cassert>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
+#include <unistd.h>
 #include <vector>
 
 #ifdef ENABLE_GLES_SHADERS
 #include <lib/gdi/egl/gegl_trial_channel.h>
-#include <unistd.h>
 #endif
 
 void testRenderThread(const char *executable);
@@ -26,6 +29,54 @@ namespace
 {
 constexpr int width = 160;
 constexpr int height = 90;
+
+void testSvgCache()
+{
+	char filename[] = "/tmp/enigma2-svg-cache-XXXXXX";
+	const int fd = mkstemp(filename);
+	assert(fd >= 0);
+	const char svg[] = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"20\"><rect width=\"10\" height=\"20\" fill=\"red\"/></svg>";
+	const ssize_t written = write(fd, svg, sizeof(svg) - 1);
+	const int closeResult = close(fd);
+	assert(written == static_cast<ssize_t>(sizeof(svg) - 1));
+	assert(closeResult == 0);
+
+	ePtr<gPixmap> first, repeated, wider, taller, aspect, aligned, scaled, scaledAgain, uncached;
+	loadSVG(first, filename, 1, 20, 40, 0, 0, 0);
+	loadSVG(repeated, filename, 1, 20, 40, 0, 0, 0);
+	assert(first && first.operator->() == repeated.operator->());
+	loadSVG(wider, filename, 1, 21, 40, 0, 0, 0);
+	loadSVG(taller, filename, 1, 20, 41, 0, 0, 0);
+	loadSVG(aspect, filename, 1, 20, 40, 0, 1, 0);
+	loadSVG(aligned, filename, 1, 20, 40, 0, 1, 2);
+	assert(wider && taller && aspect && aligned);
+	assert(first.operator->() != wider.operator->());
+	assert(first.operator->() != taller.operator->());
+	assert(first.operator->() != aspect.operator->());
+	assert(aspect.operator->() != aligned.operator->());
+	loadSVG(scaled, filename, 1, 0, 0, 1.0f, 0, 0);
+	loadSVG(scaledAgain, filename, 1, 0, 0, 1.000001f, 0, 0);
+	assert(scaled && scaledAgain && scaled.operator->() != scaledAgain.operator->());
+	loadSVG(uncached, filename, 0, 20, 40, 0, 0, 0);
+	assert(uncached && uncached.operator->() != first.operator->());
+
+	const int appendFd = open(filename, O_WRONLY | O_APPEND);
+	assert(appendFd >= 0);
+	const ssize_t appended = write(appendFd, "\n", 1);
+	const int appendCloseResult = close(appendFd);
+	assert(appended == 1);
+	assert(appendCloseResult == 0);
+	ePtr<gPixmap> changed;
+	loadSVG(changed, filename, 1, 20, 40, 0, 0, 0);
+	assert(changed && changed.operator->() != first.operator->());
+	clearPixmapCache();
+	ePtr<gPixmap> cleared;
+	loadSVG(cleared, filename, 1, 20, 40, 0, 0, 0);
+	assert(cleared && cleared.operator->() != changed.operator->());
+	clearPixmapCache();
+	const int unlinkResult = unlink(filename);
+	assert(unlinkResult == 0);
+}
 
 class GlyphDC : public gDC
 {
@@ -156,6 +207,7 @@ int main(int argc, char **argv)
 	if (std::getenv("E2EGL_TEST_RETAINED_SUPERVISED") || std::getenv("E2EGL_TEST_MAIN_TRIAL_INIT"))
 		return 0;
 #endif
+	testSvgCache();
 	testFontAtlas();
 	fontRenderClass renderer;
 	const std::string added = renderer.AddFont(argv[1], "glyph-test", 100);

@@ -10,6 +10,8 @@
 #include <lib/base/estring.h>
 
 #include <map>
+#include <locale>
+#include <sstream>
 #include <string>
 #include <lib/base/elock.h>
 
@@ -398,18 +400,16 @@ static int savePNGto(FILE *fp, gPixmap *pixmap)
 int loadSVG(ePtr<gPixmap> &result, const char *filename, int cached, int width, int height, float scale, int keepAspect, int align)
 {
 	result = nullptr;
-	int size = 0;
-
-	if (height > 0)
-		size = height;
-	else if (scale > 0)
-		size = (int)(scale * 10);
-
-	char cachefile[strlen(filename) + 10];
-	sprintf(cachefile, "%s%d", filename, size);
-
-	if (cached && (result = PixmapCache::Get(cachefile)))
-		return 0;
+	std::string variant;
+	if (cached)
+	{
+		std::ostringstream key;
+		key.imbue(std::locale::classic());
+		key << width << ',' << height << ',' << std::hexfloat << scale << ',' << keepAspect << ',' << align;
+		variant = key.str();
+		if ((result = PixmapCache::Get(filename, variant)))
+			return 0;
+	}
 
 	NSVGimage *image = nullptr;
 	NSVGrasterizer *rast = nullptr;
@@ -491,7 +491,7 @@ int loadSVG(ePtr<gPixmap> &result, const char *filename, int cached, int width, 
 	nsvgRasterizeFull(rast, image, tx, ty, xscale, yscale, (unsigned char*)result->surface->data, width, height, width * 4, 1);
 
 	if (cached)
-		PixmapCache::Set(cachefile, result);
+		PixmapCache::Set(filename, result, variant);
 
 	nsvgDeleteRasterizer(rast);
 	nsvgDelete(image);
