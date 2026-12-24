@@ -1266,6 +1266,28 @@ void testExperimentalTextureScene(gRC &rc)
 		blit(0, 0);
 		assert(pixels[0] == 0);
 
+		gOpcode notification = {};
+		for (auto command : {gOpcode::sendShow, gOpcode::sendHide}) {
+			notification.opcode = command;
+			notification.parm.setShowHideInfo = new gOpcode::para::psetShowHideInfo;
+			dc->exec(&notification);
+			assert(pixels[0] == 0);
+		}
+#ifdef USE_LIBVUGLES2
+		notification.opcode = gOpcode::sendShowItem;
+		notification.parm.setShowItemInfo = new gOpcode::para::psetShowItemInfo;
+		dc->exec(&notification);
+		assert(pixels[0] == 0);
+		notification.opcode = gOpcode::setFlush;
+		notification.parm.setFlush = new gOpcode::para::psetFlush;
+		dc->exec(&notification);
+		assert(pixels[0] == 0);
+		notification.opcode = gOpcode::setView;
+		notification.parm.setViewInfo = new gOpcode::para::psetViewInfo;
+		dc->exec(&notification);
+		assert(pixels[0] == 0);
+#endif
+
 		gOpcode color = {};
 		color.opcode = gOpcode::setForegroundColorRGB;
 		color.parm.setColorRGB = new gOpcode::para::psetColorRGB;

@@ -668,6 +668,19 @@ void gEGLDC::exec(const gOpcode *opcode)
 		discardOpcode(opcode);
 		return;
 	}
+	switch (opcode->opcode) {
+	case gOpcode::sendShow:
+	case gOpcode::sendHide:
+#ifdef USE_LIBVUGLES2
+	case gOpcode::sendShowItem:
+	case gOpcode::setFlush:
+	case gOpcode::setView:
+#endif
+		discardOpcode(opcode);
+		return;
+	default:
+		break;
+	}
 	if (m_textureSceneEnabled && m_mainRegistrationProvider && !m_presenter.usingFallback() &&
 		opcode->opcode == gOpcode::blit &&
 		!m_radius &&
@@ -799,15 +812,6 @@ void gEGLDC::exec(const gOpcode *opcode)
 	case gOpcode::disableSpinner:
 		if (m_spinnerActive.exchange(false))
 			gDC::exec(opcode);
-		return;
-	case gOpcode::sendShow:
-	case gOpcode::sendHide:
-#ifdef USE_LIBVUGLES2
-	case gOpcode::sendShowItem:
-	case gOpcode::setFlush:
-	case gOpcode::setView:
-#endif
-		discardOpcode(opcode);
 		return;
 	default:
 		break;
