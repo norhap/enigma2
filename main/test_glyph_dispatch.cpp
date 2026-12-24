@@ -32,6 +32,37 @@ namespace
 constexpr int width = 160;
 constexpr int height = 90;
 
+void testRegionClipping()
+{
+	const gRegion multi = gRegion(eRect(0, 0, 4, 4)) | gRegion(eRect(8, 0, 4, 4));
+	const gRegion inputs[] = {
+		gRegion(eRect(0, 0, 10, 10)), gRegion(), gRegion::invalidRegion(),
+		gRegion(eRect(2, 3, 0, 4)), multi
+	};
+	const eRect clips[] = {
+		eRect(0, 0, 10, 10), eRect(3, 2, 10, 4), eRect(10, 0, 5, 5),
+		eRect(20, 20, 3, 3), eRect(2, 3, 0, 4), eRect::invalidRect()
+	};
+	for (const gRegion &input : inputs)
+	{
+		for (const eRect &clip : clips)
+		{
+			const gRegion clipRegion(clip);
+			gRegion expected;
+			expected.intersect(input, clipRegion);
+			const gRegion result = input & clip;
+			assert(result == expected && result.extends == expected.extends);
+			gRegion inPlace(input);
+			inPlace &= clipRegion;
+			assert(inPlace == expected && inPlace.extends == expected.extends);
+		}
+	}
+	gRegion self(eRect(1, 2, 3, 4));
+	const eRect *storage = self.rects.data();
+	self &= self;
+	assert(self.rects.data() == storage && self.extends == eRect(1, 2, 3, 4));
+}
+
 class EmptyGridContent : public iListboxContent
 {
 	DECLARE_REF(EmptyGridContent);
@@ -257,6 +288,7 @@ int main(int argc, char **argv)
 #endif
 	testSvgCache();
 	testGridJustification();
+	testRegionClipping();
 	testFontAtlas();
 	fontRenderClass renderer;
 	const std::string added = renderer.AddFont(argv[1], "glyph-test", 100);
