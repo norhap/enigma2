@@ -619,8 +619,11 @@ void gEGLDC::exec(const gOpcode *opcode)
 	}
 	if (m_textureSceneEnabled && m_mainRegistrationProvider && !m_presenter.usingFallback() &&
 		opcode->opcode == gOpcode::blit &&
-		!m_radius && opcode->parm.blit->flags == 0 && !opcode->parm.blit->clip.valid() &&
+		!m_radius && !opcode->parm.blit->clip.valid() &&
 		opcode->parm.blit->pixmap && opcode->parm.blit->pixmap->surface &&
+		(opcode->parm.blit->flags == 0 ||
+		 (!opcode->parm.blit->pixmap->surface->transparent &&
+		  !(opcode->parm.blit->flags & ~(gPixmap::blitAlphaTest | gPixmap::blitAlphaBlend)))) &&
 		independentTextureSource(*opcode->parm.blit->pixmap->surface, *m_surface)) {
 		const gUnmanagedSurface &source = *opcode->parm.blit->pixmap->surface;
 		const int64_t x = static_cast<int64_t>(opcode->parm.blit->position.left()) + m_current_offset.x();

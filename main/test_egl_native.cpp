@@ -1360,6 +1360,68 @@ void testExperimentalTextureScene(gRC &rc)
 	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
 }
 
+void testOpaqueTextureFlags(gRC &rc)
+{
+	gAccel accel;
+	gEGLTrialStopSignal signal;
+	assert(signal.init());
+	ePtr<gEGLDC> dc;
+	assert(gEGLDC::createDirectSoftwareDC(eSize(16, 16), signal, dc, true));
+	assert(dc->setExperimentalTextureScene(true));
+	X11TestWindow window;
+	assert(dc->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
+	ePtr<gPixmap> target;
+	assert(dc->getPixmap(target) == 0);
+	ePtr<gPixmap> source = new gPixmap(eSize(2, 2), 32, gPixmap::accelNever);
+	auto *sourcePixels = static_cast<uint32_t *>(source->surface->data);
+	sourcePixels[0] = 0x00102030;
+	sourcePixels[1] = 0x80405060;
+	sourcePixels[2] = 0xff708090;
+	sourcePixels[3] = 0xffa0b0c0;
+	rc.invoke([&]() {
+		auto *pixels = static_cast<uint32_t *>(target->surface->data);
+		gOpcode clip = {};
+		clip.opcode = gOpcode::setClip;
+		clip.parm.clip = new gOpcode::para::psetClip;
+		clip.parm.clip->region = gRegion(eRect(0, 0, 16, 16));
+		dc->exec(&clip);
+
+		auto blit = [&](int x, int flags, const eSize &size) {
+			gOpcode op = {};
+			op.opcode = gOpcode::blit;
+			op.parm.blit = new gOpcode::para::pblit;
+			source->AddRef();
+			op.parm.blit->pixmap = source;
+			op.parm.blit->position = eRect(ePoint(x, 0), size);
+			op.parm.blit->clip = eRect();
+			op.parm.blit->flags = flags;
+			dc->exec(&op);
+		};
+		source->surface->transparent = false;
+		blit(0, gPixmap::blitAlphaTest, eSize());
+		blit(3, gPixmap::blitAlphaBlend, eSize());
+		blit(6, gPixmap::blitAlphaTest | gPixmap::blitAlphaBlend, eSize());
+		assert(dc->textureBlitCount() == 3);
+		assert(pixels[1] == 0 && pixels[4] == 0 && pixels[7] == 0);
+		assert(dc->syncForExternalAccess());
+		assert(pixels[0] == sourcePixels[0] && pixels[1] == sourcePixels[1]);
+		assert(pixels[3] == sourcePixels[0] && pixels[4] == sourcePixels[1]);
+		assert(pixels[6] == sourcePixels[0] && pixels[7] == sourcePixels[1]);
+
+		source->surface->transparent = true;
+		pixels[9] = 0xffabcdef;
+		blit(9, gPixmap::blitAlphaTest, eSize());
+		assert(dc->textureBlitCount() == 3 && pixels[9] == 0xffabcdef);
+		pixels[11] = 0xffabcdef;
+		blit(11, gPixmap::blitAlphaBlend, eSize());
+		assert(dc->textureBlitCount() == 3 && pixels[11] == 0xffabcdef);
+		source->surface->transparent = false;
+		blit(13, gPixmap::blitAlphaTest | gPixmap::blitScale, eSize(3, 3));
+		assert(dc->textureBlitCount() == 3);
+	});
+	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+}
+
 void testInitializedFramebufferWithEgl(gRC &rc)
 {
 	Display *anchor = XOpenDisplay(nullptr);
@@ -1374,6 +1436,7 @@ void testInitializedFramebufferWithEgl(gRC &rc)
 	testScaledSoftwareResolution(rc);
 	testExperimentalGPUFill(rc);
 	testExperimentalTextureScene(rc);
+	testOpaqueTextureFlags(rc);
 	{
 		eSize size;
 		assert(getIsolatedEGLFramebufferAutoInitSize(size) && size == eSize(720, 576));
