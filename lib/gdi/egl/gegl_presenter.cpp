@@ -110,12 +110,12 @@ bool gEGLPresenter::present(const gUnmanagedSurface &surface)
 	return m_context.swapBuffers();
 }
 
-bool gEGLPresenter::resetScene(const gUnmanagedSurface &surface)
+bool gEGLPresenter::resetScene(const gUnmanagedSurface &surface, bool fullOverwrite)
 {
 	if (!prepareSceneOperation("resetScene"))
 		return false;
 	m_sceneWidth = m_sceneHeight = 0;
-	if (!m_renderer.resetScene(surface))
+	if (!m_renderer.resetScene(surface, fullOverwrite))
 		return false;
 	m_sceneWidth = surface.x;
 	m_sceneHeight = surface.y;

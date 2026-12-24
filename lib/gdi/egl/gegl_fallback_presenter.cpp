@@ -101,13 +101,13 @@ bool gEGLFallbackPresenter::presentImpl(const gUnmanagedSurface &surface, const 
 	return retryFallback(surface);
 }
 
-bool gEGLFallbackPresenter::resetScene(const gUnmanagedSurface &surface)
+bool gEGLFallbackPresenter::resetScene(const gUnmanagedSurface &surface, bool fullOverwrite)
 {
 	if (m_state != State::egl || !onOwnerThread("resetScene")) {
 		eWarning("[gEGLFallbackPresenter] scene reset requires an active EGL presenter");
 		return false;
 	}
-	return m_presenter.resetScene(surface);
+	return m_presenter.resetScene(surface, fullOverwrite);
 }
 
 bool gEGLFallbackPresenter::supportsExactBlend()

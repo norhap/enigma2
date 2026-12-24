@@ -37,7 +37,7 @@ public:
 	// that a failed EGL presentation can safely hand over to the fallback.
 	bool presentScene(const gUnmanagedSurface &surface, const std::function<void()> &onEglFailure = {},
 		bool fallbackAfterEglFailure = true);
-	bool resetScene(const gUnmanagedSurface &surface);
+	bool resetScene(const gUnmanagedSurface &surface, bool fullOverwrite = false);
 	bool supportsExactBlend();
 	bool blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip,
 		bool alphaTest = false, gEGLBlendMode blend = gEGLBlendMode::none);

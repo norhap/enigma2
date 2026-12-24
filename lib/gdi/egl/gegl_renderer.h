@@ -43,7 +43,9 @@ public:
 	// Fill is an overwrite, with the same inverted alpha convention as gPixmap.
 	// Readback writes only pixel bytes, leaving row padding unchanged.
 	bool createScene(const gUnmanagedSurface &surface);
-	bool resetScene(const gUnmanagedSurface &surface);
+	// With fullOverwrite, the next operation must overwrite every scene pixel
+	// before any readback or presentation.
+	bool resetScene(const gUnmanagedSurface &surface, bool fullOverwrite = false);
 	bool fillScene(const gRegion &clip, const gRGB &color);
 	// Copy an unscaled 32-bit or indexed 8-bit surface.
 	// Alpha test follows the software threshold for the source format.

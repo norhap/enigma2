@@ -746,7 +746,9 @@ void gEGLDC::exec(const gOpcode *opcode)
 				(opcode->parm.blit->flags & gPixmap::blitAlphaBlend);
 			const gEGLBlendMode blend = !alphaBlend ? gEGLBlendMode::none :
 				m_standardBlendEnabled ? gEGLBlendMode::standard : gEGLBlendMode::exact;
-			if ((hadPending || m_presenter.resetScene(*m_surface)) &&
+			const bool fullOverwrite = !alphaTest && !alphaBlend && clip.rects.size() == 1 &&
+				clip.rects.front() == eRect(0, 0, m_width, m_height);
+			if ((hadPending || m_presenter.resetScene(*m_surface, fullOverwrite)) &&
 				m_presenter.blitScene(source, static_cast<int>(x), static_cast<int>(y), clip, alphaTest, blend)) {
 				m_textureDirty |= clip;
 				m_textureBatchPending = true;

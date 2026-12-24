@@ -66,8 +66,24 @@ void testSceneReset(gEGLRenderer &renderer)
 	for (int index : {0, 1, 3, 4})
 		assert(output[index] == pixels[index]);
 	assert(output[2] == 0xcafef00d && output[5] == 0xcafef00d);
+	pixels[0] = 0xff012345;
+	assert(renderer.resetScene(surface, true));
+	// Inspect the old contents before overwriting to verify that no upload occurred.
+	assert(renderer.readScene(result));
+	assert(output[0] == 0xffabcdef);
+	gUnmanagedSurface replacement(2, 2, 32);
+	replacement.data = pixels;
+	replacement.stride = surface.stride;
+	assert(renderer.blitScene(replacement, 0, 0, gRegion(eRect(0, 0, 2, 2))));
+	assert(renderer.readScene(result));
+	for (int index : {0, 1, 3, 4})
+		assert(output[index] == pixels[index]);
+	pixels[4] = 0xff56789a;
+	assert(renderer.resetScene(surface));
+	assert(renderer.readScene(result));
+	assert(output[4] == pixels[4]);
 	surface.stride = 1;
-	assert(!renderer.resetScene(surface));
+	assert(!renderer.resetScene(surface, true));
 	assert(!renderer.readScene(result));
 	surface.stride = 3 * sizeof(uint32_t);
 	assert(renderer.resetScene(surface));

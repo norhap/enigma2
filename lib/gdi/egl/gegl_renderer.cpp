@@ -198,11 +198,13 @@ bool gEGLRenderer::createScene(const gUnmanagedSurface &surface)
 	return true;
 }
 
-bool gEGLRenderer::resetScene(const gUnmanagedSurface &surface)
+bool gEGLRenderer::resetScene(const gUnmanagedSurface &surface, bool fullOverwrite)
 {
 	if (!currentContext("resetScene"))
 		return false;
 	if (m_sceneValid && surface.x == m_sceneWidth && surface.y == m_sceneHeight) {
+		if (fullOverwrite && validSceneSurface(surface))
+			return true;
 		if (updateScene(surface, gRegion(eRect(0, 0, m_sceneWidth, m_sceneHeight))))
 			return true;
 		if (!destroyScene())

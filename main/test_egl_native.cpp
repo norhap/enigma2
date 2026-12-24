@@ -1382,6 +1382,59 @@ void testExperimentalTextureScene(gRC &rc)
 	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
 }
 
+void testFullScreenTextureOverwrite(gRC &rc)
+{
+	gAccel accel;
+	gEGLTrialStopSignal signal;
+	assert(signal.init());
+	ePtr<gEGLDC> dc;
+	assert(gEGLDC::createDirectSoftwareDC(eSize(16, 16), signal, dc, true));
+	assert(dc->setExperimentalTextureScene(true));
+	X11TestWindow window;
+	assert(dc->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
+	ePtr<gPixmap> target;
+	assert(dc->getPixmap(target) == 0);
+	ePtr<gPixmap> source = new gPixmap(eSize(16, 16), 32, gPixmap::accelNever);
+	rc.invoke([&]() {
+		auto *pixels = static_cast<uint32_t *>(target->surface->data);
+		auto *sourcePixels = static_cast<uint32_t *>(source->surface->data);
+		gOpcode clip = {};
+		clip.opcode = gOpcode::setClip;
+		clip.parm.clip = new gOpcode::para::psetClip;
+		clip.parm.clip->region = gRegion(eRect(0, 0, 16, 16));
+		dc->exec(&clip);
+		auto blit = [&]() {
+			gOpcode op = {};
+			op.opcode = gOpcode::blit;
+			op.parm.blit = new gOpcode::para::pblit;
+			source->AddRef();
+			op.parm.blit->pixmap = source;
+			op.parm.blit->position = eRect(0, 0, 0, 0);
+			op.parm.blit->clip = eRect();
+			op.parm.blit->flags = 0;
+			dc->exec(&op);
+		};
+		std::fill(sourcePixels, sourcePixels + 16 * 16, 0xff123456);
+		blit();
+		assert(dc->syncForExternalAccess());
+		assert(pixels[0] == 0xff123456 && pixels[255] == 0xff123456);
+		pixels[0] = 0xffabcdef;
+		std::fill(sourcePixels, sourcePixels + 16 * 16, 0xff789abc);
+		blit();
+		assert(pixels[0] == 0xffabcdef);
+		assert(dc->syncForExternalAccess());
+		assert(pixels[0] == 0xff789abc && pixels[255] == 0xff789abc);
+		std::fill(sourcePixels, sourcePixels + 16 * 16, 0xfffedcba);
+		blit();
+		gOpcode flush = {};
+		flush.opcode = gOpcode::flush;
+		dc->exec(&flush);
+		assert(pixels[0] == 0xfffedcba && pixels[255] == 0xfffedcba);
+		assert(dc->textureBlitCount() == 3 && dc->isPresentingEGL());
+	});
+	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+}
+
 void testExplicitTextureClip(gRC &rc)
 {
 	gAccel accel;
@@ -1825,6 +1878,7 @@ void testInitializedFramebufferWithEgl(gRC &rc)
 	testScaledSoftwareResolution(rc);
 	testExperimentalGPUFill(rc);
 	testExperimentalTextureScene(rc);
+	testFullScreenTextureOverwrite(rc);
 	testExplicitTextureClip(rc);
 	testOpaqueTextureFlags(rc);
 	testAlignedTextureBlits(rc);
