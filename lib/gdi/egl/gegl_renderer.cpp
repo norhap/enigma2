@@ -1,4 +1,5 @@
 #include <lib/gdi/egl/gegl_renderer.h>
+#include <lib/gdi/egl/gscene_readback.h>
 #include <lib/base/eerror.h>
 #include <lib/gdi/egl/gles_version.h>
 #include <lib/gdi/region.h>
@@ -504,7 +505,10 @@ bool gEGLRenderer::readScene(gUnmanagedSurface &surface, const gRegion &clip)
 	}
 	if (!bytes)
 		return true;
-	std::unique_ptr<uint8_t[]> pixels(new (std::nothrow) uint8_t[bytes]);
+	eRect bounds;
+	const bool compact = compactSceneReadback(clip, bytes, bounds);
+	const size_t readBytes = compact ? static_cast<size_t>(bounds.width()) * bounds.height() * 4 : bytes;
+	std::unique_ptr<uint8_t[]> pixels(new (std::nothrow) uint8_t[readBytes]);
 	if (!pixels) {
 		eWarning("[gEGLRenderer] cannot allocate scene readback buffer");
 		return false;
@@ -519,13 +523,16 @@ bool gEGLRenderer::readScene(gUnmanagedSurface &surface, const gRegion &clip)
 	glBindFramebuffer(GL_FRAMEBUFFER, m_sceneFramebuffer);
 	glPixelStorei(GL_PACK_ALIGNMENT, 4);
 	size_t offset = 0;
-	for (const eRect &rect : clip.rects) {
-		if (rect.empty())
-			continue;
-		glReadPixels(rect.left(), rect.top(), rect.width(), rect.height(), GL_RGBA, GL_UNSIGNED_BYTE,
-			pixels.get() + offset);
-		offset += static_cast<size_t>(rect.width()) * rect.height() * 4;
-	}
+	if (compact)
+		glReadPixels(bounds.left(), bounds.top(), bounds.width(), bounds.height(), GL_RGBA, GL_UNSIGNED_BYTE, pixels.get());
+	else
+		for (const eRect &rect : clip.rects) {
+			if (rect.empty())
+				continue;
+			glReadPixels(rect.left(), rect.top(), rect.width(), rect.height(), GL_RGBA, GL_UNSIGNED_BYTE,
+				pixels.get() + offset);
+			offset += static_cast<size_t>(rect.width()) * rect.height() * 4;
+		}
 	const GLenum error = glGetError();
 	glPixelStorei(GL_PACK_ALIGNMENT, packAlignment);
 	glBindFramebuffer(GL_FRAMEBUFFER, previousFramebuffer);
@@ -542,6 +549,8 @@ bool gEGLRenderer::readScene(gUnmanagedSurface &surface, const gRegion &clip)
 		for (int y = rect.top(); y < rect.bottom(); ++y) {
 			uint8_t *row = static_cast<uint8_t *>(surface.data) +
 				static_cast<size_t>(y) * surface.stride + static_cast<size_t>(rect.left()) * 4;
+			if (compact)
+				offset = (static_cast<size_t>(y - bounds.top()) * bounds.width() + rect.left() - bounds.left()) * 4;
 			for (int x = 0; x < rect.width(); ++x) {
 				const uint8_t *rgba = pixels.get() + offset;
 				const uint32_t argb = (static_cast<uint32_t>(rgba[3]) << 24) |

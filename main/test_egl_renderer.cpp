@@ -1,4 +1,5 @@
 #include <lib/gdi/egl/gegl_renderer.h>
+#include <lib/gdi/egl/gscene_readback.h>
 #include <lib/gdi/region.h>
 
 #include <cassert>
@@ -27,6 +28,24 @@ GLuint boundTexture()
 	glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
 	assert(glGetError() == GL_NO_ERROR);
 	return static_cast<GLuint>(texture);
+}
+
+void testCompactSceneReadback()
+{
+	eRect bounds;
+	const gRegion whole(eRect(0, 0, 10, 2));
+	const gRegion atLimit = whole - gRegion(eRect(3, 0, 2, 2));
+	assert(compactSceneReadback(atLimit, 16 * 4, bounds));
+	assert(bounds == eRect(0, 0, 10, 2));
+	const gRegion overLimit = whole - gRegion(eRect(3, 0, 5, 1));
+	assert(!compactSceneReadback(overLimit, 15 * 4, bounds));
+	assert(!compactSceneReadback(whole, 20 * 4, bounds));
+
+	const gRegion large(eRect(0, 0, 2048, 2048));
+	const gRegion atByteLimit = large - gRegion(eRect(1, 1, 512, 512));
+	assert(compactSceneReadback(atByteLimit, (2048 * 2048 - 512 * 512) * 4, bounds));
+	const gRegion overByteLimit = large - gRegion(eRect(1, 1, 1025, 256));
+	assert(!compactSceneReadback(overByteLimit, (2048 * 2048 - 1025 * 256) * 4, bounds));
 }
 
 void testRetainedScene(gEGLRenderer &renderer)
@@ -112,6 +131,14 @@ void testRetainedScene(gEGLRenderer &renderer)
 	assert(outputPixels[0] == sourcePixels[0] && outputPixels[5] == sourcePixels[5]);
 	for (int index : {1, 2, 3, 4, 6, 7})
 		assert(outputPixels[index] == 0xcafef00d);
+	const gRegion compactClip = gRegion(eRect(0, 0, 3, 2)) - gRegion(eRect(1, 0, 1, 1));
+	for (uint32_t &pixel : outputPixels)
+		pixel = 0xcafef00d;
+	assert(renderer.readScene(output, compactClip));
+	assert(outputPixels[0] == sourcePixels[0] && outputPixels[5] == sourcePixels[5]);
+	assert(outputPixels[2] == sourcePixels[2] && outputPixels[4] == sourcePixels[4]);
+	assert(outputPixels[6] == 0xbf102030);
+	assert(outputPixels[1] == 0xcafef00d && outputPixels[3] == 0xcafef00d && outputPixels[7] == 0xcafef00d);
 	glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
 	assert(alignment == 8);
 	GLint restoredFramebuffer = 0;
@@ -410,6 +437,7 @@ void testContextLoss()
 
 void testEglRenderer()
 {
+	testCompactSceneReadback();
 	uint8_t pixel = 0;
 	gRGB palette[] = {gRGB(200, 20, 10, 0), gRGB(5, 50, 100, 127)};
 	gUnmanagedSurface source(1, 1, 8);

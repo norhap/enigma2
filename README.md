@@ -38,7 +38,9 @@ It still requires `E2EGL_TEXTURE_SCENE=1` and has not been validated on the
 receiver. Neither option changes the framebuffer renderer.
 Texture blits are drawn to a retained GLES scene, with changed regions synchronized
 to CPU before software drawing, a render-thread callback, presentation,
-resize or shutdown. State-only commands can run between texture blits without
+resize or shutdown. Nearby dirty rectangles can share one readback when the
+extra area is at most 25% of the dirty bytes and 1 MiB; only dirty pixels are
+copied into the CPU surface. State-only commands can run between texture blits without
 ending the batch. Other blits and drawing continue on the CPU. The scene
 starts each batch from the CPU surface, so it is not yet a full GPU renderer
 and may not improve performance. This option is disabled by default. Direct

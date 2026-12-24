@@ -68,6 +68,7 @@ gdi_libenigma_gdi_a_SOURCES += \
 	gdi/egl/gles_version.h \
 	gdi/egl/gegl_renderer.cpp \
 	gdi/egl/gegl_renderer.h \
+	gdi/egl/gscene_readback.h \
 	gdi/egl/gtexture_cache.cpp \
 	gdi/egl/gtexture_cache.h \
 	gdi/egl/gtexture_upload.cpp \
