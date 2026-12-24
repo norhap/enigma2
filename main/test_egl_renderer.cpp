@@ -48,6 +48,42 @@ void testCompactSceneReadback()
 	assert(!compactSceneReadback(overByteLimit, (2048 * 2048 - 1025 * 256) * 4, bounds));
 }
 
+void testSceneReset(gEGLRenderer &renderer)
+{
+	uint32_t pixels[] = {0xff010203, 0x80112233, 0xdeadbeef, 0xff445566, 0x00778899, 0xdeadbeef};
+	gUnmanagedSurface surface(2, 2, 32);
+	surface.data = pixels;
+	surface.stride = 3 * sizeof(uint32_t);
+	assert(renderer.resetScene(surface));
+	pixels[0] = 0xffabcdef;
+	pixels[4] = 0x80402010;
+	assert(renderer.resetScene(surface));
+	uint32_t output[] = {0, 0, 0xcafef00d, 0, 0, 0xcafef00d};
+	gUnmanagedSurface result(2, 2, 32);
+	result.data = output;
+	result.stride = 3 * sizeof(uint32_t);
+	assert(renderer.readScene(result));
+	for (int index : {0, 1, 3, 4})
+		assert(output[index] == pixels[index]);
+	assert(output[2] == 0xcafef00d && output[5] == 0xcafef00d);
+	surface.stride = 1;
+	assert(!renderer.resetScene(surface));
+	assert(!renderer.readScene(result));
+	surface.stride = 3 * sizeof(uint32_t);
+	assert(renderer.resetScene(surface));
+	glEnable(static_cast<GLenum>(0xffffffff));
+	assert(!renderer.resetScene(surface));
+	assert(!renderer.readScene(result));
+	assert(renderer.resetScene(surface));
+	assert(renderer.readScene(result));
+	assert(output[0] == pixels[0] && output[4] == pixels[4]);
+	gUnmanagedSurface resized(1, 1, 32);
+	resized.data = pixels;
+	assert(renderer.resetScene(resized));
+	assert(!renderer.readScene(result));
+	assert(renderer.destroyScene());
+}
+
 void testRetainedScene(gEGLRenderer &renderer)
 {
 	uint32_t sourcePixels[8] = {
@@ -478,6 +514,7 @@ void testEglRenderer()
 	assert(boundTexture() == 0);
 
 	testRetainedScene(renderer);
+	testSceneReset(renderer);
 
 	std::vector<uint8_t> largePixels(512 * 513, 42);
 	gUnmanagedSurface large(512, 513, 8);

@@ -43,7 +43,8 @@ extra area is at most 25% of the dirty bytes and 1 MiB; only dirty pixels are
 copied into the CPU surface. State-only commands can run between texture blits without
 ending the batch. Other blits and drawing continue on the CPU. The scene
 starts each batch from the CPU surface, so it is not yet a full GPU renderer
-and may not improve performance. This option is disabled by default. Direct
+and may not improve performance. When its dimensions are unchanged, the scene
+texture and framebuffer are reused for the next full CPU upload. This option is disabled by default. Direct
 access to pixmap memory is not intercepted; callers must serialize CPU access
 with the render thread. Compatibility with all external plugins is unverified.
 If pending GPU pixels cannot be synchronized before a render callback, Enigma2

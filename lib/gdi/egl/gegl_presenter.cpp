@@ -114,12 +114,8 @@ bool gEGLPresenter::resetScene(const gUnmanagedSurface &surface)
 {
 	if (!prepareSceneOperation("resetScene"))
 		return false;
-	if (m_sceneWidth && !m_renderer.destroyScene()) {
-		m_sceneWidth = m_sceneHeight = 0;
-		return false;
-	}
 	m_sceneWidth = m_sceneHeight = 0;
-	if (!m_renderer.createScene(surface))
+	if (!m_renderer.resetScene(surface))
 		return false;
 	m_sceneWidth = surface.x;
 	m_sceneHeight = surface.y;
