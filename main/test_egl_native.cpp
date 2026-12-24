@@ -1360,6 +1360,67 @@ void testExperimentalTextureScene(gRC &rc)
 	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
 }
 
+void testExplicitTextureClip(gRC &rc)
+{
+	gAccel accel;
+	gEGLTrialStopSignal signal;
+	assert(signal.init());
+	ePtr<gEGLDC> dc;
+	assert(gEGLDC::createDirectSoftwareDC(eSize(16, 16), signal, dc, true));
+	assert(dc->setExperimentalTextureScene(true));
+	X11TestWindow window;
+	assert(dc->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
+	ePtr<gPixmap> target;
+	assert(dc->getPixmap(target) == 0);
+	ePtr<gPixmap> source = new gPixmap(eSize(2, 2), 32, gPixmap::accelNever);
+	auto *sourcePixels = static_cast<uint32_t *>(source->surface->data);
+	sourcePixels[0] = 0xff102030;
+	sourcePixels[1] = 0xff405060;
+	sourcePixels[2] = 0xff708090;
+	sourcePixels[3] = 0xffa0b0c0;
+	rc.invoke([&]() {
+		auto *pixels = static_cast<uint32_t *>(target->surface->data);
+		gOpcode clip = {};
+		clip.opcode = gOpcode::setClip;
+		clip.parm.clip = new gOpcode::para::psetClip;
+		clip.parm.clip->region = gRegion(eRect(0, 0, 3, 16)) | gRegion(eRect(4, 0, 1, 16));
+		dc->exec(&clip);
+
+		gOpcode offset = {};
+		offset.opcode = gOpcode::setOffset;
+		offset.parm.setOffset = new gOpcode::para::psetOffset;
+		offset.parm.setOffset->value = ePoint(1, 2);
+		offset.parm.setOffset->rel = 0;
+		dc->exec(&offset);
+
+		auto blit = [&](int x, const eRect &blitClip) {
+			gOpcode op = {};
+			op.opcode = gOpcode::blit;
+			op.parm.blit = new gOpcode::para::pblit;
+			source->AddRef();
+			op.parm.blit->pixmap = source;
+			op.parm.blit->position = eRect(x, 0, 0, 0);
+			op.parm.blit->clip = blitClip;
+			op.parm.blit->flags = 0;
+			dc->exec(&op);
+		};
+		blit(0, eRect(1, 0, 1, 2));
+		blit(3, eRect(3, 1, 2, 1));
+		assert(dc->textureBlitCount() == 2);
+		assert(pixels[2 * 16 + 2] == 0 && pixels[3 * 16 + 4] == 0);
+		blit(6, eRect(9, 0, 1, 1));
+		blit(0, eRect(0, 0, 0, 2));
+		assert(dc->textureBlitCount() == 2 && pixels[2 * 16 + 2] == 0);
+		assert(dc->syncForExternalAccess());
+		assert(pixels[2 * 16 + 1] == 0 && pixels[2 * 16 + 2] == sourcePixels[1]);
+		assert(pixels[3 * 16 + 2] == sourcePixels[3]);
+		assert(pixels[2 * 16 + 4] == 0 && pixels[3 * 16 + 4] == sourcePixels[2]);
+		assert(pixels[3 * 16 + 5] == 0);
+		assert(pixels[2 * 16 + 7] == 0);
+	});
+	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+}
+
 void testOpaqueTextureFlags(gRC &rc)
 {
 	gAccel accel;
@@ -1436,6 +1497,7 @@ void testInitializedFramebufferWithEgl(gRC &rc)
 	testScaledSoftwareResolution(rc);
 	testExperimentalGPUFill(rc);
 	testExperimentalTextureScene(rc);
+	testExplicitTextureClip(rc);
 	testOpaqueTextureFlags(rc);
 	{
 		eSize size;

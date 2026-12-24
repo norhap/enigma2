@@ -619,7 +619,7 @@ void gEGLDC::exec(const gOpcode *opcode)
 	}
 	if (m_textureSceneEnabled && m_mainRegistrationProvider && !m_presenter.usingFallback() &&
 		opcode->opcode == gOpcode::blit &&
-		!m_radius && !opcode->parm.blit->clip.valid() &&
+		!m_radius &&
 		opcode->parm.blit->pixmap && opcode->parm.blit->pixmap->surface &&
 		(opcode->parm.blit->flags == 0 ||
 		 (!opcode->parm.blit->pixmap->surface->transparent &&
@@ -630,8 +630,18 @@ void gEGLDC::exec(const gOpcode *opcode)
 		const int64_t y = static_cast<int64_t>(opcode->parm.blit->position.top()) + m_current_offset.y();
 		const int64_t min = std::numeric_limits<int>::min();
 		const int64_t max = std::numeric_limits<int>::max();
-		if (x >= min && y >= min && x + source.x <= max && y + source.y <= max) {
-			const gRegion clip = m_current_clip & eRect(static_cast<int>(x), static_cast<int>(y), source.x, source.y);
+		const eRect &blitClip = opcode->parm.blit->clip;
+		const int64_t clipLeft = static_cast<int64_t>(blitClip.left()) + m_current_offset.x();
+		const int64_t clipTop = static_cast<int64_t>(blitClip.top()) + m_current_offset.y();
+		const int64_t clipRight = static_cast<int64_t>(blitClip.right()) + m_current_offset.x();
+		const int64_t clipBottom = static_cast<int64_t>(blitClip.bottom()) + m_current_offset.y();
+		if (x >= min && y >= min && x + source.x <= max && y + source.y <= max &&
+			(!blitClip.valid() || (clipLeft >= min && clipTop >= min &&
+				clipRight <= max && clipBottom <= max))) {
+			gRegion clip = m_current_clip & eRect(static_cast<int>(x), static_cast<int>(y), source.x, source.y);
+			if (blitClip.valid())
+				clip &= eRect(ePoint(static_cast<int>(clipLeft), static_cast<int>(clipTop)),
+					ePoint(static_cast<int>(clipRight), static_cast<int>(clipBottom)));
 			if (clip.rects.empty()) {
 				m_radius_edges = 0;
 				discardOpcode(opcode);
