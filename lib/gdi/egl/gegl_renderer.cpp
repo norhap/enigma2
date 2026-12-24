@@ -237,7 +237,7 @@ bool gEGLRenderer::fillScene(const gRegion &clip, const gRGB &color)
 	return true;
 }
 
-bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip)
+bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip, bool alphaTest)
 {
 	if (!currentContext("blitScene") || !m_sceneValid || !validSceneSurface(source)) {
 		eWarning("[gEGLRenderer] invalid scene blit");
@@ -272,6 +272,14 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 	const GLuint texture = uploadSurfaceTexture(source);
 	if (!texture)
 		return false;
+	if (alphaTest) {
+		GLint previousTexture = 0;
+		glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture);
+		glBindTexture(GL_TEXTURE_2D, texture);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		glBindTexture(GL_TEXTURE_2D, previousTexture);
+	}
 	glBindFramebuffer(GL_FRAMEBUFFER, m_sceneFramebuffer);
 	glViewport(0, 0, m_sceneWidth, m_sceneHeight);
 	glEnable(GL_SCISSOR_TEST);
@@ -290,7 +298,8 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 			break;
 		if (!rect.empty()) {
 			glScissor(rect.left(), rect.top(), rect.width(), rect.height());
-			success = m_shader.drawTexture(x, y, source.x, source.y, texture);
+			success = m_shader.drawTexture(x, y, source.x, source.y, texture, 1.0f, 0.0f, 0,
+				0.0f, 0.0f, 1.0f, 1.0f, alphaTest ? gTextureShader::alphaTestNonZero : gTextureShader::alphaTestOff);
 		}
 	}
 	m_shader.setResolution(m_outputWidth, m_outputHeight);

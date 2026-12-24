@@ -131,9 +131,9 @@ bool gEGLPresenter::updateScene(const gUnmanagedSurface &surface, const gRegion 
 	return prepareSceneOperation("updateScene") && m_renderer.updateScene(surface, clip);
 }
 
-bool gEGLPresenter::blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip)
+bool gEGLPresenter::blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip, bool alphaTest)
 {
-	return prepareSceneOperation("blitScene") && m_renderer.blitScene(source, x, y, clip);
+	return prepareSceneOperation("blitScene") && m_renderer.blitScene(source, x, y, clip, alphaTest);
 }
 
 bool gEGLPresenter::readScene(gUnmanagedSurface &surface, const gRegion &clip)

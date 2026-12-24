@@ -43,9 +43,10 @@ public:
 	bool createScene(const gUnmanagedSurface &surface);
 	bool fillScene(const gRegion &clip, const gRGB &color);
 	// Copy an unscaled 32-bit surface into the scene without blending.
+	// Alpha test skips pixels with zero alpha, matching the software blit.
 	// The destination may extend outside the scene; clip rectangles must be in bounds.
 	// No CPU copy of the destination is updated by this operation.
-	bool blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip);
+	bool blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip, bool alphaTest = false);
 	// Copy only the indicated regions between the CPU surface and GPU scene.
 	bool updateScene(const gUnmanagedSurface &surface, const gRegion &clip);
 	bool readScene(gUnmanagedSurface &surface, const gRegion &clip);

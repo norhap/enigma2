@@ -1436,8 +1436,8 @@ void testOpaqueTextureFlags(gRC &rc)
 	ePtr<gPixmap> source = new gPixmap(eSize(2, 2), 32, gPixmap::accelNever);
 	auto *sourcePixels = static_cast<uint32_t *>(source->surface->data);
 	sourcePixels[0] = 0x00102030;
-	sourcePixels[1] = 0x80405060;
-	sourcePixels[2] = 0xff708090;
+	sourcePixels[1] = 0x01405060;
+	sourcePixels[2] = 0x7f708090;
 	sourcePixels[3] = 0xffa0b0c0;
 	rc.invoke([&]() {
 		auto *pixels = static_cast<uint32_t *>(target->surface->data);
@@ -1471,14 +1471,19 @@ void testOpaqueTextureFlags(gRC &rc)
 
 		source->surface->transparent = true;
 		pixels[9] = 0xffabcdef;
+		pixels[12] = 0xffabcdef;
+		pixels[14] = 0xffabcdef;
 		blit(9, gPixmap::blitAlphaTest, eSize());
-		assert(dc->textureBlitCount() == 3 && pixels[9] == 0xffabcdef);
-		pixels[11] = 0xffabcdef;
-		blit(11, gPixmap::blitAlphaBlend, eSize());
-		assert(dc->textureBlitCount() == 3 && pixels[11] == 0xffabcdef);
+		blit(12, gPixmap::blitAlphaTest | gPixmap::blitAlphaBlend, eSize());
+		assert(dc->textureBlitCount() == 5 && pixels[9] == 0xffabcdef);
+		blit(14, gPixmap::blitAlphaBlend, eSize());
+		assert(dc->textureBlitCount() == 5 && pixels[14] == 0xffabcdef);
+		assert(pixels[9] == 0xffabcdef && pixels[10] == sourcePixels[1]);
+		assert(pixels[16 + 9] == sourcePixels[2] && pixels[16 + 10] == sourcePixels[3]);
+		assert(pixels[12] == 0xffabcdef && pixels[13] == sourcePixels[1]);
 		source->surface->transparent = false;
 		blit(13, gPixmap::blitAlphaTest | gPixmap::blitScale, eSize(3, 3));
-		assert(dc->textureBlitCount() == 3);
+		assert(dc->textureBlitCount() == 5);
 	});
 	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
 }

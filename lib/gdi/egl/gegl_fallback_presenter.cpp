@@ -110,13 +110,13 @@ bool gEGLFallbackPresenter::resetScene(const gUnmanagedSurface &surface)
 	return m_presenter.resetScene(surface);
 }
 
-bool gEGLFallbackPresenter::blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip)
+bool gEGLFallbackPresenter::blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip, bool alphaTest)
 {
 	if (m_state != State::egl || !onOwnerThread("blitScene")) {
 		eWarning("[gEGLFallbackPresenter] scene blit requires an active EGL presenter");
 		return false;
 	}
-	return m_presenter.blitScene(source, x, y, clip);
+	return m_presenter.blitScene(source, x, y, clip, alphaTest);
 }
 
 bool gEGLFallbackPresenter::readScene(gUnmanagedSurface &surface, const gRegion &clip)

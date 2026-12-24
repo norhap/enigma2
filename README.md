@@ -19,8 +19,9 @@ be slow; a failed GLES fill is logged and disables this path in favor of CPU
 drawing. The user reports that direct mode boots, restarts and exits teletext
 successfully on the receiver.
 `E2EGL_TEXTURE_SCENE=1` additionally enables an experimental main-DC path for
-unscaled, unblended 32-bit software pixmaps, including an explicit blit clip. For
-sources marked opaque, alpha flags are ignored as in software. Those copies
+unscaled 32-bit software pixmaps, including an explicit blit clip and alpha
+test. For sources marked opaque, alpha flags are ignored as in software.
+Alpha blending remains on the CPU. Those copies
 are drawn to a retained GLES scene, with changed regions synchronized
 to CPU before software drawing, a render-thread callback, presentation,
 resize or shutdown. State-only commands can run between texture blits without

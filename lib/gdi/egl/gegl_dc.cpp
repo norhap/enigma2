@@ -621,9 +621,10 @@ void gEGLDC::exec(const gOpcode *opcode)
 		opcode->opcode == gOpcode::blit &&
 		!m_radius &&
 		opcode->parm.blit->pixmap && opcode->parm.blit->pixmap->surface &&
-		(opcode->parm.blit->flags == 0 ||
-		 (!opcode->parm.blit->pixmap->surface->transparent &&
-		  !(opcode->parm.blit->flags & ~(gPixmap::blitAlphaTest | gPixmap::blitAlphaBlend)))) &&
+		!(opcode->parm.blit->flags & ~(gPixmap::blitAlphaTest | gPixmap::blitAlphaBlend)) &&
+		(!(opcode->parm.blit->flags & gPixmap::blitAlphaBlend) ||
+		 (opcode->parm.blit->flags & gPixmap::blitAlphaTest) ||
+		 !opcode->parm.blit->pixmap->surface->transparent) &&
 		independentTextureSource(*opcode->parm.blit->pixmap->surface, *m_surface)) {
 		const gUnmanagedSurface &source = *opcode->parm.blit->pixmap->surface;
 		const int64_t x = static_cast<int64_t>(opcode->parm.blit->position.left()) + m_current_offset.x();
@@ -648,8 +649,9 @@ void gEGLDC::exec(const gOpcode *opcode)
 				return;
 			}
 			const bool hadPending = m_textureBatchPending;
+			const bool alphaTest = source.transparent && (opcode->parm.blit->flags & gPixmap::blitAlphaTest);
 			if ((hadPending || m_presenter.resetScene(*m_surface)) &&
-				m_presenter.blitScene(source, static_cast<int>(x), static_cast<int>(y), clip)) {
+				m_presenter.blitScene(source, static_cast<int>(x), static_cast<int>(y), clip, alphaTest)) {
 				m_textureDirty |= clip;
 				m_textureBatchPending = true;
 				m_radius_edges = 0;
