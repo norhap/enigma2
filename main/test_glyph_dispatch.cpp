@@ -1,5 +1,6 @@
 #include <lib/gdi/font.h>
 #include <lib/gdi/grc.h>
+#include <lib/gdi/accel.h>
 #include <lib/gdi/epng.h>
 #include <lib/gdi/pixmapcache.h>
 #include <lib/gui/elistbox.h>
@@ -55,12 +56,46 @@ void testRegionClipping()
 			gRegion inPlace(input);
 			inPlace &= clipRegion;
 			assert(inPlace == expected && inPlace.extends == expected.extends);
+			gRegion reused(eRect(-10, -10, 4, 4));
+			reused.intersect(input, clip);
+			assert(reused == expected && reused.extends == expected.extends);
+			gRegion aliased(input);
+			aliased.intersect(aliased, clip);
+			assert(aliased == expected && aliased.extends == expected.extends);
 		}
 	}
 	gRegion self(eRect(1, 2, 3, 4));
 	const eRect *storage = self.rects.data();
 	self &= self;
 	assert(self.rects.data() == storage && self.extends == eRect(1, 2, 3, 4));
+}
+
+void testSetClip()
+{
+	gAccel accel;
+	gDC dc(new gPixmap(eSize(10, 10), 32, gPixmap::accelNever));
+	gOpcode offset = {};
+	offset.opcode = gOpcode::setOffset;
+	offset.parm.setOffset = new gOpcode::para::psetOffset;
+	offset.parm.setOffset->value = ePoint(2, 3);
+	offset.parm.setOffset->rel = 0;
+	dc.exec(&offset);
+
+	gOpcode clip = {};
+	clip.opcode = gOpcode::setClip;
+	clip.parm.clip = new gOpcode::para::psetClip;
+	clip.parm.clip->region = gRegion(eRect(0, 0, 15, 12));
+	dc.exec(&clip);
+	assert(dc.getClip() == gRegion(eRect(2, 3, 8, 7)));
+	assert(dc.getClip().extends == eRect(2, 3, 8, 7));
+
+	const gRegion input = gRegion(eRect(0, 0, 2, 2)) | gRegion(eRect(5, 3, 2, 2));
+	clip.parm.clip = new gOpcode::para::psetClip;
+	clip.parm.clip->region = input;
+	dc.exec(&clip);
+	gRegion expected = input;
+	expected.moveBy(ePoint(2, 3));
+	assert(dc.getClip() == expected && dc.getClip().extends == expected.extends);
 }
 
 class EmptyGridContent : public iListboxContent
@@ -111,6 +146,7 @@ void testGridJustification()
 
 void testSvgCache()
 {
+	gAccel accel;
 	char filename[] = "/tmp/enigma2-svg-cache-XXXXXX";
 	const int fd = mkstemp(filename);
 	assert(fd >= 0);
@@ -289,6 +325,7 @@ int main(int argc, char **argv)
 	testSvgCache();
 	testGridJustification();
 	testRegionClipping();
+	testSetClip();
 	testFontAtlas();
 	fontRenderClass renderer;
 	const std::string added = renderer.AddFont(argv[1], "glyph-test", 100);
