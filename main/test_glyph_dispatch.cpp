@@ -261,6 +261,13 @@ void compareCoverage(const char *text, int border, const gRegion &clip, const eP
 	{
 		const bool softwareDrawn = softwarePixels[i] != 0;
 		assert(softwareDrawn == (hardware.coverage[i] != 0));
+		if (softwareDrawn)
+		{
+			bool insideClip = false;
+			for (const eRect &rect : clip.rects)
+				insideClip |= rect.contains(i % width, i / width);
+			assert(insideClip);
+		}
 		drawn += softwareDrawn;
 	}
 	assert((drawn > 0) == expectDrawing);
@@ -334,6 +341,8 @@ int main(int argc, char **argv)
 	const gRegion clipped = gRegion(eRect(0, 0, 37, height)) | gRegion(eRect(50, 0, 30, height));
 	compareCoverage("AGy Z", 0, clipped, ePoint(-4, 3));
 	compareCoverage("Border", 2, clipped, ePoint(-4, 3));
+	compareCoverage("ABC", 0, gRegion(eRect(-10, -10, 40, 40)), ePoint(-4, 3));
+	compareCoverage("ABC", 2, gRegion(eRect(-10, -10, 40, 40)), ePoint(-4, 3));
 	compareCoverage("\xD8\xB3\xD9\x84\xD8\xA7\xD9\x85", 0, clipped, ePoint(-4, 3));
 	compareCoverage("\xD8\xB3\xD9\x84\xD8\xA7\xD9\x85", 2, clipped, ePoint(-4, 3));
 	compareCoverage("Hidden", 0, gRegion(eRect(130, 60, 10, 10)), ePoint(0, 0), false);
