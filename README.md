@@ -22,7 +22,8 @@ successfully on the receiver.
 unscaled, unblended 32-bit software pixmaps with the default blit clip. Those
 copies are drawn to a retained GLES scene, with changed regions synchronized
 to CPU before software drawing, a render-thread callback, presentation,
-resize or shutdown. Other blits and drawing continue on the CPU. The scene
+resize or shutdown. State-only commands can run between texture blits without
+ending the batch. Other blits and drawing continue on the CPU. The scene
 starts each batch from the CPU surface, so it is not yet a full GPU renderer
 and may not improve performance. This option is disabled by default. Direct
 access to pixmap memory is not intercepted; callers must serialize CPU access

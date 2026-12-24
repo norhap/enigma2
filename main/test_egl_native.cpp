@@ -1244,6 +1244,55 @@ void testExperimentalTextureScene(gRC &rc)
 	sourcePixels[1] = 0xff405060;
 	sourcePixels[2] = 0xff708090;
 	sourcePixels[3] = 0xffa0b0c0;
+	rc.invoke([&]() {
+		auto *pixels = static_cast<uint32_t *>(target->surface->data);
+		gOpcode clip = {};
+		clip.opcode = gOpcode::setClip;
+		clip.parm.clip = new gOpcode::para::psetClip;
+		clip.parm.clip->region = gRegion(eRect(0, 0, 16, 16));
+		dc->exec(&clip);
+
+		auto blit = [&](int x, int y) {
+			gOpcode op = {};
+			op.opcode = gOpcode::blit;
+			op.parm.blit = new gOpcode::para::pblit;
+			source->AddRef();
+			op.parm.blit->pixmap = source;
+			op.parm.blit->position = eRect(x, y, 0, 0);
+			op.parm.blit->clip = eRect();
+			op.parm.blit->flags = 0;
+			dc->exec(&op);
+		};
+		blit(0, 0);
+		assert(pixels[0] == 0);
+
+		gOpcode color = {};
+		color.opcode = gOpcode::setForegroundColorRGB;
+		color.parm.setColorRGB = new gOpcode::para::psetColorRGB;
+		color.parm.setColorRGB->color = gRGB(255, 0, 0);
+		dc->exec(&color);
+
+		gOpcode offset = {};
+		offset.opcode = gOpcode::setOffset;
+		offset.parm.setOffset = new gOpcode::para::psetOffset;
+		offset.parm.setOffset->value = ePoint(1, 1);
+		offset.parm.setOffset->rel = 0;
+		dc->exec(&offset);
+
+		clip.parm.clip = new gOpcode::para::psetClip;
+		clip.parm.clip->region = gRegion(eRect(2, 2, 1, 1));
+		dc->exec(&clip);
+		blit(2, 2);
+		assert(pixels[0] == 0 && pixels[3 * 16 + 3] == 0);
+		assert(dc->syncForExternalAccess());
+		assert(pixels[0] == sourcePixels[0] && pixels[3 * 16 + 3] == sourcePixels[0]);
+		assert(pixels[3 * 16 + 4] == 0);
+
+		offset.parm.setOffset = new gOpcode::para::psetOffset;
+		offset.parm.setOffset->value = ePoint(0, 0);
+		offset.parm.setOffset->rel = 0;
+		dc->exec(&offset);
+	});
 	{
 		gPainter painter(dc);
 		painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
@@ -1253,7 +1302,7 @@ void testExperimentalTextureScene(gRC &rc)
 	}
 	rc.invoke([&]() {
 		const auto *pixels = static_cast<const uint32_t *>(target->surface->data);
-		assert(dc->textureBlitCount() == 2 && dc->isPresentingEGL());
+		assert(dc->textureBlitCount() == 4 && dc->isPresentingEGL());
 		assert(pixels[0] == sourcePixels[1] && pixels[16] == sourcePixels[3]);
 		assert(pixels[2 * 16 + 2] == sourcePixels[0]);
 	});
@@ -1267,7 +1316,7 @@ void testExperimentalTextureScene(gRC &rc)
 	}
 	rc.invoke([&]() {
 		const auto *pixels = static_cast<const uint32_t *>(target->surface->data);
-		assert(dc->textureBlitCount() == 3 && pixels[5 * 16 + 5] == sourcePixels[0]);
+		assert(dc->textureBlitCount() == 5 && pixels[5 * 16 + 5] == sourcePixels[0]);
 		assert(pixels[6 * 16 + 6] == 0xff00ff00);
 	});
 	{
@@ -1276,7 +1325,7 @@ void testExperimentalTextureScene(gRC &rc)
 		painter.blit(source, ePoint(8, 8));
 		rc.invoke([&]() {
 			auto *pixels = static_cast<uint32_t *>(target->surface->data);
-			assert(dc->textureBlitCount() == 4 && pixels[8 * 16 + 8] == sourcePixels[0]);
+			assert(dc->textureBlitCount() == 6 && pixels[8 * 16 + 8] == sourcePixels[0]);
 			pixels[0] = 0xff123456;
 		});
 		painter.flush();
@@ -1294,7 +1343,7 @@ void testExperimentalTextureScene(gRC &rc)
 		painter.flush();
 	}
 	rc.invoke([&]() {
-		assert(dc->textureBlitCount() == 5 && dc->isPresentingEGL());
+		assert(dc->textureBlitCount() == 7 && dc->isPresentingEGL());
 		glEnable(0);
 	});
 	{
@@ -1305,7 +1354,7 @@ void testExperimentalTextureScene(gRC &rc)
 	}
 	rc.invoke([&]() {
 		const auto *pixels = static_cast<const uint32_t *>(target->surface->data);
-		assert(dc->textureBlitCount() == 5 && pixels[12 * 16 + 12] == sourcePixels[0]);
+		assert(dc->textureBlitCount() == 7 && pixels[12 * 16 + 12] == sourcePixels[0]);
 		assert(dc->isPresentingEGL());
 	});
 	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);

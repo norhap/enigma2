@@ -655,6 +655,26 @@ void gEGLDC::exec(const gOpcode *opcode)
 			eWarning("[gEGLDC] texture scene unavailable; continuing with software blits");
 		}
 	}
+	if (m_textureBatchPending) {
+		switch (opcode->opcode) {
+		case gOpcode::setFont:
+		case gOpcode::setBackgroundColor:
+		case gOpcode::setForegroundColor:
+		case gOpcode::setBackgroundColorRGB:
+		case gOpcode::setForegroundColorRGB:
+		case gOpcode::setGradient:
+		case gOpcode::setRadius:
+		case gOpcode::setBorder:
+		case gOpcode::setOffset:
+		case gOpcode::setClip:
+		case gOpcode::addClip:
+		case gOpcode::popClip:
+			gDC::exec(opcode);
+			return;
+		default:
+			break;
+		}
+	}
 	const bool presentRetainedScene = m_textureBatchPending && opcode->opcode == gOpcode::flush;
 	if (!syncTextureBatch()) {
 		discardOpcode(opcode);
