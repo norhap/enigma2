@@ -35,6 +35,13 @@ Renderer and presenter C++ tests and an extracted DC dispatch test passed on a
 local ANGLE GLES2 context with host-side surface and render-thread fixtures.
 They do not replace the full Linux/X11 or receiver tests.
 
+On the Vu+ Duo 4K SE, the user reports that the image identifying itself as
+revision `f6a5da1` boots and its menus display correctly. Its Enigma2 process
+had `E2EGL_TEXTURE_SCENE=1`, and its debug log recorded GLES fills with CPU
+readback. The log did not contain the successful texture-blit message, so
+texture usage on the receiver remains unconfirmed. The installed ZIP's
+checksum was not independently checked. No performance comparison was made.
+
 OpenViX EGL comparison: [analysis in Spanish](doc/OPENVIX_EGL_ANALISIS.md).
 
 On a Vu+ Duo 4K SE running the public openATV 8.1.0 beta image dated
@@ -68,11 +75,10 @@ context; it is not the main Enigma2 renderer. The cache's 16 MiB budget
 estimates snapshot and texture pixel storage; driver overhead is not included.
 The experimental retained GPU scene supports region-based CPU uploads and
 readbacks, and an unscaled, clipped 32-bit overwrite blit directly into the
-scene. The blit is an isolated renderer primitive, not connected to main DC
-drawing, and still needs Linux GLES and receiver validation. It does not
-automatically track surface changes; the optional main
-DC fill path reads changed pixels back immediately and uses the CPU surface
-for subsequent presentation. Device behavior remains unverified.
+scene. Eligible blits are connected to the optional main DC as described
+above; their execution on the receiver remains unconfirmed. It does not
+automatically track surface changes. The optional main DC fill path reads
+changed pixels back immediately.
 The experimental font path also skips glyph dispatch when the paragraph clip
 is empty, following openATV's text clipping optimization. Font atlas identity
 and cache-lifetime changes are not integrated.
@@ -713,6 +719,38 @@ the operator reported `S70bootlogo` and `S95local` in `rcS.d`, followed by
 Dropbear or sshd process. This does not establish whether another access method
 works or why no SSH process appeared.
 
+In a separate read-only snapshot while openATV 8.1.0 beta was running in slot 3,
+the operator reported `STARTUP_1`, `STARTUP_2` and `STARTUP_3` selecting
+`/dev/mmcblk0p9` with `rootsubdir=linuxrootfs1`, `linuxrootfs2` and
+`linuxrootfs3`, respectively. The running image's mount information showed
+`/boot` mounted from the root of that ext4 filesystem and `/` from its
+`/linuxrootfs3` subdirectory. A location under `/boot` is therefore a candidate
+shared namespace for these observed slot entries, not an independent partition.
+This does not prove that other images mount or enforce it, that it is available
+before graphics initialization, or that its contents survive updates,
+restores, reflashing or power loss. A privileged actor or image can replace the
+anchor or bypass its checks. No anchor was created or receiver configuration
+changed.
+
+The openATV image's package metadata identifies `ofgwrite` revision
+`83f36e28d7`. In the corresponding
+[source](https://github.com/oe-alliance/ofgwrite/blob/83f36e28d7c6f468576020b6d53075836a9d114a/flash_ext4.c),
+the tar rootfs path removes and extracts a selected subdirectory when the
+running root has `rootsubdir` and its check is enabled; otherwise it targets
+the remounted filesystem root. In one non-running-slot mount path, an `EINVAL`
+mount failure can also trigger formatting of the target device as ext4; see
+[`ofgwrite.c`](https://github.com/oe-alliance/ofgwrite/blob/83f36e28d7c6f468576020b6d53075836a9d114a/ofgwrite.c).
+The matching
+[OpenATV flash manager](https://github.com/openatv/enigma2/blob/ce26fe9251cc5a6a24ee59d7f2b28b3d0d6eea3a/lib/python/Screens/FlashManager.py)
+selects different `ofgwrite` options according to the multiboot situation.
+This conditional source analysis is not proof of which branch ran during the
+operator's installation, that the installed binary has no build patches, or
+that a shared anchor survives all operations. The supplied USB archive also
+contains a `mkpart.update` marker whose text says it forces partition creation
+and a kernel update; the marker alone does not establish what the installed
+recovery implementation does. In the inspected OpenPLi metadata, `ofgwrite`
+uses `AUTOREV`, so its effective revision must be established separately.
+
 The operator confirmed the current console is accessed through Telnet. A
 subsequent read-only snapshot showed TCP ports 22 and 23 listening; it did not
 identify their owners or establish that SSH authentication works. `rc2.d` and
@@ -794,6 +832,260 @@ across early boot and the later runlevel. In particular:
 This is a set of design constraints, not an implemented service or a device
 test. The required coordination, failures before the service starts, and the
 existing graphics-guard and S65 limitations remain unresolved.
+
+The local OpenPLi Vu+ multiboot sources describe another recovery candidate,
+not an independent recovery guarantee. `VuplusKexec.py` constructs a slot-0
+`STARTUP_RECOVERY` using the configured root device; the Duo 4K SE machine
+configuration at build revision `2875f36520013385b0e2be522e6405d89daacd03`
+names `/dev/mmcblk0p9`. The local `vuplus-kexec` recipe packages a startup
+archive, whose Duo 4K SE file has SHA-256
+`de2737ef9f5e974de5f17a886135146f1ab51f67ae7d1ce6e342bc6de695cc77`.
+Its `init` script was inspected as archive data, without executing it. It
+mounts the initial root, reads `STARTUP_ONCE` or `STARTUP`, and treats
+`linuxrootfs0` specially: unlike other slots, it does not bind a slot
+subdirectory before `switch_root`. For a selected subdirectory missing on
+the initial root it falls back to that root, not necessarily to a guarded
+graphics path. Accordingly, a recovery root at the shared filesystem root
+would still share the storage and parts of the boot chain with the other
+slots; a fallback must not be assumed safe for an experimental trial.
+
+The local OpenPLi flash-protection code checks for a slot-0 kernel and init
+before selecting recovery while flashing, but those file checks do not prove
+the recovery image boots or remains reachable after an early hang. These local
+sources alone do not establish the installed OpenATV recovery entry. A
+subsequent read-only receiver snapshot reported
+`kernel=/zImage root=/dev/mmcblk0p9 rootsubdir=linuxrootfs0` in
+`/boot/STARTUP_RECOVERY`, and the same SHA-256 as the local archive for
+`/boot/STARTUP.cpio.gz`. This confirms the observed entry refers to the same
+partition as slots 1-3 and that the archive bytes match; it does not establish
+that this archive was used on this boot or that recovery works. Neither an
+accessible out-of-band selector nor recovery when the shared partition or boot
+chain fails has been verified. Do not invoke multiboot initialization or
+change boot entries as part of this investigation.
+
+For an external-media recovery candidate, the
+[Vu+ Duo 4K SE product page](https://www.vuplus.de/en/duo-4k-se) identifies
+USB ports and eMMC storage. A
+[community guide for this model](https://www.enigma2.net/tuto-how-to-flash-vu-duo-4k-se-with-usb/)
+describes selecting a USB image update from a prompt on the receiver's front
+display using its power control. This is a third-party description of a
+firmware reflash, not proof of an interactive rescue shell, non-graphical
+operation, preservation of existing slots or successful recovery on this
+receiver. It still depends on the receiver's update boot chain and working
+hardware. The operator has not tested this route for the failure scenarios
+under study. The OpenATV archive's `mkpart.update` marker and the potential
+for storage reinitialization make an unplanned flash especially unsuitable
+as a validation step. Any future hardware test requires a separate plan,
+verified backups and explicit approval; do not insert update media or reboot
+for this investigation.
+
+Backup and recovery preparation, before any experimental receiver trial:
+
+1. Inventory the images and data that the operator wants to preserve: each
+   slot and its version, boot and recovery entries, settings and channel
+   lists, installed extensions and other user data. Identify recordings and
+   any storage that must not be modified. The observed OpenATV USB archive
+   is an installation image, not a backup of these items.
+2. Select independent storage and an appropriate backup method for each
+   category and slot. The inspected OpenPLi settings backup defaults to
+   selected configuration paths, not a complete image or partition backup;
+   the installed OpenATV tool and its selection have not been assessed.
+   Settings may contain passwords or other sensitive data: keep backups
+   private and do not post their contents in chat. Do not copy or restore
+   guard state as though this establishes its identity or a safe READY state.
+3. Before relying on any backup, verify that it is readable, identify its
+   source and scope, and check independently stored copies. Archive integrity
+   or a matching checksum alone does not prove authenticity, completeness,
+   bootability or a successful restore. A restore rehearsal on a separately
+   approved isolated target would provide stronger evidence than file checks;
+   no such target or rehearsal has been established.
+4. Record a receiver-specific recovery procedure and its prerequisites,
+   including the appropriate image, affected storage and slots, accessible
+   operator controls, power and independent access to the backups. A USB
+   reflash is potentially destructive and depends on a working update boot
+   chain; do not assume it preserves slots or the guard. If graphics, storage
+   or boot selection fails before an operator can reach recovery, the outcome
+   remains unknown. Restoring an older image could also bypass experimental
+   safeguards.
+5. Treat recovery as unverified until the operator explicitly approves a
+   separate, bounded validation plan and its results are checked. Do not
+   install or activate experimental EGL solely because an image, backup or
+   USB update procedure exists; the trial acceptance conditions below still
+   apply. No backup, restore, update-media preparation or receiver reboot was
+   performed for this plan.
+
+The operator's local OpenATV Duo 4K SE USB ZIP was read on the development
+computer only: all ZIP members passed CRC validation and the archive SHA-256
+was `547da2bc408c45248be435811bad83a036acb118aa9bafbf87bd80ac33b00125`.
+This is a fingerprint of that local file, not a comparison with an
+independently obtained publisher checksum or proof of a bootable image.
+The operator reports having backups of settings and channels and a USB image
+from the normal Wrynose branch. Their precise coverage, independent storage,
+readability and the USB image's provenance have not been verified. A normal
+installation image is not evidence of a complete backup of every slot.
+
+On the operator-identified USB volume, a read-only inspection found the
+`vuplus/duo4kse` rootfs, kernel and initrd files and `reboot.update`; no
+`mkpart.update` or `force.update` was present at inspection time. Reading the
+entire rootfs bzip2 stream and its tar headers succeeded. Its metadata reports
+`wrynose`, `develop` and `vuduo4kse`; the rootfs archive SHA-256 was
+`21d3b4b6f3614515934ae647cec079e457bb0fc05c1063af078df34e17c598fa`.
+These checks do not prove the image's provenance, bootability, preservation of
+slots or safety for flashing; the absence of a marker does not establish flash
+behavior. The operator also identifies this volume as containing the settings
+and channel backup. Keeping the image and only backup on one volume would
+leave a shared failure risk. The checked top-level `backup` and `imagebackups`
+directories contained no entries. The operator then identified a backup
+archive at the volume root; its existence and size were checked, but its
+contents, integrity and coverage were not. No USB files were modified.
+The operator also reported a same-named archive of the same size under
+`/media/hdd/backup` on the receiver, with that directory on `/dev/sda1`.
+Windows reports the development computer's F: as a removable drive. Matching
+SHA-256 checksums were subsequently reported for both copies after operator
+approval. This supports byte identity, not integrity of the original backup,
+successful restoration, coverage or independent physical storage. No backup
+contents were displayed or transferred.
+The F: copy was then read without extraction: its gzip stream and tar headers
+were readable, and regular files for settings, a channel database and bouquet
+lists were present at standard paths. This does not establish their semantic
+correctness, completeness, compatibility or successful restoration. Windows
+reports F: on a USB bus, and the operator confirms it and the device mounted
+at the receiver's `/media/hdd` are physically distinct. This does not establish
+their long-term durability or eliminate other shared risks.
+With explicit operator approval, a local temporary test copied 218 selected
+regular settings, channel database and bouquet files from the F: archive and
+compared each copy with its archive data. The temporary directory was removed
+afterward. No file was applied to a receiver or its contents displayed. This
+checks byte-for-byte copying of the selected files only, not the remaining
+backup, file ownership and permissions, semantic correctness or a real restore.
+
+The operator identified a separate Edision OS mio 4k plus running a recent
+Wrynose develop image as a possible restore-test receiver, and reported that
+it is dedicated to testing with USB flashing as a recovery route. It is not
+the Vu+ target: the local machine definitions specify different chipsets,
+storage layouts and EGL providers. Results on it would not prove Vu+ boot,
+graphics release or hardware recovery. Its USB recovery has not been tested
+for this scenario, and the availability and validity of its own backups
+remain to be established.
+
+The local OpenPLi settings restore implementation extracts the selected
+archive into `/` and stops Enigma2; one path also writes video settings.
+Its default backup selection includes network configuration, so a wholesale
+cross-model restore may affect more than channels and may disrupt access.
+The installed implementation and archive's full contents have not been
+verified to match those local sources. Do not run that restore, copy files,
+stop Enigma2, flash or reboot either receiver without an agreed test scope,
+target-specific rollback plan and explicit approval for those actions.
+
+For the Edision test, the operator selected channels and bouquets only and
+reported an external backup of that receiver's own settings and channels and
+a model-specific USB recovery image. Those artifacts and their restoration
+have not yet been verified. A candidate plan must identify and verify the
+target, establish a rollback for every changed channel file, leave unrelated
+settings and network files untouched, and verify both imported lists and the
+rollback. The local Enigma2 source contains a services/bouquets reload menu
+action, but its availability and behavior on the installed Edision image have
+not been checked. Reloading alone does not make file replacement atomic or
+prove that a channel can be tuned. No receiver-side restoration test has been
+authorized or performed. In the operator's read-only identification attempt, the
+purported Edision returned `dm8000` from `/proc/stb/info/model` and `armv7l`
+from `uname -m`. The operator indicated `/usr/lib/enigma.info` as the model
+metadata source and reported its `machinebuild` as `osmio4kplus`. These
+observations alone do not authenticate the target.
+
+A read-only local check of the Vu+ archive identified `lamedb`, two bouquet
+indexes and 213 user-bouquet files. The 213 distinct bouquet references
+recognized by the check all had corresponding files in the archive; no
+`alternatives.*` files were found. This limited reference check does not
+validate every service, tuner configuration, URL or the target's compatibility.
+No channel names or file contents were displayed, and nothing was copied to
+the Edision receiver.
+
+The operator identified an Edision backup dated 2026-11-29 on a removable
+computer drive. Its gzip stream and tar headers read successfully, and it
+contains regular settings, channel database and bouquet files at standard
+paths. It has not been restored or compared with the current receiver state;
+the operator reports no channel or bouquet changes since it was created.
+Before an import, a target-specific rollback must account for the original bytes,
+metadata and existence of every affected file, including files added by the
+test, and for potential writes by the running GUI. A backup archive being
+readable is not proof that the rollback will work.
+In a subsequent read-only comparison, the current Edision `lamedb` and
+`bouquets.tv` hashes differed from that archive while `bouquets.radio` matched;
+the current `bouquets.tv` mode was also different. The cause was not
+established. The older archive must therefore not be treated as an exact
+rollback of the receiver's current state. No channel files were modified.
+The operator then created a new Edision backup on the removable computer
+drive. Its gzip stream and tar headers read successfully, and its three
+corresponding files matched the preceding receiver hashes and modes. The
+archive also contains 224 regular user-bouquet files. A subsequent comparison
+of 228 selected regular channel files matched an aggregate of names, contents
+and modes between the archive and the receiver. This sequential check does
+not prove an atomic snapshot, check ownership or ACLs, validate unselected
+files or demonstrate an actual rollback.
+
+For the tentative Edision test the operator selected one bouquet rather than
+the entire Vu+ list, with manual network transfer using WinSCP over FTP.
+FTP is unencrypted and a bouquet can contain private information; no
+transfer has been performed. A candidate design would
+use a previously absent test filename, retain the Edision service database,
+and add only a reference in the corresponding bouquet index. A successful
+test would check that the imported list appears, and, where a compatible
+tuner and service are available, that a service can actually be tuned.
+The rollback must remove the test file and restore the original index without
+overwriting intervening changes, then reload and check the original list.
+The exact file, transfer method, installed reload mechanism, metadata handling,
+concurrent writers and rollback mechanics are not yet established. In
+particular, a hash check followed by a write is not an atomic comparison and
+cannot by itself rule out a concurrent update. No live import or rollback has
+been approved or run.
+
+A limited offline search of the two backup archives found 61 small TV bouquet
+candidates containing only recognized simple DVB service references and no
+recognized URL or nested-bouquet markers; 60 had all parsed service identifiers
+present in the Edision backup's v4 service database. This is a conservative
+pattern check, not proof that the files contain no private information, that
+the receiver can tune those services, or that its live database is unchanged.
+With explicit operator approval, one candidate containing a single recognized
+DVB reference was copied byte-for-byte to a temporary file on the development
+computer for private review. With separate operator approval, it was then
+transferred by the operator over FTP to `/tmp/userbouquet.egltest.tv` on the
+Edision; the operator-reported checksum matched. The file initially had mode
+`0644`; with separate approval the operator changed it to `0600`. The local
+temporary file was removed after its checksum was verified. Removal of the
+remote temporary file remains unconfirmed. Its service identifier occurs
+in the Edision backup, not necessarily in the current live database. No
+configuration or bouquet index was changed.
+On the running Edision, the operator reported seeing a services/bouquets
+reload option in the channel-list menu. It was not invoked or tested, and
+the inspected source file was not available at the checked installation
+path. Its exact behavior and effect on in-memory edits remain unknown.
+In the local Enigma2 source, `reloadBouquets()` can rewrite bouquet indexes
+and either attach or rename unlinked bouquet files, depending on configuration;
+service-list reload can also update an older LCN database. Thus rollback may
+need more than the proposed test file and TV index. A limited textual check
+of the recent Edision backup found no directly unlinked TV or radio bouquets
+and no `lcndb` member. That is not proof of the current live state, the
+installed binary's behavior or absence of other side effects. Do not execute
+the reload as a supposedly read-only check.
+The operator subsequently reported `/etc/enigma2/lcndb` absent and an
+`osmio4kplus` metadata value. The running image's inittab respawns
+`/usr/bin/enigma2.sh`; a process listing returned no matching line, which does
+not prove that Enigma2 is stopped. No attempt was made to stop the GUI or
+change its startup.
+The local channel-selection implementation also reloads bouquets while
+creating one through the GUI, so the GUI alone does not eliminate the reload
+side effects. Recreating a service in the GUI would be a semantic test, not
+a byte-for-byte restoration of the staged archive file. Neither method has
+been validated against the installed image or approved for modifying its
+channel configuration.
+The local DAB scan code calls `eDVBDB.addOrUpdateBouquet`, and the SWIG
+interface includes its declaration; availability in the installed Osmio
+image has not been checked. The local implementation flushes the index and
+bouquet separately, and the bouquet writer serializes lines with CRLF.
+The staged test file was checked locally and contains two LF endings and no
+CR; that writer therefore cannot preserve its bytes exactly. In-process
+editing is not evidence of an atomic import or rollback.
 
 One test-only runlevel model invokes the actual boot policy, omits simulated
 S70 display actions even on refusal, and then records simulated S95, networking,
