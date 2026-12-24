@@ -1488,6 +1488,20 @@ void testOpaqueTextureFlags(gRC &rc)
 	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
 }
 
+void softwareReferenceBlit(gDC &dc, gPixmap *source, const eRect &position, const gRegion &clip, int flags)
+{
+	dc.getClip() = clip;
+	gOpcode op = {};
+	op.opcode = gOpcode::blit;
+	op.parm.blit = new gOpcode::para::pblit;
+	source->AddRef();
+	op.parm.blit->pixmap = source;
+	op.parm.blit->position = position;
+	op.parm.blit->clip = eRect();
+	op.parm.blit->flags = flags;
+	dc.exec(&op);
+}
+
 void testAlignedTextureBlits(gRC &rc)
 {
 	gAccel accel;
@@ -1501,6 +1515,7 @@ void testAlignedTextureBlits(gRC &rc)
 	ePtr<gPixmap> target;
 	assert(dc->getPixmap(target) == 0);
 	ePtr<gPixmap> expected = new gPixmap(eSize(16, 16), 32, gPixmap::accelNever);
+	ePtr<gDC> referenceDC = new gDC(expected);
 	ePtr<gPixmap> source = new gPixmap(eSize(2, 2), 32, gPixmap::accelNever);
 	auto *sourcePixels = static_cast<uint32_t *>(source->surface->data);
 	sourcePixels[0] = 0x00102030;
@@ -1536,7 +1551,7 @@ void testAlignedTextureBlits(gRC &rc)
 				movedClip.moveBy(offsetValue);
 				refClip &= movedClip;
 			}
-			expected->blit(*source, refPosition, refClip, 0, 0, flags);
+			softwareReferenceBlit(*referenceDC, source, refPosition, refClip, flags);
 			gOpcode op = {};
 			op.opcode = gOpcode::blit;
 			op.parm.blit = new gOpcode::para::pblit;
@@ -1585,6 +1600,7 @@ void testIndexedTextureBlits(gRC &rc)
 	ePtr<gPixmap> target;
 	assert(dc->getPixmap(target) == 0);
 	ePtr<gPixmap> expected = new gPixmap(eSize(16, 16), 32, gPixmap::accelNever);
+	ePtr<gDC> referenceDC = new gDC(expected);
 	ePtr<gPixmap> source = new gPixmap(eSize(3, 2), 8, gPixmap::accelNever);
 	const uint8_t indices[] = {0, 1, 2, 3, 4, 255};
 	std::memcpy(source->surface->data, indices, sizeof(indices));
@@ -1610,9 +1626,7 @@ void testIndexedTextureBlits(gRC &rc)
 			gRegion refClip = whole;
 			if (blitClip.valid())
 				refClip &= blitClip;
-			const int refFlags = source->surface->transparent ? flags :
-				flags & ~(gPixmap::blitAlphaTest | gPixmap::blitAlphaBlend);
-			expected->blit(*source, position, refClip, 0, 0, refFlags);
+			softwareReferenceBlit(*referenceDC, source, position, refClip, flags);
 			gOpcode op = {};
 			op.opcode = gOpcode::blit;
 			op.parm.blit = new gOpcode::para::pblit;
@@ -1647,7 +1661,7 @@ void testIndexedTextureBlits(gRC &rc)
 		aliasSurface.transparent = false;
 		ePtr<gPixmap> alias = new gPixmap(&aliasSurface);
 		const eRect aliasPosition(12, 12, 0, 0);
-		expected->blit(*alias, aliasPosition, whole, 0, 0, 0);
+		softwareReferenceBlit(*referenceDC, alias, aliasPosition, whole, 0);
 		gOpcode op = {};
 		op.opcode = gOpcode::blit;
 		op.parm.blit = new gOpcode::para::pblit;
@@ -1669,7 +1683,7 @@ void testIndexedTextureBlits(gRC &rc)
 		paletteAliasSurface.transparent = false;
 		ePtr<gPixmap> paletteAlias = new gPixmap(&paletteAliasSurface);
 		const eRect palettePosition(12, 9, 0, 0);
-		expected->blit(*paletteAlias, palettePosition, whole, 0, 0, 0);
+		softwareReferenceBlit(*referenceDC, paletteAlias, palettePosition, whole, 0);
 		gOpcode paletteOp = {};
 		paletteOp.opcode = gOpcode::blit;
 		paletteOp.parm.blit = new gOpcode::para::pblit;
