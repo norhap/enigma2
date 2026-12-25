@@ -150,4 +150,5 @@ jobs:
       if: matrix.variant == 'gles-shaders'
       run: |
         export LD_LIBRARY_PATH="$PWD/.ci-nxpl${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-        xvfb-run -a env EGL_PLATFORM=x11 LIBGL_ALWAYS_SOFTWARE=1 E2EGL_TEST_ISOLATED_INIT=1 timeout 120s ./main/test_glyph_dispatch ./data/fonts/DejaVuSans.ttf
+        # Keep Xvfb available between the isolated tests' successive display connections.
+        xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' env EGL_PLATFORM=x11 LIBGL_ALWAYS_SOFTWARE=1 E2EGL_TEST_ISOLATED_INIT=1 timeout 120s ./main/test_glyph_dispatch ./data/fonts/DejaVuSans.ttf
