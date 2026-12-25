@@ -57,6 +57,7 @@ class Navigation:
 		self.skipServiceReferenceReset = False
 		self.isCurrentServiceStreamRelay = False
 		self.firstStart = True
+		self.retryServicePlayTimer = None
 		self.streamRetryTimer = None
 		self.streamRetryService = None
 		self.streamRetryCount = 0
@@ -265,6 +266,10 @@ class Navigation:
 		print(f"[Navigation] Reconnecting HTTP stream (attempt {self.streamRetryCount}/3).")
 		self.playService(pending[2], forceRestart=True, streamRetry=True)
 
+	def cancelServiceRetry(self):
+		if self.retryServicePlayTimer and self.retryServicePlayTimer.isActive():
+			self.retryServicePlayTimer.stop()
+
 	def playService(self, ref, checkParentalControl=True, forceRestart=False, adjust=True, ignoreStreamRelay=False, event=None, dvbiTarget=None, dvbiFallback=True, streamRetry=False):
 		if exists("/proc/stb/lcd/symbol_signal") and hasattr(config.lcd, "mode"):
 			with open("/proc/stb/lcd/symbol_signal", "w") as f:
@@ -304,6 +309,7 @@ class Navigation:
 			InfoBarInstance.serviceStarted()
 
 		if not checkParentalControl or parentalControl.isServicePlayable(ref, boundFunction(self.playService, checkParentalControl=False, forceRestart=forceRestart, adjust=(count > 1 and [0, session] or adjust)), session=session):
+			self.cancelServiceRetry()
 			if ref.flags & eServiceReference.isGroup:
 				oldref = self.currentlyPlayingServiceReference or eServiceReference()
 				playref = getBestPlayableServiceReference(ref, oldref)
@@ -608,6 +614,7 @@ class Navigation:
 
 	def stopService(self):
 		self.cancelStreamRetry()
+		self.cancelServiceRetry()
 		if self.pnav:
 			self.pnav.stopService()
 		self.currentlyPlayingServiceReference = None
@@ -620,6 +627,7 @@ class Navigation:
 		return self.pnav and self.pnav.pause(p)
 
 	def shutdown(self):
+		self.cancelServiceRetry()
 		self.RecordTimer.shutdown()
 		self.PowerTimer.shutdown()
 		self.ServiceHandler = None
