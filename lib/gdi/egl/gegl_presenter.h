@@ -3,6 +3,7 @@
 #include <lib/gdi/egl/gegl_context.h>
 #include <lib/gdi/egl/gegl_renderer.h>
 #include <lib/gdi/egl/inative_window_provider.h>
+#include <chrono>
 #include <thread>
 
 // Experimental presentation, not the Enigma2 main DC. The caller must
@@ -54,5 +55,15 @@ public:
 		bool alphaTest = false, gEGLBlendMode blend = gEGLBlendMode::none);
 	bool readScene(gUnmanagedSurface &surface, const gRegion &clip);
 	bool presentScene();
+	// Capture the surface currently on screen, then fade from it to another
+	// 32-bit surface. presentFade blocks for about the given duration, plus the
+	// final swaps, and always discards the capture. It returns true only once
+	// the new surface has been presented exactly; otherwise call present().
+	bool captureFrame(const gUnmanagedSurface &surface);
+	bool presentFade(const gUnmanagedSurface &surface, std::chrono::milliseconds duration);
+	bool discardFrames();
+	// Single steps of a fade, with progress from 0 to 1.
+	bool beginTransition(const gUnmanagedSurface &surface);
+	bool presentTransition(float progress);
 	bool stop();
 };

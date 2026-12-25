@@ -26,6 +26,8 @@ class gEGLRenderer
 	int m_outputWidth = 0;
 	int m_outputHeight = 0;
 	bool m_sceneValid = false;
+	GLuint m_previousFrame = 0;
+	GLuint m_nextFrame = 0;
 
 	bool onOwnerThread(const char *operation) const;
 	bool currentContext(const char *operation) const;
@@ -60,6 +62,15 @@ public:
 	bool readScene(gUnmanagedSurface &surface);
 	bool drawScene(float x, float y, float width, float height);
 	bool destroyScene();
+	// Upload the start and end of a transition once each. Both must be 32-bit
+	// but may differ in size; each one fills the destination rectangle.
+	bool captureFrame(const gUnmanagedSurface &surface);
+	bool prepareTransition(const gUnmanagedSurface &surface);
+	// Mix both frames into straight alpha; the caller must disable blending.
+	// A progress of 1 draws only the new frame, exactly like drawSurface.
+	bool drawTransition(float x, float y, float width, float height, float progress);
+	bool hasFrames() const { return m_previousFrame || m_nextFrame; }
+	bool discardFrames();
 	// Release before the context is destroyed. contextLost is only for a
 	// genuinely lost or destroyed context; it performs no GL calls.
 	bool release();

@@ -154,6 +154,51 @@ bool gEGLPresenter::presentScene()
 	return m_context.swapBuffers();
 }
 
+bool gEGLPresenter::captureFrame(const gUnmanagedSurface &surface)
+{
+	return prepareSceneOperation("captureFrame") && m_renderer.captureFrame(surface);
+}
+
+bool gEGLPresenter::beginTransition(const gUnmanagedSurface &surface)
+{
+	return m_renderer.hasFrames() && prepareSceneOperation("beginTransition") &&
+		m_renderer.prepareTransition(surface);
+}
+
+bool gEGLPresenter::presentTransition(float progress)
+{
+	return preparePresentation("presentTransition") &&
+		m_renderer.drawTransition(0, 0, m_width, m_height, progress) && m_context.swapBuffers();
+}
+
+bool gEGLPresenter::presentFade(const gUnmanagedSurface &surface, std::chrono::milliseconds duration)
+{
+	using Clock = std::chrono::steady_clock;
+	using Seconds = std::chrono::duration<float>;
+	// Skip the frame that would only repeat the previous image, and do not spin
+	// if the driver returns from a swap without waiting for the display.
+	constexpr std::chrono::milliseconds frameTime(16);
+	constexpr std::chrono::milliseconds minimumFrameTime(10);
+	bool success = beginTransition(surface);
+	const Clock::time_point start = Clock::now();
+	while (success) {
+		const Clock::time_point frameStart = Clock::now();
+		const float progress = Seconds(frameStart - start + frameTime).count() / Seconds(duration).count();
+		if (!(progress < 1.0f))
+			break;
+		success = presentTransition(progress * progress * (3.0f - 2.0f * progress));
+		std::this_thread::sleep_until(frameStart + minimumFrameTime);
+	}
+	success = success && presentTransition(1.0f);
+	return discardFrames() && success;
+}
+
+bool gEGLPresenter::discardFrames()
+{
+	return !m_renderer.hasFrames() ||
+		(prepareSceneOperation("discardFrames") && m_renderer.discardFrames());
+}
+
 bool gEGLPresenter::fillSurface(gUnmanagedSurface &surface, const gRegion &clip, const gRGB &color)
 {
 	if (!m_active || !m_rendererReady || !onOwnerThread("fillSurface") || !m_context.makeCurrent()) {

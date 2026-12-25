@@ -4,7 +4,9 @@
 #include <lib/gdi/region.h>
 
 #include <cassert>
+#include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <vector>
 
 #ifdef NDEBUG
@@ -149,6 +151,68 @@ void testScenePresentation(gEGLPresenter &presenter)
 	assert(pixel[0] == 0x12 && pixel[1] == 0x34 && pixel[2] == 0x56 && pixel[3] == 0xff);
 	assert(presenter.stop());
 }
+
+void checkPixelNear(int red, int green, int blue, int alpha)
+{
+	uint8_t pixel[4] = {};
+	glReadPixels(4, 11, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+	assert(glGetError() == GL_NO_ERROR);
+	const int expected[] = {red, green, blue, alpha};
+	for (int i = 0; i < 4; ++i)
+		assert(std::abs(pixel[i] - expected[i]) <= 2);
+}
+
+void testFade(gEGLPresenter &presenter)
+{
+	uint32_t previousPixels[] = {0xffff0000, 0xffff0000, 0xffff0000, 0xffff0000};
+	uint32_t nextPixel = 0xff0000ff;
+	gUnmanagedSurface previous(2, 2, 32);
+	previous.data = previousPixels;
+	gUnmanagedSurface next(1, 1, 32);
+	next.data = &nextPixel;
+	const std::chrono::milliseconds duration(40);
+	assert(presenter.startPbuffer(EGL_DEFAULT_DISPLAY, 16, 16));
+
+	// Without a previous frame there is nothing to fade from.
+	assert(!presenter.presentFade(next, duration));
+	assert(presenter.present(next));
+	checkFullSurface(0, 0, 255, 255);
+
+	// The surfaces have different sizes; both must cover the whole output.
+	assert(presenter.captureFrame(previous));
+	assert(presenter.beginTransition(next));
+	assert(presenter.presentTransition(0.0f));
+	checkFullSurface(255, 0, 0, 255);
+	assert(presenter.presentTransition(0.5f));
+	checkPixelNear(128, 0, 128, 255);
+	assert(!presenter.presentTransition(1.5f));
+	assert(presenter.presentTransition(1.0f));
+	checkFullSurface(0, 0, 255, 255);
+	assert(presenter.discardFrames());
+	assert(!presenter.presentTransition(0.5f));
+
+	// Fading to transparency keeps the color and halves the alpha over video.
+	nextPixel = 0;
+	assert(presenter.captureFrame(previous));
+	assert(presenter.beginTransition(next));
+	assert(presenter.presentTransition(0.5f));
+	checkPixelNear(255, 0, 0, 128);
+	assert(presenter.discardFrames());
+
+	nextPixel = 0x80112233;
+	assert(presenter.captureFrame(previous));
+	const auto start = std::chrono::steady_clock::now();
+	assert(presenter.presentFade(next, duration));
+	assert(std::chrono::steady_clock::now() - start >= duration / 2);
+	checkFullSurface(0x11, 0x22, 0x33, 0x80);
+	assert(!presenter.presentFade(next, duration));
+
+	assert(presenter.captureFrame(previous));
+	assert(presenter.stop());
+	assert(presenter.startPbuffer(EGL_DEFAULT_DISPLAY, 16, 16));
+	assert(!presenter.presentFade(next, duration));
+	assert(presenter.stop());
+}
 }
 
 void testEglPresenter(gRC &rc)
@@ -222,5 +286,6 @@ void testEglPresenter(gRC &rc)
 		testScaledSurface(presenter);
 		testGPUFill(presenter);
 		testScenePresentation(presenter);
+		testFade(presenter);
 	});
 }

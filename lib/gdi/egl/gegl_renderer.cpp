@@ -630,12 +630,57 @@ bool gEGLRenderer::destroyScene()
 	return error == GL_NO_ERROR;
 }
 
+bool gEGLRenderer::captureFrame(const gUnmanagedSurface &surface)
+{
+	if (!currentContext("captureFrame") || !validSceneSurface(surface) || !discardFrames())
+		return false;
+	m_previousFrame = uploadSurfaceTexture(surface);
+	return m_previousFrame != 0;
+}
+
+bool gEGLRenderer::prepareTransition(const gUnmanagedSurface &surface)
+{
+	if (!currentContext("prepareTransition") || !m_previousFrame || m_nextFrame || !validSceneSurface(surface))
+		return false;
+	m_nextFrame = uploadSurfaceTexture(surface);
+	return m_nextFrame != 0;
+}
+
+bool gEGLRenderer::drawTransition(float x, float y, float width, float height, float progress)
+{
+	if (!currentContext("drawTransition") || !m_previousFrame || !m_nextFrame ||
+		!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(width) || !std::isfinite(height) ||
+		width <= 0 || height <= 0 || !(progress >= 0.0f && progress <= 1.0f)) {
+		eWarning("[gEGLRenderer] cannot draw the transition");
+		return false;
+	}
+	return m_shader.drawTexture(x, y, width, height, m_nextFrame, 1, 0, 0, 0, 0, 1, 1,
+		gTextureShader::alphaTestOff, false, 0, 0, -1, -1, false,
+		progress < 1.0f ? m_previousFrame : 0, progress);
+}
+
+bool gEGLRenderer::discardFrames()
+{
+	if (!hasFrames())
+		return true;
+	if (!currentContext("discardFrames"))
+		return false;
+	const GLuint textures[] = {m_previousFrame, m_nextFrame};
+	glDeleteTextures(2, textures);
+	m_previousFrame = m_nextFrame = 0;
+	const GLenum error = glGetError();
+	if (error != GL_NO_ERROR)
+		eWarning("[gEGLRenderer] transition cleanup failed: 0x%x", error);
+	return error == GL_NO_ERROR;
+}
+
 bool gEGLRenderer::release()
 {
 	if (m_context == EGL_NO_CONTEXT)
 		return true;
 	if (!currentContext("release"))
 		return false;
+	const bool framesReleased = discardFrames();
 	const bool sceneReleased = destroyScene();
 	const bool cacheCleared = m_cache.clear();
 	m_shader.release();
@@ -644,7 +689,7 @@ bool gEGLRenderer::release()
 		eWarning("[gEGLRenderer] failed to release shader: 0x%x", error);
 	m_context = EGL_NO_CONTEXT;
 	m_owner = std::thread::id();
-	return sceneReleased && cacheCleared && error == GL_NO_ERROR;
+	return framesReleased && sceneReleased && cacheCleared && error == GL_NO_ERROR;
 }
 
 bool gEGLRenderer::contextLost()
@@ -655,6 +700,7 @@ bool gEGLRenderer::contextLost()
 		return false;
 	m_cache.contextLost();
 	m_shader.release(false);
+	m_previousFrame = m_nextFrame = 0;
 	m_sceneFramebuffer = m_sceneTexture = 0;
 	m_sceneWidth = m_sceneHeight = 0;
 	m_sceneValid = false;

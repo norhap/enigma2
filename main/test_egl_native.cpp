@@ -10,6 +10,7 @@
 #include <lib/gdi/grc.h>
 #include <lib/gui/ewidget.h>
 #include <lib/gui/ewidgetdesktop.h>
+#include <lib/gui/ewindow.h>
 #include "egl_trial_start.h"
 
 #include <X11/Xlib.h>
@@ -1450,10 +1451,10 @@ void testFullScreenTextureOverwrite(gRC &rc)
 
 		pixels[0] = 0xff708090;
 		pixels[255] = 0xffa0b0c0;
+		// A blended blit with no pending batch is drawn by the CPU right away.
 		blit(gPixmap::blitAlphaBlend, eRect());
-		assert(dc->syncForExternalAccess());
 		assert(pixels[0] == 0xff708090 && pixels[255] == 0xffa0b0c0);
-		assert(dc->textureBlitCount() == 7);
+		assert(dc->textureBlitCount() == 6);
 	});
 	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
 }
@@ -1742,19 +1743,102 @@ void testStandardTextureBlend(gRC &rc)
 		clip.parm.clip = new gOpcode::para::psetClip;
 		clip.parm.clip->region = gRegion(eRect(0, 0, 16, 16));
 		dc->exec(&clip);
-		gOpcode op = {};
-		op.opcode = gOpcode::blit;
-		op.parm.blit = new gOpcode::para::pblit;
-		source->AddRef();
-		op.parm.blit->pixmap = source;
-		op.parm.blit->position = eRect(0, 0, 0, 0);
-		op.parm.blit->clip = eRect();
-		op.parm.blit->flags = gPixmap::blitAlphaBlend;
-		dc->exec(&op);
-		assert(dc->textureBlitCount() == 1);
+		auto blit = [&](int x, int flags) {
+			gOpcode op = {};
+			op.opcode = gOpcode::blit;
+			op.parm.blit = new gOpcode::para::pblit;
+			source->AddRef();
+			op.parm.blit->pixmap = source;
+			op.parm.blit->position = eRect(x, 0, 0, 0);
+			op.parm.blit->clip = eRect();
+			op.parm.blit->flags = flags;
+			dc->exec(&op);
+		};
+		// Blending must not start a batch, only join one that is pending.
+		blit(0, gPixmap::blitAlphaBlend);
+		assert(dc->textureBlitCount() == 0);
+		assert(pixels[0] == 0xff203040 && pixels[1] != 0xff203040);
+		blit(4, 0);
+		assert(dc->textureBlitCount() == 1 && pixels[4] == 0xff203040);
+		blit(8, gPixmap::blitAlphaBlend);
+		assert(dc->textureBlitCount() == 2 && pixels[9] == 0xff203040);
 		assert(dc->syncForExternalAccess());
-		assert(pixels[0] == 0xff203040 && pixels[1] == 0xffabcdef);
+		assert(pixels[4] == 0x00112233 && pixels[5] == 0xffabcdef);
+		assert(pixels[8] == 0xff203040 && pixels[9] == 0xffabcdef);
 	});
+	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+}
+
+void testWindowFade(gRC &rc, bool enabled)
+{
+	gAccel accel;
+	gEGLTrialStopSignal signal;
+	assert(signal.init());
+	ePtr<gEGLDC> dc;
+	assert(setenv("E2EGL_WINDOW_FADE", "invalid", 1) == 0);
+	assert(!gEGLDC::createDirectSoftwareDC(eSize(16, 16), signal, dc, true) && !dc);
+	assert((enabled ? unsetenv("E2EGL_WINDOW_FADE") : setenv("E2EGL_WINDOW_FADE", "0", 1)) == 0);
+	assert(gEGLDC::createDirectSoftwareDC(eSize(16, 16), signal, dc, true));
+	assert(unsetenv("E2EGL_WINDOW_FADE") == 0);
+	X11TestWindow window;
+	assert(dc->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
+	assert(!dc->setWindowFade(true));
+	auto show = [&](const gRGB &color) {
+		gPainter painter(dc);
+		painter.sendShow(ePoint(0, 0), eSize(16, 16));
+		painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+		painter.setForegroundColor(color);
+		painter.fill(eRect(0, 0, 16, 16));
+		painter.flush();
+	};
+	const std::uint64_t step = enabled ? 1 : 0;
+	// Only the second call has a previous frame to fade from.
+	show(gRGB(255, 0, 0));
+	show(gRGB(0, 0, 255));
+	rc.invoke([&]() {
+		assert(dc->windowFadeCount() == step && dc->isPresentingEGL());
+		window.checkColor(false);
+		gOpcode op = {};
+		op.opcode = gOpcode::flush;
+		dc->exec(&op);
+		gOpcode hide = {};
+		hide.opcode = gOpcode::sendHide;
+		hide.parm.setShowHideInfo = new gOpcode::para::psetShowHideInfo;
+		dc->exec(&hide);
+		// The flush after a spinner command leaves the fade pending.
+		op.opcode = gOpcode::disableSpinner;
+		dc->exec(&op);
+		op.opcode = gOpcode::flush;
+		dc->exec(&op);
+		assert(dc->windowFadeCount() == step);
+		dc->exec(&op);
+		assert(dc->windowFadeCount() == 2 * step);
+	});
+	{
+		eWidgetDesktop desktop(eSize(16, 16));
+		desktop.setDC(dc);
+		eWindow root(&desktop);
+		root.setFlag(eWindow::wfNoBorder);
+		root.setBackgroundColor(gRGB(255, 0, 0));
+		root.resize(eSize(16, 16));
+		desktop.paint();
+		root.show();
+		desktop.paint();
+		// Showing a visible window again changes nothing on screen.
+		root.show();
+		root.invalidate();
+		desktop.paint();
+		root.setAnimationMode(0);
+		root.hide();
+		desktop.paint();
+		root.setAnimationMode(0x11);
+		root.show();
+		desktop.paint();
+		rc.invoke([&]() {
+			assert(dc->windowFadeCount() == 4 * step && dc->isPresentingEGL());
+			window.checkColor(true);
+		});
+	}
 	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
 }
 
@@ -1906,6 +1990,8 @@ void testInitializedFramebufferWithEgl(gRC &rc)
 	testOpaqueTextureFlags(rc);
 	testAlignedTextureBlits(rc);
 	testStandardTextureBlend(rc);
+	testWindowFade(rc, true);
+	testWindowFade(rc, false);
 	testIndexedTextureBlits(rc, false);
 	testIndexedTextureBlits(rc, true);
 	{

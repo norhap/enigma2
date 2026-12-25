@@ -3,6 +3,7 @@
 #include <lib/gdi/accel.h>
 #include <lib/base/eerror.h>
 
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -11,6 +12,29 @@
 
 namespace
 {
+constexpr std::chrono::milliseconds windowFadeDuration(200);
+
+bool changesOnlyState(const gOpcode &opcode)
+{
+	switch (opcode.opcode) {
+	case gOpcode::setFont:
+	case gOpcode::setBackgroundColor:
+	case gOpcode::setForegroundColor:
+	case gOpcode::setBackgroundColorRGB:
+	case gOpcode::setForegroundColorRGB:
+	case gOpcode::setGradient:
+	case gOpcode::setRadius:
+	case gOpcode::setBorder:
+	case gOpcode::setOffset:
+	case gOpcode::setClip:
+	case gOpcode::addClip:
+	case gOpcode::popClip:
+		return true;
+	default:
+		return false;
+	}
+}
+
 bool validSoftwareSize(int width, int height)
 {
 	return width > 0 && height > 0 && width <= std::numeric_limits<int>::max() / 4 &&
@@ -141,6 +165,14 @@ bool gEGLDC::createDirectSoftwareDC(const eSize &size, gEGLTrialStopSignal &stop
 		if (std::strcmp(standardBlend, "1") == 0 && !dc->setExperimentalStandardBlend(true))
 			return false;
 	}
+	const char *windowFade = std::getenv("E2EGL_WINDOW_FADE");
+	const bool fadeConfigured = windowFade && *windowFade;
+	if (fadeConfigured && std::strcmp(windowFade, "0") != 0 && std::strcmp(windowFade, "1") != 0) {
+		eWarning("[gEGLDC] invalid E2EGL_WINDOW_FADE value");
+		return false;
+	}
+	if (!dc->setWindowFade(!fadeConfigured || std::strcmp(windowFade, "1") == 0))
+		return false;
 	dc->m_scaleSoftwareResolution = scaleSoftwareResolution;
 	out = dc;
 	return true;
@@ -267,6 +299,48 @@ bool gEGLDC::setExperimentalStandardBlend(bool enabled)
 	return true;
 }
 
+bool gEGLDC::setWindowFade(bool enabled)
+{
+	if (m_active || m_framebufferHandover || m_teletextState != TeletextState::idle) {
+		eWarning("[gEGLDC] cannot change window fade while active");
+		return false;
+	}
+	m_windowFadeEnabled = enabled;
+	return true;
+}
+
+void gEGLDC::scheduleWindowFade()
+{
+	if (!m_windowFadeEnabled || m_windowFadePending || !m_surfacePresented || m_presenter.usingFallback())
+		return;
+	if (m_presenter.captureFrame(*m_surface))
+		m_windowFadePending = true;
+	else
+		disableWindowFade();
+}
+
+bool gEGLDC::presentWindowFade()
+{
+	if (!m_windowFadePending)
+		return false;
+	m_windowFadePending = false;
+	if (m_presenter.usingFallback())
+		return false;
+	if (!m_presenter.presentFade(*m_surface, windowFadeDuration)) {
+		disableWindowFade();
+		return false;
+	}
+	if (++m_windowFadeCount == 1)
+		eWarning("[gEGLDC] GLES window fade active");
+	return true;
+}
+
+void gEGLDC::disableWindowFade()
+{
+	m_windowFadeEnabled = false;
+	eWarning("[gEGLDC] window fade failed; continuing without it");
+}
+
 void gEGLDC::reportTextureFailure()
 {
 	if (m_presentationFailureSuspended)
@@ -295,6 +369,7 @@ bool gEGLDC::syncTextureBatch()
 
 bool gEGLDC::syncForExternalAccess()
 {
+	m_surfacePresented = false;
 	if (!m_textureBatchPending)
 		return true;
 	if (!onOwnerThread("syncForExternalAccess"))
@@ -462,6 +537,9 @@ bool gEGLDC::requestFixedResolution(int width, int height, int bpp)
 		ePtr<gPixmap> next = new gPixmap(eSize(width, height), 32, gPixmap::accelNever);
 		std::memset(next->surface->data, 0, static_cast<size_t>(next->surface->stride) * height);
 		suspendDrawing();
+		m_windowFadePending = m_surfacePresented = false;
+		if (!m_presenter.discardFrames())
+			disableWindowFade();
 		bool failureReported = false;
 		const bool presented = m_presenter.present(*next->surface, [this, &failureReported]() {
 			failureReported = true;
@@ -530,6 +608,7 @@ bool gEGLDC::stop()
 		return false;
 	if (!syncTextureBatch())
 		return false;
+	m_windowFadePending = m_surfacePresented = m_spinnerFlush = false;
 	m_presentationState.store(PresentationState::unavailable);
 	reportReadiness(false);
 	suspendDrawing();
@@ -671,16 +750,23 @@ void gEGLDC::exec(const gOpcode *opcode)
 	switch (opcode->opcode) {
 	case gOpcode::sendShow:
 	case gOpcode::sendHide:
+		scheduleWindowFade();
+		discardOpcode(opcode);
+		return;
 #ifdef USE_LIBVUGLES2
 	case gOpcode::sendShowItem:
 	case gOpcode::setFlush:
 	case gOpcode::setView:
-#endif
 		discardOpcode(opcode);
 		return;
+#endif
 	default:
 		break;
 	}
+	if (opcode->opcode != gOpcode::flush && !changesOnlyState(*opcode))
+		m_surfacePresented = false;
+	// A blended blit only joins a pending batch. Starting one would upload the
+	// whole surface and read it back for work the CPU path can do in place.
 	if (m_textureSceneEnabled && m_mainRegistrationProvider && !m_presenter.usingFallback() &&
 		opcode->opcode == gOpcode::blit &&
 		!m_radius &&
@@ -691,10 +777,10 @@ void gEGLDC::exec(const gOpcode *opcode)
 		(!(opcode->parm.blit->flags & gPixmap::blitAlphaBlend) ||
 		 (opcode->parm.blit->flags & gPixmap::blitAlphaTest) ||
 		 !opcode->parm.blit->pixmap->surface->transparent ||
-		 m_standardBlendEnabled ||
-		 (m_exactBlendEnabled &&
-		  (opcode->parm.blit->pixmap->surface->bpp == 32 || opcode->parm.blit->pixmap->surface->bpp == 8) &&
-		  m_presenter.supportsExactBlend())) &&
+		 (m_textureBatchPending && (m_standardBlendEnabled ||
+		  (m_exactBlendEnabled &&
+		   (opcode->parm.blit->pixmap->surface->bpp == 32 || opcode->parm.blit->pixmap->surface->bpp == 8) &&
+		   m_presenter.supportsExactBlend())))) &&
 		independentTextureSource(*opcode->parm.blit->pixmap->surface, *m_surface)) {
 		const gUnmanagedSurface &source = *opcode->parm.blit->pixmap->surface;
 		const eRect &position = opcode->parm.blit->position;
@@ -772,37 +858,25 @@ void gEGLDC::exec(const gOpcode *opcode)
 			eWarning("[gEGLDC] texture scene unavailable; continuing with software blits");
 		}
 	}
-	if (m_textureBatchPending) {
-		switch (opcode->opcode) {
-		case gOpcode::setFont:
-		case gOpcode::setBackgroundColor:
-		case gOpcode::setForegroundColor:
-		case gOpcode::setBackgroundColorRGB:
-		case gOpcode::setForegroundColorRGB:
-		case gOpcode::setGradient:
-		case gOpcode::setRadius:
-		case gOpcode::setBorder:
-		case gOpcode::setOffset:
-		case gOpcode::setClip:
-		case gOpcode::addClip:
-		case gOpcode::popClip:
-			gDC::exec(opcode);
-			return;
-		default:
-			break;
-		}
+	if (m_textureBatchPending && changesOnlyState(*opcode)) {
+		gDC::exec(opcode);
+		return;
 	}
 	const bool presentRetainedScene = m_textureBatchPending && opcode->opcode == gOpcode::flush;
 	if (!syncTextureBatch()) {
 		discardOpcode(opcode);
 		return;
 	}
+	// gRC flushes right after each spinner command. That flush must not use up a
+	// pending fade, which belongs to the window that is still being painted.
 	switch (opcode->opcode) {
 	case gOpcode::enableSpinner:
+		m_spinnerFlush = true;
 		gDC::exec(opcode);
 		m_spinnerActive.store(true);
 		return;
 	case gOpcode::incrementSpinner:
+		m_spinnerFlush = true;
 		if (!m_spinnerActive.load()) {
 			gOpcode enable = {};
 			enable.opcode = gOpcode::enableSpinner;
@@ -812,6 +886,7 @@ void gEGLDC::exec(const gOpcode *opcode)
 			gDC::exec(opcode);
 		return;
 	case gOpcode::disableSpinner:
+		m_spinnerFlush = true;
 		if (m_spinnerActive.exchange(false))
 			gDC::exec(opcode);
 		return;
@@ -849,17 +924,22 @@ void gEGLDC::exec(const gOpcode *opcode)
 	const bool flush = opcode->opcode == gOpcode::flush;
 	gDC::exec(opcode);
 	if (flush) {
-		m_presentationState.store(PresentationState::unavailable);
-		const auto onFailure = [this]() {
-			reportReadiness(false);
-			if (m_suspendOnPresentationFailure)
-				m_presentationFailureSuspended = true;
-			if (m_presentationFailureObserver)
-				m_presentationFailureObserver();
-		};
-		const bool success = presentRetainedScene ?
-			m_presenter.presentScene(*m_surface, onFailure, !m_suspendOnPresentationFailure) :
-			m_presenter.present(*m_surface, onFailure, !m_suspendOnPresentationFailure);
+		const bool spinnerFlush = std::exchange(m_spinnerFlush, false);
+		bool success = !spinnerFlush && presentWindowFade();
+		if (!success) {
+			m_presentationState.store(PresentationState::unavailable);
+			const auto onFailure = [this]() {
+				reportReadiness(false);
+				if (m_suspendOnPresentationFailure)
+					m_presentationFailureSuspended = true;
+				if (m_presentationFailureObserver)
+					m_presentationFailureObserver();
+			};
+			success = presentRetainedScene ?
+				m_presenter.presentScene(*m_surface, onFailure, !m_suspendOnPresentationFailure) :
+				m_presenter.present(*m_surface, onFailure, !m_suspendOnPresentationFailure);
+		}
+		m_surfacePresented = success;
 		m_presentationState.store(!success ? PresentationState::unavailable :
 			m_presenter.usingFallback() ? PresentationState::fallback : PresentationState::egl);
 		reportReadiness(success && !m_presenter.usingFallback());

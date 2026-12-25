@@ -159,6 +159,21 @@ bool gEGLFallbackPresenter::fillSurface(gUnmanagedSurface &surface, const gRegio
 	return m_presenter.fillSurface(surface, clip, color);
 }
 
+bool gEGLFallbackPresenter::captureFrame(const gUnmanagedSurface &surface)
+{
+	return m_state == State::egl && onOwnerThread("captureFrame") && m_presenter.captureFrame(surface);
+}
+
+bool gEGLFallbackPresenter::presentFade(const gUnmanagedSurface &surface, std::chrono::milliseconds duration)
+{
+	return m_state == State::egl && onOwnerThread("presentFade") && m_presenter.presentFade(surface, duration);
+}
+
+bool gEGLFallbackPresenter::discardFrames()
+{
+	return m_state != State::egl || (onOwnerThread("discardFrames") && m_presenter.discardFrames());
+}
+
 bool gEGLFallbackPresenter::stop()
 {
 	if (m_state == State::idle)

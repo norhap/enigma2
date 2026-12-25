@@ -18,6 +18,15 @@ drawing and the final full-surface presentation remain CPU-based. Readback may
 be slow; a failed GLES fill is logged and disables this path in favor of CPU
 drawing. The user reports that direct mode boots, restarts and exits teletext
 successfully on the receiver.
+In direct mode, showing or hiding a window cross-fades the whole screen from
+the previous frame to the new one for about 200 ms. Set `E2EGL_WINDOW_FADE=0`
+to disable it. It needs none of the options below. The previous frame is
+uploaded only when a window changes and is released after the fade; other
+presentations are unchanged. The fade ends with the exact new frame. It blocks
+the render thread while it runs. If it fails, it is logged once and disabled,
+and presentation continues without it. Dialogs that turn animation off, such as
+volume and picture-in-picture, do not fade. The normal framebuffer does not use
+this path. The fade has not been validated on the receiver.
 `E2EGL_TEXTURE_SCENE=1` additionally enables an experimental main-DC path for
 unscaled 32-bit and indexed 8-bit software pixmaps, including alignment, an
 explicit blit clip and alpha test. Scale flags are also accepted when the size
@@ -28,7 +37,12 @@ Alpha blending remains on the CPU by default. With the additional experimental
 high-precision GLES shader and a snapshot of the destination. Unsupported
 precision and actual scaling stay on the CPU. The user observed crashes with
 this option enabled, but their cause is unconfirmed; copying the scene may also be expensive.
-This option does not implement a fade-in animation or prove a speedup.
+This option does not prove a speedup and is not needed for the window fade.
+With either blending option, a blended blit only joins a GLES batch that an
+opaque or alpha-tested blit has already started; otherwise the CPU draws it.
+Each new batch uploads the whole surface and is read back before the next CPU
+operation, so letting blended blits start batches multiplied those transfers.
+This reduces them by construction; the effect on the receiver has not been measured.
 Alternatively, `E2EGL_STANDARD_BLEND=1` enables experimental standard GLES
 alpha blending for eligible unscaled blits, similar to openATV. It avoids the
 per-blit destination snapshot but can differ from software blending by pixel
@@ -42,7 +56,7 @@ to CPU before software drawing, a render-thread callback, presentation,
 resize or shutdown. Nearby dirty rectangles can share one readback when the
 extra area is at most 25% of the dirty bytes and 1 MiB; only dirty pixels are
 copied into the CPU surface. State-only commands can run between texture blits without
-ending the batch. Window notifications ignored by this EGL path also leave the
+ending the batch. Window notifications also leave the
 batch pending. Other blits and drawing continue on the CPU. The scene
 starts each batch from the CPU surface, except when an unblended, unmasked
 full-screen blit overwrites an existing scene; it is not yet a full GPU renderer

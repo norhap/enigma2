@@ -42,6 +42,12 @@ class gEGLDC : public gMainDC
 	bool m_textureBatchPending = false;
 	gRegion m_textureDirty;
 	std::uint64_t m_textureBlitCount = 0;
+	bool m_windowFadeEnabled = false;
+	bool m_windowFadePending = false;
+	// The CPU surface still matches the last presented frame.
+	bool m_surfacePresented = false;
+	bool m_spinnerFlush = false;
+	std::uint64_t m_windowFadeCount = 0;
 	std::thread::id m_owner;
 	std::thread::id m_mainRegistrationOwner;
 	INativeWindowProvider *m_mainRegistrationProvider = nullptr;
@@ -64,6 +70,9 @@ class gEGLDC : public gMainDC
 	void reportReadiness(bool ready);
 	void reportTextureFailure();
 	bool syncTextureBatch();
+	void scheduleWindowFade();
+	bool presentWindowFade();
+	void disableWindowFade();
 
 public:
 	enum class MainStartResult { selected, mainPresent, invalidState, failedStopped, cleanupPending };
@@ -112,7 +121,12 @@ public:
 	// Select at most one experimental GLES alpha blending mode before startup.
 	bool setExperimentalExactBlend(bool enabled);
 	bool setExperimentalStandardBlend(bool enabled);
+	// Opt in before startup to cross-fade the screen after a window is shown or
+	// hidden. This blocks the render thread briefly; a failure disables the fade
+	// and presents normally.
+	bool setWindowFade(bool enabled);
 	// Read only on the render thread.
+	std::uint64_t windowFadeCount() const { return m_windowFadeCount; }
 	std::uint64_t gpuFillCount() const { return m_gpuFillCount; }
 	std::uint64_t textureBlitCount() const { return m_textureBlitCount; }
 	// Synchronize before a render-thread callback accesses the CPU pixmap.

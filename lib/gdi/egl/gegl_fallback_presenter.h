@@ -43,6 +43,10 @@ public:
 		bool alphaTest = false, gEGLBlendMode blend = gEGLBlendMode::none);
 	bool readScene(gUnmanagedSurface &surface, const gRegion &clip);
 	bool fillSurface(gUnmanagedSurface &surface, const gRegion &clip, const gRGB &color);
+	// A failed fade does not start a handover; call present() afterwards.
+	bool captureFrame(const gUnmanagedSurface &surface);
+	bool presentFade(const gUnmanagedSurface &surface, std::chrono::milliseconds duration);
+	bool discardFrames();
 	// After failed handover, retry with a current surface on the owner thread.
 	bool retryFallback(const gUnmanagedSurface &surface);
 	bool stop();
