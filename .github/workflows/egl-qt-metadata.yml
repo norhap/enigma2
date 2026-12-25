@@ -1,0 +1,71 @@
+name: Experimental Qt EGLFS metadata
+
+on:
+  push:
+    branches: [egl-status-ci-456575cb]
+    paths: [.github/workflows/egl-qt-metadata.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  metadata:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    env:
+      MACHINE: vuduo4kse
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: norhap/openpli-oe-core
+          ref: 2875f36520013385b0e2be522e6405d89daacd03
+          submodules: true
+          persist-credentials: false
+      - name: Install BitBake host tools
+        run: |
+          sudo apt-get -q update
+          sudo apt-get install -y build-essential chrpath cpio diffstat file gawk gettext git \
+            iputils-ping locales python3-git python3-jinja2 python3-pexpect \
+            python3-setuptools python3-subunit socat subversion texinfo unzip wget xz-utils zstd lz4
+      - name: Inspect effective Qt metadata
+        run: |
+          make BUILD_DIR="$PWD/build-qt-metadata" init
+          cd build-qt-metadata
+          . ./env.source
+          if ! bitbake -e qtbase > "$RUNNER_TEMP/qtbase-resolution.log" 2>&1; then
+            cat "$RUNNER_TEMP/qtbase-resolution.log"
+            if ! grep -Fq "Nothing PROVIDES 'zstdlibvupl'" "$RUNNER_TEMP/qtbase-resolution.log" ||
+               ! grep -Fq "Nothing PROVIDES 'libgles'" "$RUNNER_TEMP/qtbase-resolution.log"; then
+              echo 'Unexpected metadata resolution failure'
+              exit 1
+            fi
+            echo '::warning::Normal qtbase metadata resolution failed on known dependency names'
+          fi
+          # Only the disposable CI configuration masks the two known blockers.
+          printf '%s\n' 'ASSUME_PROVIDED:append = " zstdlibvupl libgles"' \
+            'RDEPENDS:qtbase:remove = "libgles"' >> conf/local.conf
+          echo 'Inspecting with artificial build providers and libgles removed from qtbase RDEPENDS'
+          bitbake -e qtbase > "$RUNNER_TEMP/qtbase.env"
+          metadata="$RUNNER_TEMP/qtbase.env"
+          grep '^MACHINE_FEATURES=' "$metadata"
+          grep '^DEPENDS=' "$metadata"
+          grep '^PACKAGECONFIG=' "$metadata"
+          missing=0
+          if ! grep -E '^(export )?SET_QT_QPA_EGLFS_INTEGRATION=' "$metadata"; then
+            echo 'No effective SET_QT_QPA_EGLFS_INTEGRATION assignment found'
+            grep -F 'SET_QT_QPA_EGLFS_INTEGRATION' "$metadata" | head -n 20 || true
+            missing=1
+          fi
+          echo 'RDEPENDS below is modified by the diagnostic configuration:'
+          if ! grep -E '^(export )?RDEPENDS(:qtbase)?=' "$metadata"; then
+            echo 'No RDEPENDS or RDEPENDS:qtbase assignment found in bitbake -e output'
+            missing=1
+          fi
+          grep -E '^[[:space:]]*(EGLFS_DEVICE_INTEGRATION|QT_QPA_EGLFS_INTEGRATION) =' "$metadata" || true
+          src_uri=$(grep '^SRC_URI=' "$metadata")
+          case "$src_uri" in
+            *0001-Add-eglfs-libvupl-support-for-INTEGRITY.patch*) echo 'Vu+ EGLFS patch selected' ;;
+            *) echo 'Vu+ EGLFS patch not selected'; missing=1 ;;
+          esac
+          test "$missing" -eq 0

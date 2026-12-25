@@ -1,10 +1,18 @@
 #include <unistd.h>
+#include <cstdlib>
 #include <fstream>
+#include <future>
+#include <memory>
 #include <lib/gdi/grc.h>
 #include <lib/gdi/font.h>
 #include <lib/base/init.h>
 #include <lib/base/init_num.h>
 #include <lib/base/esimpleconfig.h>
+#ifdef ENABLE_GLES_SHADERS
+#include <lib/gdi/egl/gegl_dc.h>
+#include <mutex>
+#include <unordered_map>
+#endif
 #ifdef USE_LIBVUGLES2
 #include <vuplus_gles.h>
 #endif
@@ -13,6 +21,64 @@
 
 #ifdef GFX_DEBUG_DRAWRECT
 #include "../base/benchmark.h"
+#endif
+
+struct gRenderInvocation
+{
+	std::function<void()> function;
+	std::promise<void> completion;
+	bool wake = true;
+	bool painter = false;
+};
+
+#ifdef ENABLE_GLES_SHADERS
+namespace
+{
+struct EGLPainterRegistry
+{
+	std::mutex mutex;
+	std::unordered_map<gDC *, gEGLDC *> contexts;
+	std::unordered_map<const gPainter *, std::uint64_t> painters;
+};
+
+EGLPainterRegistry &eglPainterRegistry()
+{
+	static EGLPainterRegistry registry;
+	return registry;
+}
+
+bool synchronizeEGLContexts()
+{
+	ePtr<gMainDC> main;
+	if (gMainDC::getInstance(main) != 0)
+		return true;
+	gEGLDC *context = findEGLDC(main.operator->());
+	return !context || context->syncForExternalAccess();
+}
+
+}
+
+gEGLDC *findEGLDC(gDC *dc)
+{
+	auto &registry = eglPainterRegistry();
+	std::lock_guard<std::mutex> guard(registry.mutex);
+	auto it = registry.contexts.find(dc);
+	return it == registry.contexts.end() ? nullptr : it->second;
+}
+
+void registerEGLDC(gEGLDC *dc)
+{
+	auto &registry = eglPainterRegistry();
+	std::lock_guard<std::mutex> guard(registry.mutex);
+	registry.contexts.emplace(dc, dc);
+}
+
+void unregisterEGLDC(gEGLDC *dc)
+{
+	auto &registry = eglPainterRegistry();
+	std::lock_guard<std::mutex> guard(registry.mutex);
+	registry.contexts.erase(dc);
+}
 #endif
 
 #ifndef SYNC_PAINT
@@ -114,7 +180,8 @@ void gRC::submit(const gOpcode &o)
 		queue[wp++] = o;
 		if (wp == MAXSIZE)
 			wp = 0;
-		if (o.opcode == gOpcode::flush || o.opcode == gOpcode::shutdown || o.opcode == gOpcode::notify)
+		if (o.opcode == gOpcode::flush || o.opcode == gOpcode::shutdown || o.opcode == gOpcode::notify ||
+			(o.opcode == gOpcode::invoke && o.parm.invoke->wake))
 #ifndef SYNC_PAINT
 			pthread_cond_signal(&cond); // wakeup gdi thread
 		pthread_mutex_unlock(&mutex);
@@ -123,6 +190,61 @@ void gRC::submit(const gOpcode &o)
 #endif
 		break;
 	}
+}
+
+void gRC::invoke(const std::function<void()> &function)
+{
+#ifndef SYNC_PAINT
+	if (pthread_equal(pthread_self(), the_thread))
+	{
+#ifdef ENABLE_GLES_SHADERS
+		if (!synchronizeEGLContexts()) {
+			eFatal("[gRC] cannot synchronize EGL pixmap for render callback");
+			std::abort();
+		}
+#endif
+		function();
+		return;
+	}
+#endif
+	std::unique_ptr<gRenderInvocation> task(new gRenderInvocation{function, std::promise<void>()});
+	std::future<void> result = task->completion.get_future();
+	gOpcode op;
+	op.opcode = gOpcode::invoke;
+	op.dc = nullptr;
+	op.parm.invoke = task.release();
+	submit(op);
+	result.get();
+}
+
+bool gRC::tryInvokeAsync(const std::function<void()> &function)
+{
+#ifdef SYNC_PAINT
+	(void) function;
+	return false;
+#else
+	if (!function)
+		return false;
+	std::unique_ptr<gRenderInvocation> task(new gRenderInvocation{function, std::promise<void>()});
+	if (pthread_mutex_trylock(&mutex) != 0)
+		return false;
+	int next = wp + 1;
+	if (next == MAXSIZE)
+		next = 0;
+	if (next == rp) {
+		pthread_mutex_unlock(&mutex);
+		return false;
+	}
+	gOpcode op;
+	op.opcode = gOpcode::invoke;
+	op.dc = nullptr;
+	op.parm.invoke = task.release();
+	queue[wp] = op;
+	wp = next;
+	pthread_cond_signal(&cond);
+	pthread_mutex_unlock(&mutex);
+	return true;
+#endif
 }
 
 void *gRC::thread()
@@ -160,6 +282,18 @@ void *gRC::thread()
 				break;
 			else if (o.opcode == gOpcode::notify)
 				need_notify = 1;
+			else if (o.opcode == gOpcode::invoke)
+			{
+				std::unique_ptr<gRenderInvocation> task(o.parm.invoke);
+#ifdef ENABLE_GLES_SHADERS
+				if (!task->painter && !synchronizeEGLContexts()) {
+					eFatal("[gRC] cannot synchronize EGL pixmap for render callback");
+					std::abort();
+				}
+#endif
+				task->function();
+				task->completion.set_value();
+			}
 			else if (o.opcode == gOpcode::setCompositing)
 			{
 				m_compositing = o.parm.setCompositing;
@@ -167,6 +301,12 @@ void *gRC::thread()
 			}
 			else if (o.dc)
 			{
+#ifdef ENABLE_GLES_SHADERS
+				gEGLDC *egl = findEGLDC(o.dc);
+				if (egl)
+					egl->discardUntracked(&o);
+				else
+#endif
 				o.dc->exec(&o);
 				// o.dc is a gDC* filled with grabref... so we must release it here
 				o.dc->Release();
@@ -295,6 +435,13 @@ static int gPainter_instances;
 
 gPainter::gPainter(gDC *dc, eRect rect) : m_dc(dc), m_rc(gRC::getInstance())
 {
+#ifdef ENABLE_GLES_SHADERS
+	auto &registry = eglPainterRegistry();
+	std::lock_guard<std::mutex> guard(registry.mutex);
+	auto it = registry.contexts.find(dc);
+	if (it != registry.contexts.end())
+		registry.painters.emplace(this, it->second->drawingGeneration());
+#endif
 	//	ASSERT(!gPainter_instances);
 	gPainter_instances++;
 	//	begin(rect);
@@ -303,7 +450,52 @@ gPainter::gPainter(gDC *dc, eRect rect) : m_dc(dc), m_rc(gRC::getInstance())
 gPainter::~gPainter()
 {
 	end();
+#ifdef ENABLE_GLES_SHADERS
+	auto &registry = eglPainterRegistry();
+	std::lock_guard<std::mutex> guard(registry.mutex);
+	registry.painters.erase(this);
+#endif
 	gPainter_instances--;
+}
+
+void gPainter::submit(gOpcode &opcode)
+{
+#ifdef ENABLE_GLES_SHADERS
+	gEGLDC *egl = nullptr;
+	std::uint64_t generation = 0;
+	bool registered = false;
+	if (opcode.dc && opcode.opcode != gOpcode::notify) {
+		auto &registry = eglPainterRegistry();
+		std::lock_guard<std::mutex> guard(registry.mutex);
+		auto context = registry.contexts.find(opcode.dc);
+		if (context != registry.contexts.end()) {
+			egl = context->second;
+			auto painter = registry.painters.find(this);
+			if (painter != registry.painters.end()) {
+				generation = painter->second;
+				registered = true;
+			}
+		}
+	}
+	if (egl) {
+		const gOpcode queued = opcode;
+		std::unique_ptr<gRenderInvocation> task(new gRenderInvocation{
+			[egl, queued, generation, registered]() {
+				if (registered)
+					egl->execPainter(&queued, generation);
+				else
+					egl->discardUntracked(&queued);
+				queued.dc->Release();
+			}, std::promise<void>(), opcode.opcode == gOpcode::flush, true});
+		gOpcode wrapped;
+		wrapped.opcode = gOpcode::invoke;
+		wrapped.dc = nullptr;
+		wrapped.parm.invoke = task.release();
+		m_rc->submit(wrapped);
+		return;
+	}
+#endif
+	m_rc->submit(opcode);
 }
 
 void gPainter::setBackgroundColor(const gColor &color)
@@ -316,7 +508,7 @@ void gPainter::setBackgroundColor(const gColor &color)
 	o.parm.setColor = new gOpcode::para::psetColor;
 	o.parm.setColor->color = color;
 
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::setForegroundColor(const gColor &color)
@@ -329,7 +521,7 @@ void gPainter::setForegroundColor(const gColor &color)
 	o.parm.setColor = new gOpcode::para::psetColor;
 	o.parm.setColor->color = color;
 
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::setBackgroundColor(const gRGB &color)
@@ -342,7 +534,7 @@ void gPainter::setBackgroundColor(const gRGB &color)
 	o.parm.setColorRGB = new gOpcode::para::psetColorRGB;
 	o.parm.setColorRGB->color = color;
 
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::setForegroundColor(const gRGB &color)
@@ -355,7 +547,7 @@ void gPainter::setForegroundColor(const gRGB &color)
 	o.parm.setColorRGB = new gOpcode::para::psetColorRGB;
 	o.parm.setColorRGB->color = color;
 
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::setGradient(const std::vector<gRGB> &colors, uint8_t orientation, bool alphablend, int fullSize)
@@ -370,7 +562,7 @@ void gPainter::setGradient(const std::vector<gRGB> &colors, uint8_t orientation,
 	o.parm.gradient->orientation = orientation;
 	o.parm.gradient->alphablend = alphablend;
 	o.parm.gradient->fullSize = fullSize;
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::setRadius(int radius, uint8_t edges)
@@ -383,7 +575,7 @@ void gPainter::setRadius(int radius, uint8_t edges)
 	o.parm.radius = new gOpcode::para::pradius;
 	o.parm.radius->radius = radius;
 	o.parm.radius->edges = edges;
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::setBorder(const gRGB &borderColor, int width)
@@ -396,7 +588,7 @@ void gPainter::setBorder(const gRGB &borderColor, int width)
 	o.parm.border = new gOpcode::para::pborder;
 	o.parm.border->color = borderColor;
 	o.parm.border->width = width;
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::setFont(gFont *font)
@@ -410,10 +602,15 @@ void gPainter::setFont(gFont *font)
 	o.parm.setFont = new gOpcode::para::psetFont;
 	o.parm.setFont->font = font;
 
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::renderText(const eRect &pos, const std::string &string, int flags, gRGB bordercolor, int border, int markedpos, int *offset, int tabwidth)
+{
+	renderText(pos, string, flags, bordercolor, border, markedpos, std::shared_ptr<int>(std::shared_ptr<int>(), offset), tabwidth);
+}
+
+void gPainter::renderText(const eRect &pos, const std::string &string, int flags, gRGB bordercolor, int border, int markedpos, const std::shared_ptr<int> &offset, int tabwidth)
 {
 	if (string.empty())
 		return;
@@ -429,11 +626,12 @@ void gPainter::renderText(const eRect &pos, const std::string &string, int flags
 	o.parm.renderText->border = border;
 	o.parm.renderText->bordercolor = bordercolor;
 	o.parm.renderText->markedpos = markedpos;
-	o.parm.renderText->offset = offset;
+	o.parm.renderText->offset = offset.get();
+	o.parm.renderText->offsetOwner = offset;
 	o.parm.renderText->tabwidth = tabwidth;
 	if (markedpos >= 0)
 		o.parm.renderText->scrollpos = eSimpleConfig::getInt("config.usage.cursorscroll");
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::renderPara(eTextPara *para, ePoint offset)
@@ -449,7 +647,7 @@ void gPainter::renderPara(eTextPara *para, ePoint offset)
 
 	para->AddRef();
 	o.parm.renderPara->textpara = para;
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::fill(const eRect &area)
@@ -462,7 +660,7 @@ void gPainter::fill(const eRect &area)
 	o.dc = m_dc.grabRef();
 	o.parm.fill = new gOpcode::para::pfillRect;
 	o.parm.fill->area = area;
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::fill(const gRegion &region)
@@ -475,7 +673,7 @@ void gPainter::fill(const gRegion &region)
 	o.dc = m_dc.grabRef();
 	o.parm.fillRegion = new gOpcode::para::pfillRegion;
 	o.parm.fillRegion->region = region;
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::clear()
@@ -487,7 +685,7 @@ void gPainter::clear()
 	o.dc = m_dc.grabRef();
 	o.parm.fill = new gOpcode::para::pfillRect;
 	o.parm.fill->area = eRect();
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::blitScale(gPixmap *pixmap, const eRect &pos, const eRect &clip, int flags, int aflags)
@@ -516,7 +714,7 @@ void gPainter::blit(gPixmap *pixmap, const eRect &pos, const eRect &clip, int fl
 	o.parm.blit->clip = clip;
 	o.parm.blit->flags = flags;
 	o.parm.blit->position = pos;
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::drawRectangle(const eRect &area, bool useNew) {
@@ -528,7 +726,7 @@ void gPainter::drawRectangle(const eRect &area, bool useNew) {
 	o.parm.rectangle = new gOpcode::para::prectangle;
 	o.parm.rectangle->area = area;
 	o.parm.rectangle->useNew = useNew;
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::setPalette(gRGB *colors, int start, int len)
@@ -550,7 +748,7 @@ void gPainter::setPalette(gRGB *colors, int start, int len)
 	p->start = start;
 	p->colors = len;
 	o.parm.setPalette->palette = p;
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::setPalette(gPixmap *source)
@@ -570,7 +768,7 @@ void gPainter::mergePalette(gPixmap *target)
 	target->AddRef();
 	o.parm.mergePalette = new gOpcode::para::pmergePalette;
 	o.parm.mergePalette->target = target;
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::line(ePoint start, ePoint end)
@@ -583,7 +781,7 @@ void gPainter::line(ePoint start, ePoint end)
 	o.parm.line = new gOpcode::para::pline;
 	o.parm.line->start = start;
 	o.parm.line->end = end;
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::setOffset(ePoint val)
@@ -596,7 +794,7 @@ void gPainter::setOffset(ePoint val)
 	o.parm.setOffset = new gOpcode::para::psetOffset;
 	o.parm.setOffset->rel = 0;
 	o.parm.setOffset->value = val;
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::moveOffset(ePoint rel)
@@ -609,7 +807,7 @@ void gPainter::moveOffset(ePoint rel)
 	o.parm.setOffset = new gOpcode::para::psetOffset;
 	o.parm.setOffset->rel = 1;
 	o.parm.setOffset->value = rel;
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::resetOffset()
@@ -622,7 +820,7 @@ void gPainter::resetOffset()
 	o.parm.setOffset = new gOpcode::para::psetOffset;
 	o.parm.setOffset->rel = 0;
 	o.parm.setOffset->value = ePoint(0, 0);
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::resetClip(const gRegion &region)
@@ -634,7 +832,7 @@ void gPainter::resetClip(const gRegion &region)
 	o.dc = m_dc.grabRef();
 	o.parm.clip = new gOpcode::para::psetClip;
 	o.parm.clip->region = region;
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::clip(const gRegion &region)
@@ -646,7 +844,7 @@ void gPainter::clip(const gRegion &region)
 	o.dc = m_dc.grabRef();
 	o.parm.clip = new gOpcode::para::psetClip;
 	o.parm.clip->region = region;
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::clippop()
@@ -656,7 +854,7 @@ void gPainter::clippop()
 	gOpcode o;
 	o.opcode = gOpcode::popClip;
 	o.dc = m_dc.grabRef();
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::waitVSync()
@@ -666,7 +864,7 @@ void gPainter::waitVSync()
 	gOpcode o;
 	o.opcode = gOpcode::waitVSync;
 	o.dc = m_dc.grabRef();
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::flip()
@@ -676,7 +874,7 @@ void gPainter::flip()
 	gOpcode o;
 	o.opcode = gOpcode::flip;
 	o.dc = m_dc.grabRef();
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::notify()
@@ -686,7 +884,7 @@ void gPainter::notify()
 	gOpcode o;
 	o.opcode = gOpcode::notify;
 	o.dc = m_dc.grabRef();
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::setCompositing(gCompositingData *comp)
@@ -696,7 +894,7 @@ void gPainter::setCompositing(gCompositingData *comp)
 	o.dc = 0;
 	o.parm.setCompositing = comp;
 	comp->AddRef(); /* will be freed in ::thread */
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::flush()
@@ -706,7 +904,7 @@ void gPainter::flush()
 	gOpcode o;
 	o.opcode = gOpcode::flush;
 	o.dc = m_dc.grabRef();
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::end()
@@ -725,7 +923,7 @@ void gPainter::sendShow(ePoint point, eSize size)
 	o.parm.setShowHideInfo = new gOpcode::para::psetShowHideInfo;
 	o.parm.setShowHideInfo->point = point;
 	o.parm.setShowHideInfo->size = size;
-	m_rc->submit(o);
+	submit(o);
 }
 
 void gPainter::sendHide(ePoint point, eSize size)
@@ -738,7 +936,7 @@ void gPainter::sendHide(ePoint point, eSize size)
 	o.parm.setShowHideInfo = new gOpcode::para::psetShowHideInfo;
 	o.parm.setShowHideInfo->point = point;
 	o.parm.setShowHideInfo->size = size;
-	m_rc->submit(o);
+	submit(o);
 }
 #ifdef USE_LIBVUGLES2
 void gPainter::sendShowItem(long dir, ePoint point, eSize size)
@@ -752,7 +950,7 @@ void gPainter::sendShowItem(long dir, ePoint point, eSize size)
 	o.parm.setShowItemInfo->dir = dir;
 	o.parm.setShowItemInfo->point = point;
 	o.parm.setShowItemInfo->size = size;
-	m_rc->submit(o);
+	submit(o);
 }
 void gPainter::setFlush(bool val)
 {
@@ -763,7 +961,7 @@ void gPainter::setFlush(bool val)
 	o.dc = m_dc.grabRef();
 	o.parm.setFlush = new gOpcode::para::psetFlush;
 	o.parm.setFlush->enable = val;
-	m_rc->submit(o);
+	submit(o);
 }
 void gPainter::setView(eSize size)
 {
@@ -774,7 +972,7 @@ void gPainter::setView(eSize size)
 	o.dc = m_dc.grabRef();
 	o.parm.setViewInfo = new gOpcode::para::psetViewInfo;
 	o.parm.setViewInfo->size = size;
-	m_rc->submit(o);
+	submit(o);
 }
 #endif
 
@@ -797,6 +995,101 @@ gDC::gDC(gPixmap *pixmap) : gDC()
 gDC::~gDC()
 {
 	delete[] m_spinner_pic;
+}
+
+void gDC::discardOpcode(const gOpcode *o)
+{
+	switch (o->opcode)
+	{
+	case gOpcode::renderText:
+		free(o->parm.renderText->text);
+		delete o->parm.renderText;
+		break;
+	case gOpcode::renderPara:
+		o->parm.renderPara->textpara->Release();
+		delete o->parm.renderPara;
+		break;
+	case gOpcode::setFont:
+		o->parm.setFont->font->Release();
+		delete o->parm.setFont;
+		break;
+	case gOpcode::fill:
+	case gOpcode::clear:
+		delete o->parm.fill;
+		break;
+	case gOpcode::fillRegion:
+		delete o->parm.fillRegion;
+		break;
+	case gOpcode::blit:
+		o->parm.blit->pixmap->Release();
+		delete o->parm.blit;
+		break;
+	case gOpcode::gradient:
+	case gOpcode::setGradient:
+		delete o->parm.gradient;
+		break;
+	case gOpcode::rectangle:
+		delete o->parm.rectangle;
+		break;
+	case gOpcode::setPalette:
+		delete[] o->parm.setPalette->palette->data;
+		delete o->parm.setPalette->palette;
+		delete o->parm.setPalette;
+		break;
+	case gOpcode::mergePalette:
+		o->parm.mergePalette->target->Release();
+		delete o->parm.mergePalette;
+		break;
+	case gOpcode::line:
+		delete o->parm.line;
+		break;
+	case gOpcode::setBackgroundColor:
+	case gOpcode::setForegroundColor:
+		delete o->parm.setColor;
+		break;
+	case gOpcode::setBackgroundColorRGB:
+	case gOpcode::setForegroundColorRGB:
+		delete o->parm.setColorRGB;
+		break;
+	case gOpcode::setRadius:
+		delete o->parm.radius;
+		break;
+	case gOpcode::setBorder:
+		delete o->parm.border;
+		break;
+	case gOpcode::setOffset:
+		delete o->parm.setOffset;
+		break;
+	case gOpcode::setClip:
+	case gOpcode::addClip:
+		delete o->parm.clip;
+		break;
+	case gOpcode::sendShow:
+	case gOpcode::sendHide:
+		delete o->parm.setShowHideInfo;
+		break;
+#ifdef USE_LIBVUGLES2
+	case gOpcode::sendShowItem:
+		delete o->parm.setShowItemInfo;
+		break;
+	case gOpcode::setFlush:
+		delete o->parm.setFlush;
+		break;
+	case gOpcode::setView:
+		delete o->parm.setViewInfo;
+		break;
+#endif
+	case gOpcode::popClip:
+	case gOpcode::flush:
+	case gOpcode::waitVSync:
+	case gOpcode::flip:
+	case gOpcode::enableSpinner:
+	case gOpcode::disableSpinner:
+	case gOpcode::incrementSpinner:
+		break;
+	default:
+		eFatal("[gDC] cannot discard unexpected opcode %d", o->opcode);
+	}
 }
 
 // Start of the UTF-8 character at pos, so a cut never splits a character.
@@ -994,10 +1287,7 @@ void gDC::exec(const gOpcode *o)
 				eRect area = o->parm.renderText->area;
 				area.moveBy(offset);
 				gRegion clip = m_current_clip & bbox & area;
-				if (m_pixmap->needClut())
-					m_pixmap->fill(clip, m_foreground_color);
-				else
-					m_pixmap->fill(clip, m_foreground_color_rgb);
+				fillTextBackground(clip);
 			}
 		}
 
@@ -1151,7 +1441,7 @@ void gDC::exec(const gOpcode *o)
 		break;
 	case gOpcode::setClip:
 		o->parm.clip->region.moveBy(m_current_offset);
-		m_current_clip = o->parm.clip->region & eRect(ePoint(0, 0), m_pixmap->size());
+		m_current_clip.intersect(o->parm.clip->region, eRect(ePoint(0, 0), m_pixmap->size()));
 		delete o->parm.clip;
 		break;
 	case gOpcode::popClip:
@@ -1198,6 +1488,19 @@ void gDC::exec(const gOpcode *o)
 	default:
 		eFatal("[gRC] gDC Error: Illegal opcode %d, expect memory leak!", o->opcode);
 	}
+}
+
+void gDC::fillTextBackground(const gRegion &clip)
+{
+	if (m_pixmap->needClut())
+		m_pixmap->fill(clip, m_foreground_color);
+	else
+		m_pixmap->fill(clip, m_foreground_color_rgb);
+}
+
+void gDC::renderGlyph(const ePoint &pos, gPixmap *glyph_mask, const gRGB &color, const gRegion *textClip)
+{
+	eFatal("[gDC] Hardware renderer does not implement glyph rendering");
 }
 
 gRGB gDC::getRGB(gColor col)

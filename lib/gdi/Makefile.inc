@@ -1,6 +1,6 @@
 noinst_LIBRARIES += gdi/libenigma_gdi.a
 
-gdi_libenigma_gdi_a_CXXFLAGS = -O3 $(LIBSDL_CFLAGS)
+gdi_libenigma_gdi_a_CXXFLAGS = -O3 $(LIBSDL_CFLAGS) $(EGL_CFLAGS) $(GLES2_CFLAGS) $(NXPL_CFLAGS) $(VUPL_CFLAGS)
 
 gdi_libenigma_gdi_a_SOURCES = \
 	gdi/accel.cpp \
@@ -14,6 +14,8 @@ gdi_libenigma_gdi_a_SOURCES = \
 	gdi/font_arabic.cpp \
 	gdi/font_arabic.h \
 	gdi/gfont.cpp \
+	gdi/gfont_atlas.cpp \
+	gdi/gfont_atlas.h \
 	gdi/glcddc.cpp \
 	gdi/gmaindc.cpp \
 	gdi/gpixmap.cpp \
@@ -44,6 +46,53 @@ gdiinclude_HEADERS = \
 	gdi/picload.h \
 	gdi/pixmapcache.h \
 	gdi/region.h
+
+if ENABLE_GLES_SHADERS
+gdi_libenigma_gdi_a_SOURCES += \
+	gdi/egl/gegl_context.cpp \
+	gdi/egl/gegl_context.h \
+	gdi/egl/gegl_presenter.cpp \
+	gdi/egl/gegl_presenter.h \
+	gdi/egl/gegl_fallback_presenter.cpp \
+	gdi/egl/gegl_fallback_presenter.h \
+	gdi/egl/gegl_dc.cpp \
+	gdi/egl/gegl_dc.h \
+	gdi/egl/gegl_trial_channel.cpp \
+	gdi/egl/gegl_trial_channel.h \
+	gdi/egl/gegl_framebuffer_handover.cpp \
+	gdi/egl/gegl_framebuffer_handover.h \
+	gdi/egl/gframebuffer_copy.cpp \
+	gdi/egl/gframebuffer_copy.h \
+	gdi/egl/inative_window_provider.h \
+	gdi/egl/gles_version.cpp \
+	gdi/egl/gles_version.h \
+	gdi/egl/gegl_renderer.cpp \
+	gdi/egl/gegl_renderer.h \
+	gdi/egl/gscene_readback.h \
+	gdi/egl/gtexture_cache.cpp \
+	gdi/egl/gtexture_cache.h \
+	gdi/egl/gtexture_upload.cpp \
+	gdi/egl/gtexture_upload.h \
+	gdi/egl/shader/gshader.cpp \
+	gdi/egl/shader/gshader.h \
+	gdi/egl/shader/gtext_shader.cpp \
+	gdi/egl/shader/gtext_shader.h \
+	gdi/egl/shader/gtexture_shader.cpp \
+	gdi/egl/shader/gtexture_shader.h
+endif
+
+if ENABLE_VUPLUS_EGL_PROVIDER
+gdi_libenigma_gdi_a_SOURCES += \
+	gdi/egl/platform/vuplus/vuplus_window_provider.cpp \
+	gdi/egl/platform/vuplus/vuplus_window_provider.h \
+	gdi/egl/platform/vuplus/vuplus_nxpl_abi.h
+endif
+
+if ENABLE_VUPL_EGL_PROVIDER
+gdi_libenigma_gdi_a_SOURCES += \
+	gdi/egl/platform/vuplus/vupl_window_provider.cpp \
+	gdi/egl/platform/vuplus/vupl_window_provider.h
+endif
 
 if HAVE_LIBSDL
 gdi_libenigma_gdi_a_SOURCES += gdi/sdl.cpp

@@ -120,19 +120,22 @@ run_enigma() {
 		unset GST_DEBUG_FILE
 		echo "[enigma2.sh] Selected GStreamer diagnostics enabled" >&2
 	fi
+	unset E2EGL_TRIAL_ACTIVE LD_PRELOAD
 	LD_PRELOAD="${LIBS}" ENIGMA_DEBUG_LVL="${DEBUG_LVL}" ENIGMA_DEBUG_TIME="${DEBUG_TIME}" exec "@bindir@/enigma2"
+}
+
+run_pre_start_hooks() {
+	if [ -x "@bindir@/enigma2_pre_start.sh" ]; then
+		"@bindir@/enigma2_pre_start.sh"
+	fi
+	if [ -x "@bindir@/enigma2_pre_start_ciplus.sh" ]; then
+		"@bindir@/enigma2_pre_start_ciplus.sh"
+	fi
 }
 
 while : ; do
 	# Hook to execute scripts always before enigma2 start.
-	if [ -x "@bindir@/enigma2_pre_start.sh" ]; then
-		"@bindir@/enigma2_pre_start.sh"
-	fi
-
-	# Dreamci.
-	if [ -x "@bindir@/enigma2_pre_start_ciplus.sh" ]; then
-		"@bindir@/enigma2_pre_start_ciplus.sh"
-	fi
+	run_pre_start_hooks
 
 	# Reload log and core dump settings for each Enigma2 restart.
 	DEBUGDIR="/home/root/logs/"

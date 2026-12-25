@@ -4,9 +4,16 @@
 #include <lib/base/init_num.h>
 
 #include <lib/gdi/accel.h>
+#ifdef ENABLE_GLES_SHADERS
+#include <lib/gdi/egl/gegl_dc.h>
+#include <lib/gdi/egl/gframebuffer_copy.h>
+#endif
 
 #include <time.h>
 #include <sys/time.h>
+#include <cstdlib>
+#include <cstring>
+#include <unistd.h>
 
 #ifdef USE_LIBVUGLES2
 #include <vuplus_gles.h>
@@ -31,7 +38,11 @@ extern void  dinobot_accel_register(void *p1,void *p2);
 extern void  dinibot_accel_notify(void);
 #endif
 
-gFBDC::gFBDC()
+gFBDC::gFBDC() : gFBDC(true)
+{
+}
+
+gFBDC::gFBDC(bool registerAsMain) : gMainDC(nullptr, registerAsMain)
 {
 	fb=new fbClass;
 #ifndef CONFIG_ION
@@ -267,6 +278,37 @@ void gFBDC::exec(const gOpcode *o)
 	}
 }
 
+#ifdef ENABLE_GLES_SHADERS
+bool gFBDC::presentEGLFallback(const gUnmanagedSurface &source)
+{
+#if defined(CONFIG_ION) || defined(CONFIG_HISILICON_FB) || defined(USE_LIBVUGLES2)
+	eWarning("[gFBDC] EGL fallback is unsupported with the current framebuffer acceleration");
+	return false;
+#else
+	if (!fb->supportsEGLFallback32()) {
+		eWarning("[gFBDC] framebuffer is locked or not in a supported ARGB8888 mode");
+		return false;
+	}
+	int width, height, bpp;
+	fb->getMode(width, height, bpp);
+	if (width != surface.x || height != surface.y || bpp != surface.bpp ||
+		fb->Stride() != static_cast<unsigned int>(surface.stride)) {
+		eWarning("[gFBDC] framebuffer mode does not match the configured surface");
+		return false;
+	}
+	const int pages = fb->getNumPages();
+	if (!copyFramebufferPages(source, surface, pages == 2 ? &surface_back : nullptr,
+		fb->lfb, static_cast<size_t>(fb->Available())))
+		return false;
+	if (fb->blitChecked() < 0) {
+		eWarning("[gFBDC] EGL fallback framebuffer blit failed");
+		return false;
+	}
+	return true;
+#endif
+}
+#endif
+
 void gFBDC::setAlpha(int a)
 {
 	alpha=a;
@@ -307,7 +349,10 @@ void gFBDC::setResolution(int xres, int yres, int bpp)
 	if (grc)
 		grc->lock();
 #endif
-	fb->SetMode(xres, yres, bpp);
+	if (fb->SetMode(xres, yres, bpp) == fbClass::fixedInfoFailure) {
+		eLog(0, "[gFBDC] fixed framebuffer information unavailable; terminating");
+		::_exit(EXIT_FAILURE);
+	}
 
 	surface.x = xres;
 	surface.y = yres;
@@ -385,7 +430,159 @@ void gFBDC::reloadSettings()
 	setPalette();
 }
 
+#ifdef ENABLE_GLES_SHADERS
+namespace
+{
+bool autoFramebufferUnpublished = false;
+bool autoFramebufferStarted = false;
+
+bool registerAutoFramebufferAsMain()
+{
+	autoFramebufferStarted = true;
+	return !autoFramebufferUnpublished;
+}
+
+class gFBDCAutoInitDC : public gFBDC
+{
+public:
+	gFBDCAutoInitDC() : gFBDC(registerAutoFramebufferAsMain()) {}
+};
+}
+
+bool prepareEGLFramebufferAutoInit()
+{
+	if (autoFramebufferUnpublished) {
+		eWarning("[gFBDC] unpublished automatic framebuffer is already selected");
+		return false;
+	}
+	ePtr<gMainDC> current;
+	if (autoFramebufferStarted || gRC::getInstance() ||
+		gMainDC::getInstance(current) == 0) {
+		eWarning("[gFBDC] cannot select unpublished framebuffer after graphics startup");
+		return false;
+	}
+	autoFramebufferUnpublished = true;
+	return true;
+}
+
+eAutoInitPtr<gFBDCAutoInitDC> init_gFBDC(eAutoInitNumbers::graphic-1, "GFBDC");
+
+bool getEGLFramebufferAutoInitSize(eSize &size)
+{
+	gFBDCAutoInitDC *framebuffer = init_gFBDC;
+	if (!autoFramebufferUnpublished || !framebuffer) {
+		eWarning("[gFBDC] unpublished automatic framebuffer is not available");
+		return false;
+	}
+	const eSize current = framebuffer->size();
+	if (current.width() <= 0 || current.height() <= 0) {
+		eWarning("[gFBDC] unpublished automatic framebuffer has an invalid size");
+		return false;
+	}
+	size = current;
+	return true;
+}
+
+static bool getEGLFramebufferInitialSize(eSize &size, bool &scaled)
+{
+	if (!getEGLFramebufferAutoInitSize(size))
+		return false;
+	const char *scale = std::getenv("E2EGL_SCALE_SOFTWARE_RESOLUTION");
+	scaled = scale && std::strcmp(scale, "1") == 0;
+	const char *fullHD = std::getenv("E2EGL_NATIVE_FULLHD");
+	if (fullHD && std::strcmp(fullHD, "0") != 0 && std::strcmp(fullHD, "1") != 0) {
+		eWarning("[gFBDC] invalid E2EGL_NATIVE_FULLHD value");
+		return false;
+	}
+	if (fullHD && std::strcmp(fullHD, "1") == 0) {
+		if (!scaled) {
+			eWarning("[gFBDC] native Full HD trial requires software resolution scaling");
+			return false;
+		}
+		size = eSize(1920, 1080);
+		eDebug("[gFBDC] requesting initial EGL window and software surface at 1920x1080");
+	}
+	return true;
+}
+
+bool createEGLFramebufferTrialDC(gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out)
+{
+	eSize size;
+	bool scaled = false;
+	return getEGLFramebufferInitialSize(size, scaled) &&
+		gEGLDC::createSupervisedSoftwareDC(size, notifier, out, scaled);
+}
+
+bool createEGLFramebufferDirectDC(gEGLTrialStopSignal &stopSignal, ePtr<gEGLDC> &out)
+{
+	eSize size;
+	bool scaled = false;
+	return getEGLFramebufferInitialSize(size, scaled) &&
+		gEGLDC::createDirectSoftwareDC(size, stopSignal, out, scaled);
+}
+
+static EGLFramebufferTrialStartResult selectEGLFramebufferDC(gRC &rc, INativeWindowProvider &provider,
+	ePtr<gEGLDC> &out)
+{
+	switch (out->startAsMain(rc, provider)) {
+	case gEGLDC::MainStartResult::selected:
+		return EGLFramebufferTrialStartResult::selected;
+	case gEGLDC::MainStartResult::mainPresent:
+		return EGLFramebufferTrialStartResult::mainPresent;
+	case gEGLDC::MainStartResult::invalidState:
+		return EGLFramebufferTrialStartResult::invalidState;
+	case gEGLDC::MainStartResult::failedStopped:
+		return EGLFramebufferTrialStartResult::failedStopped;
+	case gEGLDC::MainStartResult::cleanupPending:
+		return EGLFramebufferTrialStartResult::cleanupPending;
+	}
+	eWarning("[gFBDC] unexpected EGL trial startup result");
+	return EGLFramebufferTrialStartResult::invalidState;
+}
+
+EGLFramebufferTrialStartResult startEGLFramebufferTrial(gRC &rc, INativeWindowProvider &provider,
+	gEGLTrialNotifier &notifier, ePtr<gEGLDC> &out)
+{
+	if (out)
+		return EGLFramebufferTrialStartResult::outputNotEmpty;
+	if (!createEGLFramebufferTrialDC(notifier, out))
+		return EGLFramebufferTrialStartResult::preparationFailed;
+	return selectEGLFramebufferDC(rc, provider, out);
+}
+
+EGLFramebufferTrialStartResult startEGLFramebufferDirect(gRC &rc, INativeWindowProvider &provider,
+	gEGLTrialStopSignal &stopSignal, ePtr<gEGLDC> &out)
+{
+	if (out)
+		return EGLFramebufferTrialStartResult::outputNotEmpty;
+	if (!createEGLFramebufferDirectDC(stopSignal, out))
+		return EGLFramebufferTrialStartResult::preparationFailed;
+	return selectEGLFramebufferDC(rc, provider, out);
+}
+
+#ifdef E2_TEST_GFBDC_AUTO_INIT
+void testStartFramebufferAutoInit()
+{
+	init_gFBDC.startForTest();
+}
+
+void testStopFramebufferAutoInit()
+{
+	init_gFBDC.stopForTest();
+}
+
+bool testResizeFramebufferAutoInit(int width, int height)
+{
+	gFBDCAutoInitDC *framebuffer = init_gFBDC;
+	if (!framebuffer)
+		return false;
+	framebuffer->setResolution(width, height);
+	return true;
+}
+#endif
+#else
 eAutoInitPtr<gFBDC> init_gFBDC(eAutoInitNumbers::graphic-1, "GFBDC");
+#endif
 
 #ifdef HAVE_OSDANIMATION
 void setAnimation_current(int a) {

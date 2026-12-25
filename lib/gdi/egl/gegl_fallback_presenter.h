@@ -1,0 +1,54 @@
+#pragma once
+
+#include <lib/gdi/egl/gegl_presenter.h>
+#include <functional>
+#include <thread>
+
+// Experimental presentation handover, not the main DC or a framebuffer driver.
+// All calls must be serialized on the thread that starts the presenter.
+class gEGLFallbackPresenter
+{
+	enum class State { idle, egl, transition, fallback };
+
+	gEGLPresenter m_presenter;
+	INativeWindowProvider *m_provider = nullptr;
+	std::function<bool(const gUnmanagedSurface &)> m_fallback;
+	std::thread::id m_owner;
+	State m_state = State::idle;
+
+	bool onOwnerThread(const char *operation) const;
+	bool presentFallback(const gUnmanagedSurface &surface);
+	bool presentImpl(const gUnmanagedSurface &surface, const std::function<void()> &onEglFailure,
+		bool fallbackAfterEglFailure, bool retainedScene);
+
+public:
+	gEGLFallbackPresenter() = default;
+	~gEGLFallbackPresenter();
+	gEGLFallbackPresenter(const gEGLFallbackPresenter &) = delete;
+	gEGLFallbackPresenter &operator=(const gEGLFallbackPresenter &) = delete;
+
+	// Provider and callback captures must outlive a successful stop, including
+	// after failed startup or cleanup. Success may mean fallback was selected.
+	bool startWindow(INativeWindowProvider &provider, int width, int height,
+		const gUnmanagedSurface &surface, std::function<bool(const gUnmanagedSurface &)> fallback);
+	bool present(const gUnmanagedSurface &surface, const std::function<void()> &onEglFailure = {},
+		bool fallbackAfterEglFailure = true);
+	// The CPU surface must be current before presenting a retained scene, so
+	// that a failed EGL presentation can safely hand over to the fallback.
+	bool presentScene(const gUnmanagedSurface &surface, const std::function<void()> &onEglFailure = {},
+		bool fallbackAfterEglFailure = true);
+	bool resetScene(const gUnmanagedSurface &surface, bool fullOverwrite = false);
+	bool supportsExactBlend();
+	bool blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip,
+		bool alphaTest = false, gEGLBlendMode blend = gEGLBlendMode::none);
+	bool readScene(gUnmanagedSurface &surface, const gRegion &clip);
+	bool fillSurface(gUnmanagedSurface &surface, const gRegion &clip, const gRGB &color);
+	// A failed fade does not start a handover; call present() afterwards.
+	bool captureFrame(const gUnmanagedSurface &surface);
+	bool presentFade(const gUnmanagedSurface &surface, std::chrono::milliseconds duration);
+	bool discardFrames();
+	// After failed handover, retry with a current surface on the owner thread.
+	bool retryFallback(const gUnmanagedSurface &surface);
+	bool stop();
+	bool usingFallback() const { return m_state == State::fallback; }
+};

@@ -50,12 +50,7 @@ class DABSlideDisplay(Screen):
 		self.technicalConverter = None
 		self.technicalFrontend = None
 		self.technicalFrontendFresh = False
-		self.defaultRadioImage = resolveFilename(SCOPE_GUISKIN, "icons/default_dab.png")
-		if not isfile(self.defaultRadioImage):
-			self.defaultRadioImage = resolveFilename(SCOPE_GUISKIN, "picon_default.png")
-		if not isfile(self.defaultRadioImage):
-			self.defaultRadioImage = resolveFilename(SCOPE_SKINS, "skin_default/picon_default.png")
-		self.defaultDVBImage = resolveFilename(SCOPE_GUISKIN, "icons/default_radio.png")
+		self.findDefaultImages()
 		self.skin = """
 			<screen name="DABSlideDisplay" position="0,0" size="%d,%d" zPosition="-20" backgroundColor="black" flags="wfNoBorder">
 				<widget name="radioFrame" position="0,0" size="%d,%d" zPosition="0" alphaTest="off" />
@@ -83,6 +78,18 @@ class DABSlideDisplay(Screen):
 		config.dab.slideshow.addNotifier(self.slideshowChanged, initial_call=False)
 		config.misc.showradiopic.addNotifier(self.slideshowChanged, initial_call=False)
 		config.dab.technicalInfo.addNotifier(self.slideshowChanged, initial_call=False)
+
+	def findDefaultImages(self):
+		self.defaultRadioImage = resolveFilename(SCOPE_GUISKIN, "icons/default_dab.png")
+		if not isfile(self.defaultRadioImage):
+			self.defaultRadioImage = resolveFilename(SCOPE_GUISKIN, "picon_default.png")
+		if not isfile(self.defaultRadioImage):
+			self.defaultRadioImage = resolveFilename(SCOPE_SKINS, "skin_default/picon_default.png")
+		self.defaultDVBImage = resolveFilename(SCOPE_GUISKIN, "icons/default_radio.png")
+
+	def skinChanged(self):
+		self.findDefaultImages()
+		Screen.skinChanged(self)
 
 	def serviceStarted(self):
 		self.rassActive = False
@@ -557,6 +564,11 @@ class RdsInfoDisplay(Screen):
 		if reference and reference.type == eServiceReference.idServiceDAB and findSkinScreen("DabRdsDisplay") == "DabRdsDisplay":
 			names.insert(0, "DabRdsDisplay")
 		return names
+
+	def skinChanged(self):
+		self.setDABBackground(False)  # It refers to the widgets of the previous skin.
+		self.skinName = self.getSkinNames()
+		Screen.skinChanged(self)
 
 	def hasCustomLayout(self):
 		return findSkinScreen(self.skinName) in ("DabRdsDisplay", "RdsDisplay") or bool(self["DabImage"].skinAttributes)

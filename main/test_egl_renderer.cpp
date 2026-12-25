@@ -1,0 +1,570 @@
+#include <lib/gdi/egl/gegl_renderer.h>
+#include <lib/gdi/egl/gscene_readback.h>
+#include <lib/gdi/region.h>
+
+#include <cassert>
+#include <cstdint>
+#include <limits>
+#include <thread>
+#include <vector>
+
+#ifdef NDEBUG
+#error "EGL renderer tests require assertions"
+#endif
+
+namespace
+{
+void checkPixel(int x, int y, uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha)
+{
+	uint8_t pixel[4] = {};
+	glReadPixels(x, 15 - y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+	assert(glGetError() == GL_NO_ERROR);
+	assert(pixel[0] == red && pixel[1] == green && pixel[2] == blue && pixel[3] == alpha);
+}
+
+GLuint boundTexture()
+{
+	GLint texture = 0;
+	glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+	assert(glGetError() == GL_NO_ERROR);
+	return static_cast<GLuint>(texture);
+}
+
+void testCompactSceneReadback()
+{
+	eRect bounds;
+	const gRegion whole(eRect(0, 0, 10, 2));
+	const gRegion atLimit = whole - gRegion(eRect(3, 0, 2, 2));
+	assert(compactSceneReadback(atLimit, 16 * 4, bounds));
+	assert(bounds == eRect(0, 0, 10, 2));
+	const gRegion overLimit = whole - gRegion(eRect(3, 0, 5, 1));
+	assert(!compactSceneReadback(overLimit, 15 * 4, bounds));
+	assert(!compactSceneReadback(whole, 20 * 4, bounds));
+
+	const gRegion large(eRect(0, 0, 2048, 2048));
+	const gRegion atByteLimit = large - gRegion(eRect(1, 1, 512, 512));
+	assert(compactSceneReadback(atByteLimit, (2048 * 2048 - 512 * 512) * 4, bounds));
+	const gRegion overByteLimit = large - gRegion(eRect(1, 1, 1025, 256));
+	assert(!compactSceneReadback(overByteLimit, (2048 * 2048 - 1025 * 256) * 4, bounds));
+}
+
+void testSceneReset(gEGLRenderer &renderer)
+{
+	uint32_t pixels[] = {0xff010203, 0x80112233, 0xdeadbeef, 0xff445566, 0x00778899, 0xdeadbeef};
+	gUnmanagedSurface surface(2, 2, 32);
+	surface.data = pixels;
+	surface.stride = 3 * sizeof(uint32_t);
+	assert(renderer.resetScene(surface));
+	pixels[0] = 0xffabcdef;
+	pixels[4] = 0x80402010;
+	assert(renderer.resetScene(surface));
+	uint32_t output[] = {0, 0, 0xcafef00d, 0, 0, 0xcafef00d};
+	gUnmanagedSurface result(2, 2, 32);
+	result.data = output;
+	result.stride = 3 * sizeof(uint32_t);
+	assert(renderer.readScene(result));
+	for (int index : {0, 1, 3, 4})
+		assert(output[index] == pixels[index]);
+	assert(output[2] == 0xcafef00d && output[5] == 0xcafef00d);
+	pixels[0] = 0xff012345;
+	assert(renderer.resetScene(surface, true));
+	// Inspect the old contents before overwriting to verify that no upload occurred.
+	assert(renderer.readScene(result));
+	assert(output[0] == 0xffabcdef);
+	gUnmanagedSurface replacement(2, 2, 32);
+	replacement.data = pixels;
+	replacement.stride = surface.stride;
+	assert(renderer.blitScene(replacement, 0, 0, gRegion(eRect(0, 0, 2, 2))));
+	assert(renderer.readScene(result));
+	for (int index : {0, 1, 3, 4})
+		assert(output[index] == pixels[index]);
+	pixels[4] = 0xff56789a;
+	assert(renderer.resetScene(surface));
+	assert(renderer.readScene(result));
+	assert(output[4] == pixels[4]);
+	surface.stride = 1;
+	assert(!renderer.resetScene(surface, true));
+	assert(!renderer.readScene(result));
+	surface.stride = 3 * sizeof(uint32_t);
+	assert(renderer.resetScene(surface));
+	glEnable(static_cast<GLenum>(0xffffffff));
+	assert(!renderer.resetScene(surface));
+	assert(!renderer.readScene(result));
+	assert(renderer.resetScene(surface));
+	assert(renderer.readScene(result));
+	assert(output[0] == pixels[0] && output[4] == pixels[4]);
+	gUnmanagedSurface resized(1, 1, 32);
+	resized.data = pixels;
+	assert(renderer.resetScene(resized));
+	assert(!renderer.readScene(result));
+	assert(renderer.destroyScene());
+}
+
+void testRetainedScene(gEGLRenderer &renderer)
+{
+	uint32_t sourcePixels[8] = {
+		0xff010203, 0x80112233, 0x40445566, 0xdeadbeef,
+		0x00778899, 0xffaabbcc, 0x7fabcdef, 0xdeadbeef
+	};
+	gUnmanagedSurface source(3, 2, 32);
+	source.data = sourcePixels;
+	source.stride = 4 * sizeof(uint32_t);
+	assert(renderer.createScene(source));
+	assert(!renderer.createScene(source));
+
+	uint32_t outputPixels[8] = {
+		0, 0, 0, 0xcafef00d, 0, 0, 0, 0xcafef00d
+	};
+	gUnmanagedSurface output(3, 2, 32);
+	output.data = outputPixels;
+	output.stride = 4 * sizeof(uint32_t);
+	assert(renderer.readScene(output));
+	for (int index : {0, 1, 2, 4, 5, 6})
+		assert(outputPixels[index] == sourcePixels[index]);
+	assert(outputPixels[3] == 0xcafef00d && outputPixels[7] == 0xcafef00d);
+
+	const gRegion outside(eRect(2, 1, 2, 1));
+	assert(!renderer.fillScene(outside, gRGB(1, 2, 3)));
+	glEnable(GL_SCISSOR_TEST);
+	glScissor(3, 4, 5, 6);
+	glDisable(GL_DITHER);
+	glColorMask(GL_FALSE, GL_TRUE, GL_FALSE, GL_TRUE);
+	glClearColor(0.25f, 0.5f, 0.75f, 1.0f);
+	const gRegion clip = gRegion(eRect(0, 0, 1, 1)) | gRegion(eRect(2, 1, 1, 1));
+	assert(renderer.fillScene(clip, gRGB(0x10, 0x20, 0x30, 0x40)));
+	assert(glIsEnabled(GL_SCISSOR_TEST) && !glIsEnabled(GL_DITHER));
+	GLint box[4] = {};
+	GLboolean mask[4] = {};
+	GLfloat clear[4] = {};
+	glGetIntegerv(GL_SCISSOR_BOX, box);
+	glGetBooleanv(GL_COLOR_WRITEMASK, mask);
+	glGetFloatv(GL_COLOR_CLEAR_VALUE, clear);
+	assert(box[0] == 3 && box[1] == 4 && box[2] == 5 && box[3] == 6);
+	assert(!mask[0] && mask[1] && !mask[2] && mask[3]);
+	assert(clear[0] == 0.25f && clear[1] == 0.5f && clear[2] == 0.75f && clear[3] == 1.0f);
+	assert(renderer.readScene(output));
+	assert(outputPixels[0] == 0xbf102030 && outputPixels[6] == 0xbf102030);
+	for (int index : {1, 2, 4, 5})
+		assert(outputPixels[index] == sourcePixels[index]);
+	assert(outputPixels[3] == 0xcafef00d && outputPixels[7] == 0xcafef00d);
+
+	glDisable(GL_SCISSOR_TEST);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	glDisable(GL_BLEND);
+	assert(renderer.drawScene(8, 8, 3, 2));
+	checkPixel(8, 8, 0x10, 0x20, 0x30, 0xbf);
+	checkPixel(9, 8, 0x11, 0x22, 0x33, 0x80);
+	checkPixel(8, 9, 0x77, 0x88, 0x99, 0x00);
+	checkPixel(10, 9, 0x10, 0x20, 0x30, 0xbf);
+
+	sourcePixels[0] = 0x12345678;
+	sourcePixels[1] = 0xff000000;
+	sourcePixels[5] = 0x90abcdef;
+	const gRegion update = gRegion(eRect(0, 0, 1, 1)) | gRegion(eRect(1, 1, 1, 1));
+	GLuint sentinel = 0;
+	glGenTextures(1, &sentinel);
+	glBindTexture(GL_TEXTURE_2D, sentinel);
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 8);
+	glPixelStorei(GL_PACK_ALIGNMENT, 8);
+	GLint framebuffer = 0;
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
+	assert(!renderer.updateScene(source, outside));
+	assert(!renderer.readScene(output, outside));
+	assert(renderer.updateScene(source, gRegion()));
+	assert(renderer.readScene(output, gRegion()));
+	assert(renderer.updateScene(source, update));
+	assert(boundTexture() == sentinel);
+	GLint alignment = 0;
+	glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
+	assert(alignment == 8);
+	for (uint32_t &pixel : outputPixels)
+		pixel = 0xcafef00d;
+	assert(renderer.readScene(output, update));
+	assert(outputPixels[0] == sourcePixels[0] && outputPixels[5] == sourcePixels[5]);
+	for (int index : {1, 2, 3, 4, 6, 7})
+		assert(outputPixels[index] == 0xcafef00d);
+	const gRegion compactClip = gRegion(eRect(0, 0, 3, 2)) - gRegion(eRect(1, 0, 1, 1));
+	for (uint32_t &pixel : outputPixels)
+		pixel = 0xcafef00d;
+	assert(renderer.readScene(output, compactClip));
+	assert(outputPixels[0] == sourcePixels[0] && outputPixels[5] == sourcePixels[5]);
+	assert(outputPixels[2] == sourcePixels[2] && outputPixels[4] == sourcePixels[4]);
+	assert(outputPixels[6] == 0xbf102030);
+	assert(outputPixels[1] == 0xcafef00d && outputPixels[3] == 0xcafef00d && outputPixels[7] == 0xcafef00d);
+	glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
+	assert(alignment == 8);
+	GLint restoredFramebuffer = 0;
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &restoredFramebuffer);
+	assert(restoredFramebuffer == framebuffer);
+	assert(renderer.readScene(output));
+	assert(outputPixels[1] == 0x80112233 && outputPixels[6] == 0xbf102030);
+	assert(outputPixels[3] == 0xcafef00d && outputPixels[7] == 0xcafef00d);
+
+	uint32_t patchPixels[] = {0x00112233, 0x80445566, 0xff778899, 0x4099aabb};
+	gUnmanagedSurface patch(2, 2, 32);
+	patch.data = patchPixels;
+	assert(!renderer.blitScene(patch, 0, 0, outside));
+	glEnable(static_cast<GLenum>(0xffffffff));
+	assert(!renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 2, 2))));
+	glEnable(GL_BLEND);
+	glEnable(GL_SCISSOR_TEST);
+	glEnable(GL_DEPTH_TEST);
+	glEnable(GL_STENCIL_TEST);
+	glEnable(GL_CULL_FACE);
+	glEnable(GL_SAMPLE_COVERAGE);
+	glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+	glScissor(3, 4, 5, 6);
+	glViewport(1, 2, 13, 14);
+	glColorMask(GL_FALSE, GL_TRUE, GL_FALSE, GL_TRUE);
+	const gRegion firstClip(eRect(1, 0, 1, 2));
+	assert(renderer.blitScene(patch, 1, 0, firstClip));
+	assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 1, 1, 1))));
+	assert(glIsEnabled(GL_BLEND) && glIsEnabled(GL_SCISSOR_TEST) && !glIsEnabled(GL_DITHER));
+	assert(glIsEnabled(GL_DEPTH_TEST) && glIsEnabled(GL_STENCIL_TEST) && glIsEnabled(GL_CULL_FACE));
+	assert(glIsEnabled(GL_SAMPLE_COVERAGE) && glIsEnabled(GL_SAMPLE_ALPHA_TO_COVERAGE));
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &restoredFramebuffer);
+	assert(restoredFramebuffer == framebuffer);
+	glGetIntegerv(GL_VIEWPORT, box);
+	assert(box[0] == 1 && box[1] == 2 && box[2] == 13 && box[3] == 14);
+	glGetIntegerv(GL_SCISSOR_BOX, box);
+	assert(box[0] == 3 && box[1] == 4 && box[2] == 5 && box[3] == 6);
+	glGetBooleanv(GL_COLOR_WRITEMASK, mask);
+	assert(!mask[0] && mask[1] && !mask[2] && mask[3]);
+	assert(renderer.readScene(output));
+	assert(outputPixels[0] == sourcePixels[0] && outputPixels[1] == patchPixels[0]);
+	assert(outputPixels[2] == 0x40445566 && outputPixels[4] == patchPixels[2]);
+	assert(outputPixels[5] == patchPixels[2] && outputPixels[6] == 0xbf102030);
+	glDisable(GL_BLEND);
+	glDisable(GL_SCISSOR_TEST);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_STENCIL_TEST);
+	glDisable(GL_CULL_FACE);
+	glDisable(GL_SAMPLE_COVERAGE);
+	glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	glViewport(0, 0, 16, 16);
+	assert(renderer.drawScene(8, 8, 3, 2));
+	checkPixel(9, 8, 0x11, 0x22, 0x33, 0x00);
+	const gRegion whole(eRect(0, 0, 3, 2));
+	assert(renderer.blitScene(patch, -1, 0, whole));
+	assert(renderer.readScene(output));
+	assert(outputPixels[0] == patchPixels[1] && outputPixels[4] == patchPixels[3]);
+	assert(renderer.blitScene(patch, 2, 1, whole));
+	assert(renderer.readScene(output));
+	assert(outputPixels[6] == patchPixels[0]);
+	assert(renderer.blitScene(patch, 0, -1, whole));
+	assert(renderer.readScene(output));
+	assert(outputPixels[0] == patchPixels[2] && outputPixels[1] == patchPixels[3]);
+	assert(renderer.blitScene(patch, 4, 0, whole));
+	assert(renderer.readScene(output));
+	assert(outputPixels[0] == patchPixels[2] && outputPixels[6] == patchPixels[0]);
+	assert(renderer.fillScene(whole, gRGB(0x20, 0x30, 0x40)));
+	patchPixels[0] = 0x00112233;
+	patchPixels[1] = 0x01445566;
+	patchPixels[2] = 0x7f778899;
+	patchPixels[3] = 0xff99aabb;
+	assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 2, 2)), true));
+	assert(renderer.readScene(output));
+	assert(outputPixels[0] == 0xff203040);
+	assert(outputPixels[1] == patchPixels[1] && outputPixels[4] == patchPixels[2]);
+	assert(outputPixels[5] == patchPixels[3] && outputPixels[2] == 0xff203040);
+	patchPixels[0] = 0x80112233;
+	assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1)), true));
+	assert(renderer.readScene(output));
+	assert(outputPixels[0] == patchPixels[0] && outputPixels[1] == patchPixels[1]);
+	if (renderer.supportsExactBlend()) {
+		glEnable(static_cast<GLenum>(0xffffffff));
+		assert(!renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1)), false, gEGLBlendMode::exact));
+		assert(renderer.readScene(output));
+		assert(outputPixels[0] == patchPixels[0] && outputPixels[1] == patchPixels[1]);
+		for (unsigned int alpha : {0u, 1u, 127u, 128u, 255u}) {
+			assert(renderer.fillScene(whole, gRGB(0x20, 0x30, 0x40, 0x30)));
+			patchPixels[0] = (alpha << 24) | 0x00ff0080;
+			patchPixels[1] = (alpha << 24) | 0x0000ff10;
+			glActiveTexture(GL_TEXTURE1);
+			glBindTexture(GL_TEXTURE_2D, sentinel);
+			assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1)), false, gEGLBlendMode::exact));
+			GLint active = 0, bound = 0;
+			glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+			glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+			assert(active == GL_TEXTURE1 && static_cast<GLuint>(bound) == sentinel);
+			assert(renderer.readScene(output));
+			gRGB expected(0xcf203040u);
+			expected.alpha_blend(gRGB(patchPixels[0]));
+			assert(outputPixels[0] == expected.value);
+			assert(outputPixels[1] == 0xcf203040u);
+			assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1)), false, gEGLBlendMode::exact));
+			assert(renderer.readScene(output));
+			expected.alpha_blend(gRGB(patchPixels[0]));
+			assert(outputPixels[0] == expected.value && outputPixels[1] == 0xcf203040u);
+			glActiveTexture(GL_TEXTURE0);
+		}
+		assert(renderer.fillScene(whole, gRGB(0x20, 0x30, 0x40, 0x30)));
+		patchPixels[1] = 0x80405060;
+		patchPixels[3] = 0xff102030;
+		const gRegion edges = gRegion(eRect(0, 0, 1, 1)) | gRegion(eRect(0, 1, 1, 1));
+		assert(renderer.blitScene(patch, -1, 0, edges, false, gEGLBlendMode::exact));
+		assert(renderer.readScene(output));
+		gRGB top(0xcf203040u), bottom(0xcf203040u);
+		top.alpha_blend(gRGB(patchPixels[1]));
+		bottom.alpha_blend(gRGB(patchPixels[3]));
+		assert(outputPixels[0] == top.value && outputPixels[4] == bottom.value);
+		assert(outputPixels[1] == 0xcf203040u && outputPixels[5] == 0xcf203040u);
+	}
+	assert(renderer.fillScene(whole, gRGB(0x20, 0x30, 0x40, 0x30)));
+	patchPixels[0] = 0x80ff0080;
+	glDisable(GL_BLEND);
+	glBlendFuncSeparate(GL_ONE, GL_ZERO, GL_ZERO, GL_ONE);
+	glBlendEquationSeparate(GL_FUNC_REVERSE_SUBTRACT, GL_FUNC_SUBTRACT);
+	assert(!renderer.blitScene(patch, 0, 0, whole, true, gEGLBlendMode::standard));
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_2D, sentinel);
+	glActiveTexture(GL_TEXTURE1);
+	glBindTexture(GL_TEXTURE_2D, sentinel);
+	assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1)), false, gEGLBlendMode::standard));
+	GLint active = 0, bound = 0;
+	glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+	glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+	assert(active == GL_TEXTURE1 && static_cast<GLuint>(bound) == sentinel);
+	glActiveTexture(GL_TEXTURE0);
+	assert(boundTexture() == sentinel);
+	assert(!glIsEnabled(GL_BLEND));
+	GLint blendState = 0;
+	glGetIntegerv(GL_BLEND_SRC_RGB, &blendState);
+	assert(blendState == GL_ONE);
+	glGetIntegerv(GL_BLEND_DST_RGB, &blendState);
+	assert(blendState == GL_ZERO);
+	glGetIntegerv(GL_BLEND_SRC_ALPHA, &blendState);
+	assert(blendState == GL_ZERO);
+	glGetIntegerv(GL_BLEND_DST_ALPHA, &blendState);
+	assert(blendState == GL_ONE);
+	glGetIntegerv(GL_BLEND_EQUATION_RGB, &blendState);
+	assert(blendState == GL_FUNC_REVERSE_SUBTRACT);
+	glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &blendState);
+	assert(blendState == GL_FUNC_SUBTRACT);
+	assert(renderer.readScene(output));
+	const uint32_t standard = outputPixels[0];
+	assert(((standard >> 24) & 0xff) >= 230 && ((standard >> 24) & 0xff) <= 232);
+	assert(((standard >> 16) & 0xff) >= 143 && ((standard >> 16) & 0xff) <= 145);
+	assert(((standard >> 8) & 0xff) >= 23 && ((standard >> 8) & 0xff) <= 25);
+	assert((standard & 0xff) >= 95 && (standard & 0xff) <= 97);
+	assert(outputPixels[1] == 0xcf203040u);
+	assert(renderer.fillScene(whole, gRGB(0x20, 0x30, 0x40, 0x30)));
+	assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1)), false, gEGLBlendMode::standard));
+	assert(renderer.readScene(output));
+	assert(outputPixels[0] == standard);
+	patchPixels[0] = 0xff123456;
+	assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1)), false, gEGLBlendMode::standard));
+	assert(renderer.readScene(output));
+	assert(outputPixels[0] == 0xff123456u);
+	assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1))));
+	assert(boundTexture() == 0);
+	assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1)), true));
+	assert(boundTexture() == 0);
+	assert(renderer.readScene(output));
+	assert(outputPixels[0] == patchPixels[0]);
+	patchPixels[0] = 0xff654321;
+	assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1))));
+	assert(renderer.readScene(output));
+	assert(outputPixels[0] == patchPixels[0]);
+	glEnable(GL_BLEND);
+	patchPixels[0] = 0x00ffffff;
+	assert(renderer.blitScene(patch, 0, 0, whole, false, gEGLBlendMode::standard));
+	assert(glIsEnabled(GL_BLEND));
+	glDisable(GL_BLEND);
+	glBlendEquation(GL_FUNC_ADD);
+	glBlendFunc(GL_ONE, GL_ZERO);
+	uint8_t indices[] = {0, 1, 99, 2, 3, 99};
+	gRGB palette[] = {gRGB(0x10, 0x20, 0x30, 255), gRGB(0x40, 0x50, 0x60, 128),
+		gRGB(0x70, 0x80, 0x90, 127), gRGB(0xa0, 0xb0, 0xc0, 0)};
+	gUnmanagedSurface indexed(2, 2, 8);
+	indexed.data = indices;
+	indexed.stride = 3;
+	indexed.clut.data = palette;
+	indexed.clut.colors = 4;
+	indexed.stride = 1;
+	assert(!renderer.blitScene(indexed, 0, 0, whole));
+	indexed.stride = 3;
+	indexed.clut.colors = 257;
+	assert(!renderer.blitScene(indexed, 0, 0, whole));
+	indexed.clut.colors = 4;
+	assert(renderer.fillScene(whole, gRGB(0x20, 0x30, 0x40)));
+	assert(renderer.blitScene(indexed, 0, 0, whole, true));
+	assert(renderer.readScene(output));
+	assert(outputPixels[0] == 0xff203040 && outputPixels[1] == 0xff203040);
+	assert(outputPixels[4] == 0x80708090 && outputPixels[5] == 0xffa0b0c0);
+	indexed.clut.colors = 2;
+	assert(renderer.blitScene(indexed, 0, 0, whole));
+	assert(renderer.readScene(output));
+	assert(outputPixels[0] == 0x00102030 && outputPixels[1] == 0x7f405060);
+	assert(outputPixels[4] == 0xff020202 && outputPixels[5] == 0xff030303);
+	indexed.clut.data = nullptr;
+	assert(renderer.blitScene(indexed, 0, 0, whole, true));
+	assert(renderer.readScene(output));
+	assert(outputPixels[0] == 0xff000000 && outputPixels[1] == 0xff010101);
+	assert(outputPixels[4] == 0xff020202 && outputPixels[5] == 0xff030303);
+	indexed.clut.data = palette;
+	indexed.clut.colors = 4;
+	assert(renderer.fillScene(whole, gRGB(0x20, 0x30, 0x40)));
+	assert(renderer.blitScene(indexed, 0, 0, gRegion(eRect(0, 0, 1, 2)), false, gEGLBlendMode::standard));
+	assert(renderer.readScene(output));
+	assert(outputPixels[0] == 0xff203040);
+	assert(outputPixels[1] == 0xff203040 && outputPixels[5] == 0xff203040);
+	assert(((outputPixels[4] >> 16) & 0xff) >= 71 && ((outputPixels[4] >> 16) & 0xff) <= 73);
+	assert(((outputPixels[4] >> 8) & 0xff) >= 87 && ((outputPixels[4] >> 8) & 0xff) <= 89);
+	assert((outputPixels[4] & 0xff) >= 103 && (outputPixels[4] & 0xff) <= 105);
+	if (renderer.supportsExactBlend()) {
+		indexed.clut.data = palette;
+		indexed.clut.colors = 4;
+		assert(renderer.fillScene(whole, gRGB(0x20, 0x30, 0x40, 0x30)));
+		assert(renderer.blitScene(indexed, 0, 0, whole, false, gEGLBlendMode::exact));
+		assert(renderer.readScene(output));
+		for (int i = 0; i < 4; ++i) {
+			gRGB expected(0xcf203040u);
+			expected.alpha_blend(gRGB(palette[i].argb() ^ 0xff000000u));
+			assert(outputPixels[(i / 2) * 4 + i % 2] == expected.value);
+		}
+		indexed.clut.colors = 1;
+		assert(renderer.fillScene(whole, gRGB(0x20, 0x30, 0x40, 0x30)));
+		assert(renderer.blitScene(indexed, 0, 0, whole, false, gEGLBlendMode::exact));
+		assert(renderer.readScene(output));
+		gRGB missing(0xcf203040u);
+		missing.alpha_blend(gRGB(0xff010101u));
+		assert(outputPixels[1] == missing.value);
+		indexed.clut.data = nullptr;
+		assert(renderer.fillScene(whole, gRGB(0x20, 0x30, 0x40, 0x30)));
+		assert(renderer.blitScene(indexed, 0, 0, whole, false, gEGLBlendMode::exact));
+		assert(renderer.readScene(output));
+		assert(outputPixels[1] == missing.value);
+	}
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+	glPixelStorei(GL_PACK_ALIGNMENT, 4);
+	glDeleteTextures(1, &sentinel);
+	assert(renderer.destroyScene());
+	assert(!renderer.readScene(output));
+	glEnable(GL_DITHER);
+}
+
+void testContextLoss()
+{
+	const EGLDisplay display = eglGetCurrentDisplay();
+	const EGLContext original = eglGetCurrentContext();
+	const EGLSurface originalDraw = eglGetCurrentSurface(EGL_DRAW);
+	const EGLSurface originalRead = eglGetCurrentSurface(EGL_READ);
+	EGLint configId = 0;
+	assert(eglQueryContext(display, original, EGL_CONFIG_ID, &configId) == EGL_TRUE);
+	const EGLint configAttributes[] = {EGL_CONFIG_ID, configId, EGL_NONE};
+	EGLConfig config;
+	EGLint count = 0;
+	assert(eglChooseConfig(display, configAttributes, &config, 1, &count) == EGL_TRUE && count == 1);
+	const EGLint surfaceAttributes[] = {EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE};
+	const EGLint contextAttributes[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
+	const EGLSurface surface = eglCreatePbufferSurface(display, config, surfaceAttributes);
+	const EGLContext context = eglCreateContext(display, config, EGL_NO_CONTEXT, contextAttributes);
+	assert(surface != EGL_NO_SURFACE && context != EGL_NO_CONTEXT);
+	assert(eglMakeCurrent(display, surface, surface, context) == EGL_TRUE);
+	glViewport(0, 0, 16, 16);
+
+	uint8_t pixel = 42;
+	gUnmanagedSurface source(1, 1, 8);
+	source.data = &pixel;
+	gEGLRenderer renderer;
+	assert(renderer.init(16, 16));
+	assert(renderer.drawSurface(source, 1, 1, 1, 1));
+	uint32_t scenePixel = 0xff102030;
+	gUnmanagedSurface scene(1, 1, 32);
+	scene.data = &scenePixel;
+	assert(renderer.createScene(scene));
+	checkPixel(1, 1, 42, 42, 42, 255);
+	assert(eglMakeCurrent(display, originalDraw, originalRead, original) == EGL_TRUE);
+	assert(!renderer.drawSurface(source, 1, 1, 1, 1));
+	assert(!renderer.release());
+	assert(eglDestroyContext(display, context) == EGL_TRUE);
+	assert(eglDestroySurface(display, surface) == EGL_TRUE);
+
+	GLuint sentinel = 0;
+	glGenTextures(1, &sentinel);
+	glBindTexture(GL_TEXTURE_2D, sentinel);
+	assert(renderer.contextLost());
+	assert(glIsTexture(sentinel));
+	assert(renderer.init(16, 16));
+	assert(renderer.drawSurface(source, 2, 2, 1, 1));
+	checkPixel(2, 2, 42, 42, 42, 255);
+	assert(renderer.release());
+	assert(glIsTexture(sentinel));
+	glDeleteTextures(1, &sentinel);
+	assert(glGetError() == GL_NO_ERROR);
+}
+}
+
+void testEglRenderer()
+{
+	testCompactSceneReadback();
+	uint8_t pixel = 0;
+	gRGB palette[] = {gRGB(200, 20, 10, 0), gRGB(5, 50, 100, 127)};
+	gUnmanagedSurface source(1, 1, 8);
+	source.data = &pixel;
+	source.clut.data = palette;
+	source.clut.colors = 2;
+	gEGLRenderer renderer;
+	assert(!renderer.drawSurface(source, 1, 1, 1, 1));
+	assert(!renderer.init(0, 16));
+	assert(renderer.init(16, 16));
+	assert(!renderer.init(16, 16));
+
+	glClear(GL_COLOR_BUFFER_BIT);
+	assert(renderer.drawSurface(source, 1, 1, 1, 1));
+	checkPixel(1, 1, 200, 20, 10, 255);
+	const GLuint first = boundTexture();
+	assert(first && glIsTexture(first));
+	assert(renderer.drawSurface(source, 2, 1, 1, 1));
+	assert(boundTexture() == first);
+	checkPixel(2, 1, 200, 20, 10, 255);
+
+	palette[0] = gRGB(10, 200, 20, 0);
+	assert(renderer.drawSurface(source, 3, 1, 1, 1));
+	const GLuint changedPalette = boundTexture();
+	assert(changedPalette && changedPalette != first);
+	checkPixel(3, 1, 10, 200, 20, 255);
+	pixel = 1;
+	assert(renderer.drawSurface(source, 4, 1, 1, 1));
+	const GLuint changedPixels = boundTexture();
+	assert(changedPixels && changedPixels != changedPalette);
+	checkPixel(4, 1, 5, 50, 100, 128);
+
+	uint32_t argb = 0xff123456;
+	gUnmanagedSurface surface32(1, 1, 32);
+	surface32.data = &argb;
+	assert(renderer.drawSurface(surface32, 5, 1, 1, 1));
+	checkPixel(5, 1, 0x12, 0x34, 0x56, 255);
+	assert(boundTexture() == 0);
+
+	testRetainedScene(renderer);
+	testSceneReset(renderer);
+
+	std::vector<uint8_t> largePixels(512 * 513, 42);
+	gUnmanagedSurface large(512, 513, 8);
+	large.data = largePixels.data();
+	assert(renderer.drawSurface(large, 6, 1, 1, 1));
+	checkPixel(6, 1, 42, 42, 42, 255);
+	assert(boundTexture() == 0);
+
+	assert(!renderer.drawSurface(source, 0, 0, 0, 1));
+	assert(!renderer.drawSurface(source, 0, 0, std::numeric_limits<float>::infinity(), 1));
+	gUnmanagedSurface invalid(1, 1, 8);
+	assert(!renderer.drawSurface(invalid, 0, 0, 1, 1));
+	glEnable(static_cast<GLenum>(0xffffffff));
+	assert(!renderer.drawSurface(source, 7, 1, 1, 1));
+	assert(renderer.drawSurface(source, 7, 1, 1, 1));
+	checkPixel(7, 1, 5, 50, 100, 128);
+
+	bool otherThreadResult = true;
+	std::thread other([&] { otherThreadResult = renderer.drawSurface(source, 1, 1, 1, 1); });
+	other.join();
+	assert(!otherThreadResult);
+	assert(renderer.release());
+	assert(!glIsTexture(first) && !glIsTexture(changedPalette) && !glIsTexture(changedPixels));
+	assert(renderer.release());
+	assert(glGetError() == GL_NO_ERROR);
+	testContextLoss();
+}

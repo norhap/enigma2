@@ -1,0 +1,69 @@
+#pragma once
+
+#include <lib/gdi/egl/gegl_context.h>
+#include <lib/gdi/egl/gegl_renderer.h>
+#include <lib/gdi/egl/inative_window_provider.h>
+#include <chrono>
+#include <thread>
+
+// Experimental presentation, not the Enigma2 main DC. The caller must
+// exclusively own the EGL display and serialize access to gles::version.
+// Operations must be serialized and performed on the starting render thread.
+class gEGLPresenter
+{
+	gEGLContext m_context;
+	gEGLRenderer m_renderer;
+	std::thread::id m_owner;
+	bool m_active = false;
+	bool m_rendererReady = false;
+	bool m_versionSet = false;
+	int m_previousVersion = 0;
+	int m_width = 0;
+	int m_height = 0;
+	int m_sceneWidth = 0;
+	int m_sceneHeight = 0;
+	INativeWindowProvider *m_provider = nullptr;
+
+	bool onOwnerThread(const char *operation) const;
+	bool startRenderer(int width, int height);
+	bool preparePresentation(const char *operation);
+	bool prepareSceneOperation(const char *operation);
+
+public:
+	gEGLPresenter() = default;
+	~gEGLPresenter();
+	gEGLPresenter(const gEGLPresenter &) = delete;
+	gEGLPresenter &operator=(const gEGLPresenter &) = delete;
+
+	// If startup cleanup fails, call stop again on the same thread.
+	bool startPbuffer(EGLNativeDisplayType display, int width, int height);
+	// Provider must outlive the presenter until stop succeeds, including after
+	// partial startup or a failed stop.
+	bool startWindow(INativeWindowProvider &provider, int width, int height);
+	// Failed draws are not swapped; the caller can retry or stop.
+	bool present(const gUnmanagedSurface &surface);
+	// Overwrite the selected pixels on GLES and copy them back before returning.
+	// Other scene pixels are not authoritative; the CPU surface remains the source
+	// for presentation and may be changed by software between calls.
+	bool fillSurface(gUnmanagedSurface &surface, const gRegion &clip, const gRGB &color);
+	// Scene operations are render-thread only. The caller must synchronize CPU
+	// reads and writes explicitly and retain its CPU copy if recovery is needed.
+	bool resetScene(const gUnmanagedSurface &surface, bool fullOverwrite = false);
+	bool updateScene(const gUnmanagedSurface &surface, const gRegion &clip);
+	bool supportsExactBlend();
+	bool blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip,
+		bool alphaTest = false, gEGLBlendMode blend = gEGLBlendMode::none);
+	bool readScene(gUnmanagedSurface &surface, const gRegion &clip);
+	bool presentScene();
+	// Capture the surface currently on screen, then fade from it to another
+	// 32-bit surface. presentFade blocks for about the given duration, plus the
+	// final swaps, and always discards the capture. It returns true only once
+	// the new surface has been presented exactly; otherwise call present().
+	bool captureFrame(const gUnmanagedSurface &surface);
+	bool presentFade(const gUnmanagedSurface &surface, std::chrono::milliseconds duration);
+	bool discardFrames();
+	// Single steps of a fade, with progress from 0 to 1.
+	bool beginTransition(const gUnmanagedSurface &surface);
+	bool presentTransition(float progress);
+	bool stop();
+};

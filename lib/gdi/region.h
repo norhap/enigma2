@@ -78,6 +78,7 @@ public:
 	virtual ~gRegion();
 
 	gRegion operator&(const gRegion &r2) const;
+	gRegion operator&(const eRect &clip) const;
 	gRegion operator-(const gRegion &r2) const;
 	gRegion operator|(const gRegion &r2) const;
 	gRegion &operator&=(const gRegion &r2);
@@ -88,6 +89,7 @@ public:
 	friend bool operator != (const gRegion &, const gRegion &);
 
 	void intersect(const gRegion &r1, const gRegion &r2);
+	void intersect(const gRegion &region, const eRect &clip);
 	void subtract(const gRegion &r1, const gRegion &r2);
 	void merge(const gRegion &r1, const gRegion &r2);
 

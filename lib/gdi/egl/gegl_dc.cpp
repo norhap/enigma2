@@ -1,0 +1,951 @@
+#include <lib/gdi/egl/gegl_dc.h>
+#include <lib/gdi/egl/gegl_trial_channel.h>
+#include <lib/gdi/accel.h>
+#include <lib/base/eerror.h>
+
+#include <chrono>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <limits>
+#include <utility>
+
+namespace
+{
+constexpr std::chrono::milliseconds windowFadeDuration(200);
+
+bool changesOnlyState(const gOpcode &opcode)
+{
+	switch (opcode.opcode) {
+	case gOpcode::setFont:
+	case gOpcode::setBackgroundColor:
+	case gOpcode::setForegroundColor:
+	case gOpcode::setBackgroundColorRGB:
+	case gOpcode::setForegroundColorRGB:
+	case gOpcode::setGradient:
+	case gOpcode::setRadius:
+	case gOpcode::setBorder:
+	case gOpcode::setOffset:
+	case gOpcode::setClip:
+	case gOpcode::addClip:
+	case gOpcode::popClip:
+		return true;
+	default:
+		return false;
+	}
+}
+
+bool validSoftwareSize(int width, int height)
+{
+	return width > 0 && height > 0 && width <= std::numeric_limits<int>::max() / 4 &&
+		height <= std::numeric_limits<int>::max() / (width * 4);
+}
+
+bool disjointFromSurface(const void *data, uintptr_t bytes, const gUnmanagedSurface &target)
+{
+	const uintptr_t begin = reinterpret_cast<uintptr_t>(data);
+	const uintptr_t targetBegin = reinterpret_cast<uintptr_t>(target.data);
+	const uintptr_t targetBytes = static_cast<uintptr_t>(target.y) * target.stride;
+	const uintptr_t limit = std::numeric_limits<uintptr_t>::max();
+	return bytes <= limit - begin && targetBytes <= limit - targetBegin &&
+		(begin + bytes <= targetBegin || targetBegin + targetBytes <= begin);
+}
+
+bool independentTextureSource(const gUnmanagedSurface &source, const gUnmanagedSurface &target)
+{
+	const int bypp = source.bpp == 32 ? 4 : source.bpp == 8 ? 1 : 0;
+	if (!source.data || source.data_phys || !bypp || source.bypp != bypp ||
+		source.x <= 0 || source.y <= 0 || source.stride <= 0 ||
+		source.x > source.stride / bypp ||
+		(bypp == 4 && (source.stride % 4 || reinterpret_cast<uintptr_t>(source.data) % alignof(uint32_t))) ||
+		(source.bpp == 8 && source.clut.data && (source.clut.colors < 0 || source.clut.colors > 256)) ||
+		source.y > std::numeric_limits<int>::max() / source.stride)
+		return false;
+	const uintptr_t sourceBytes = static_cast<uintptr_t>(source.y) * source.stride;
+	if (!disjointFromSurface(source.data, sourceBytes, target))
+		return false;
+	return source.bpp != 8 || !source.clut.data || !source.clut.colors ||
+		disjointFromSurface(source.clut.data, static_cast<uintptr_t>(source.clut.colors) * sizeof(gRGB), target);
+}
+}
+
+gEGLDC::gEGLDC(gPixmap *pixmap) : gMainDC(pixmap, false)
+{
+	registerEGLDC(this);
+}
+
+gEGLDC::~gEGLDC()
+{
+	unregisterEGLDC(this);
+	if (m_active)
+		eWarning("[gEGLDC] destroyed without stopping on the render thread");
+	if (m_framebufferHandover)
+		eWarning("[gEGLDC] destroyed during a framebuffer handover");
+}
+
+bool gEGLDC::createSoftwareDC(const eSize &size, ePtr<gEGLDC> &out)
+{
+	const int width = size.width();
+	const int height = size.height();
+	if (!gAccel::getInstance()) {
+		eWarning("[gEGLDC] software surface requires the graphics accelerator lifetime");
+		return false;
+	}
+	if (!validSoftwareSize(width, height)) {
+		eWarning("[gEGLDC] invalid software surface size %dx%d", width, height);
+		return false;
+	}
+	ePtr<gPixmap> pixmap = new gPixmap(size, 32, gPixmap::accelNever);
+	std::memset(pixmap->surface->data, 0, static_cast<size_t>(pixmap->surface->stride) * height);
+	out = new gEGLDC(pixmap);
+	return true;
+}
+
+bool gEGLDC::createSupervisedSoftwareDC(const eSize &size, gEGLTrialNotifier &notifier,
+	ePtr<gEGLDC> &out, bool scaleSoftwareResolution)
+{
+	if (out) {
+		eWarning("[gEGLDC] supervised software DC output must be empty");
+		return false;
+	}
+	ePtr<gEGLDC> dc;
+	if (!createSoftwareDC(size, dc))
+		return false;
+	if (!dc->setReadinessObserver([&notifier](bool ready) { notifier.notifyReadiness(ready); }) ||
+		!dc->setPresentationFailureObserver([&notifier]() { notifier.notifyFatal(); }) ||
+		!dc->setResolutionFailureObserver([&notifier]() { notifier.notifyFatal(); }) ||
+		!dc->setSuspendOnPresentationFailure(true))
+		return false;
+	dc->m_scaleSoftwareResolution = scaleSoftwareResolution;
+	out = dc;
+	return true;
+}
+
+bool gEGLDC::createDirectSoftwareDC(const eSize &size, gEGLTrialStopSignal &stopSignal,
+	ePtr<gEGLDC> &out, bool scaleSoftwareResolution)
+{
+	if (out || stopSignal.fd() < 0) {
+		eWarning("[gEGLDC] direct software DC requires an empty output and a stop signal");
+		return false;
+	}
+	ePtr<gEGLDC> dc;
+	if (!createSoftwareDC(size, dc))
+		return false;
+	if (!dc->setPresentationFailureObserver([&stopSignal]() { stopSignal.requestOrExit(); }) ||
+		!dc->setResolutionFailureObserver([&stopSignal]() { stopSignal.requestOrExit(); }) ||
+		!dc->setSuspendOnPresentationFailure(true))
+		return false;
+	const char *gpuFill = std::getenv("E2EGL_GPU_FILL");
+	if (gpuFill && std::strcmp(gpuFill, "1") == 0 && !dc->setExperimentalGPUFill(true))
+		return false;
+	const char *textureScene = std::getenv("E2EGL_TEXTURE_SCENE");
+	if (textureScene && *textureScene) {
+		if (std::strcmp(textureScene, "0") != 0 && std::strcmp(textureScene, "1") != 0) {
+			eWarning("[gEGLDC] invalid E2EGL_TEXTURE_SCENE value");
+			return false;
+		}
+		if (std::strcmp(textureScene, "1") == 0 && !dc->setExperimentalTextureScene(true))
+			return false;
+	}
+	const char *exactBlend = std::getenv("E2EGL_EXACT_BLEND");
+	if (exactBlend && *exactBlend) {
+		if (std::strcmp(exactBlend, "0") != 0 && std::strcmp(exactBlend, "1") != 0) {
+			eWarning("[gEGLDC] invalid E2EGL_EXACT_BLEND value");
+			return false;
+		}
+		if (std::strcmp(exactBlend, "1") == 0 && !dc->setExperimentalExactBlend(true))
+			return false;
+	}
+	const char *standardBlend = std::getenv("E2EGL_STANDARD_BLEND");
+	if (standardBlend && *standardBlend) {
+		if (std::strcmp(standardBlend, "0") != 0 && std::strcmp(standardBlend, "1") != 0) {
+			eWarning("[gEGLDC] invalid E2EGL_STANDARD_BLEND value");
+			return false;
+		}
+		if (std::strcmp(standardBlend, "1") == 0 && !dc->setExperimentalStandardBlend(true))
+			return false;
+	}
+	const char *windowFade = std::getenv("E2EGL_WINDOW_FADE");
+	const bool fadeConfigured = windowFade && *windowFade;
+	if (fadeConfigured && std::strcmp(windowFade, "0") != 0 && std::strcmp(windowFade, "1") != 0) {
+		eWarning("[gEGLDC] invalid E2EGL_WINDOW_FADE value");
+		return false;
+	}
+	if (!dc->setWindowFade(!fadeConfigured || std::strcmp(windowFade, "1") == 0))
+		return false;
+	dc->m_scaleSoftwareResolution = scaleSoftwareResolution;
+	out = dc;
+	return true;
+}
+
+bool gEGLDC::validSurface() const
+{
+	if (!m_pixmap || !m_pixmap->surface)
+		return false;
+	const gUnmanagedSurface &s = *m_pixmap->surface;
+	return s.data && !s.data_phys && s.bpp == 32 && s.bypp == 4 &&
+		s.x > 0 && s.y > 0 && s.stride > 0 && s.x <= s.stride / 4 &&
+		s.stride % 4 == 0 && reinterpret_cast<uintptr_t>(s.data) % alignof(uint32_t) == 0 &&
+		s.y <= std::numeric_limits<int>::max() / s.stride;
+}
+
+bool gEGLDC::matchesSurface() const
+{
+	return validSurface() && m_pixmap->surface == m_surface && m_surface->data == m_data &&
+		m_surface->x == m_width && m_surface->y == m_height && m_surface->stride == m_stride;
+}
+
+bool gEGLDC::onOwnerThread(const char *operation) const
+{
+	if (m_owner == std::this_thread::get_id())
+		return true;
+	eWarning("[gEGLDC] %s called outside the owning render thread", operation);
+	return false;
+}
+
+void gEGLDC::suspendDrawing()
+{
+	m_spinnerActive.store(false);
+	if (!islocked())
+		m_drawingGeneration.fetch_add(1);
+}
+
+void gEGLDC::resumeDrawing()
+{
+	if (islocked())
+		m_drawingGeneration.fetch_add(1);
+}
+
+bool gEGLDC::setReadinessObserver(std::function<void(bool)> observer)
+{
+	if (m_active || m_framebufferHandover || m_teletextState != TeletextState::idle) {
+		eWarning("[gEGLDC] cannot change readiness observer while active");
+		return false;
+	}
+	m_readinessObserver = std::move(observer);
+	return true;
+}
+
+bool gEGLDC::setPresentationFailureObserver(std::function<void()> observer)
+{
+	if (m_active || m_framebufferHandover || m_teletextState != TeletextState::idle) {
+		eWarning("[gEGLDC] cannot change presentation failure observer while active");
+		return false;
+	}
+	m_presentationFailureObserver = std::move(observer);
+	return true;
+}
+
+bool gEGLDC::setResolutionFailureObserver(std::function<void()> observer)
+{
+	if (m_active || m_framebufferHandover || m_teletextState != TeletextState::idle || m_resolutionRejected) {
+		eWarning("[gEGLDC] cannot change resolution failure observer while active or rejected");
+		return false;
+	}
+	m_resolutionFailureObserver = std::move(observer);
+	return true;
+}
+
+bool gEGLDC::setSuspendOnPresentationFailure(bool enabled)
+{
+	if (m_active || m_framebufferHandover || m_teletextState != TeletextState::idle || m_presentationFailureSuspended) {
+		eWarning("[gEGLDC] cannot change presentation failure policy while active or suspended by failure");
+		return false;
+	}
+	m_suspendOnPresentationFailure = enabled;
+	return true;
+}
+
+bool gEGLDC::setExperimentalGPUFill(bool enabled)
+{
+	if (m_active || m_framebufferHandover || m_teletextState != TeletextState::idle) {
+		eWarning("[gEGLDC] cannot change GPU fill while active");
+		return false;
+	}
+	m_gpuFillEnabled = enabled;
+	return true;
+}
+
+bool gEGLDC::setExperimentalTextureScene(bool enabled)
+{
+	if (m_active || m_framebufferHandover || m_teletextState != TeletextState::idle) {
+		eWarning("[gEGLDC] cannot change texture scene while active");
+		return false;
+	}
+
+	m_textureSceneEnabled = enabled;
+	return true;
+}
+
+bool gEGLDC::setExperimentalExactBlend(bool enabled)
+{
+	if (m_active || m_framebufferHandover || m_teletextState != TeletextState::idle ||
+		(enabled && m_standardBlendEnabled)) {
+		eWarning("[gEGLDC] cannot change exact blend while active or standard blend is enabled");
+		return false;
+	}
+	m_exactBlendEnabled = enabled;
+	return true;
+}
+
+bool gEGLDC::setExperimentalStandardBlend(bool enabled)
+{
+	if (m_active || m_framebufferHandover || m_teletextState != TeletextState::idle ||
+		(enabled && m_exactBlendEnabled)) {
+		eWarning("[gEGLDC] cannot change standard blend while active or exact blend is enabled");
+		return false;
+	}
+	m_standardBlendEnabled = enabled;
+	return true;
+}
+
+bool gEGLDC::setWindowFade(bool enabled)
+{
+	if (m_active || m_framebufferHandover || m_teletextState != TeletextState::idle) {
+		eWarning("[gEGLDC] cannot change window fade while active");
+		return false;
+	}
+	m_windowFadeEnabled = enabled;
+	return true;
+}
+
+void gEGLDC::scheduleWindowFade()
+{
+	if (!m_windowFadeEnabled || m_windowFadePending || !m_surfacePresented || m_presenter.usingFallback())
+		return;
+	if (m_presenter.captureFrame(*m_surface))
+		m_windowFadePending = true;
+	else
+		disableWindowFade();
+}
+
+bool gEGLDC::presentWindowFade()
+{
+	if (!m_windowFadePending)
+		return false;
+	m_windowFadePending = false;
+	if (m_presenter.usingFallback())
+		return false;
+	if (!m_presenter.presentFade(*m_surface, windowFadeDuration)) {
+		disableWindowFade();
+		return false;
+	}
+	if (++m_windowFadeCount == 1)
+		eWarning("[gEGLDC] GLES window fade active");
+	return true;
+}
+
+void gEGLDC::disableWindowFade()
+{
+	m_windowFadeEnabled = false;
+	eWarning("[gEGLDC] window fade failed; continuing without it");
+}
+
+void gEGLDC::reportTextureFailure()
+{
+	if (m_presentationFailureSuspended)
+		return;
+	eWarning("[gEGLDC] retained texture scene failed; drawing suspended");
+	m_presentationState.store(PresentationState::unavailable);
+	m_presentationFailureSuspended = true;
+	reportReadiness(false);
+	suspendDrawing();
+	if (m_presentationFailureObserver)
+		m_presentationFailureObserver();
+}
+
+bool gEGLDC::syncTextureBatch()
+{
+	if (!m_textureBatchPending)
+		return true;
+	if (!matchesSurface() || !m_presenter.readScene(*m_surface, m_textureDirty)) {
+		reportTextureFailure();
+		return false;
+	}
+	m_textureDirty = gRegion();
+	m_textureBatchPending = false;
+	return true;
+}
+
+bool gEGLDC::syncForExternalAccess()
+{
+	m_surfacePresented = false;
+	if (!m_textureBatchPending)
+		return true;
+	if (!onOwnerThread("syncForExternalAccess"))
+		return false;
+	return syncTextureBatch();
+}
+
+void gEGLDC::setResolution(int width, int height, int bpp)
+{
+	gRC *rc = gRC::getInstance();
+	if (!rc) {
+		eWarning("[gEGLDC] cannot request resolution without a render thread");
+		return;
+	}
+	rc->invoke([this, width, height, bpp]() {
+		requestFixedResolution(width, height, bpp);
+	});
+}
+
+bool gEGLDC::registerAsMain()
+{
+	if (!m_active || !onOwnerThread("registerAsMain") || islocked() ||
+		!matchesSurface() || m_presenter.usingFallback()) {
+		eWarning("[gEGLDC] cannot register an inactive or unavailable EGL main DC");
+		return false;
+	}
+	if (!tryRegisterInstance()) {
+		eWarning("[gEGLDC] a main DC is already registered");
+		return false;
+	}
+	AddRef();
+	m_mainRegistrationOwner = std::this_thread::get_id();
+	m_mainRegistrationProvider = m_provider;
+	return true;
+}
+
+gEGLDC::MainStartResult gEGLDC::startAsMain(gRC &rc, INativeWindowProvider &provider)
+{
+	if (gRC::getInstance() != &rc) {
+		eWarning("[gEGLDC] main startup requires the active render controller");
+		return MainStartResult::invalidState;
+	}
+	MainStartResult result = MainStartResult::invalidState;
+	rc.invoke([&]() {
+		ePtr<gMainDC> current;
+		if (gMainDC::getInstance(current) == 0) {
+			result = MainStartResult::mainPresent;
+			return;
+		}
+		if (m_active || m_framebufferHandover || m_teletextState != TeletextState::idle || m_mainRegistrationProvider) {
+			eWarning("[gEGLDC] main startup requires an idle DC");
+			return;
+		}
+		const bool started = startWindow(provider, [](const gUnmanagedSurface &) { return false; });
+		if (started && !usingFallback() && registerAsMain())
+			result = MainStartResult::selected;
+		else
+			result = stop() ? MainStartResult::failedStopped : MainStartResult::cleanupPending;
+	});
+	return result;
+}
+
+bool gEGLDC::unregisterAsMain()
+{
+	if (m_mainRegistrationOwner != std::this_thread::get_id() ||
+		m_active || m_framebufferHandover || m_teletextState == TeletextState::suspended || !m_mainRegistrationProvider ||
+		!m_mainRegistrationProvider->allowsFramebufferFallback()) {
+		eWarning("[gEGLDC] cannot unregister the main DC before confirmed release on the render thread");
+		return false;
+	}
+	ePtr<gEGLDC> keepAlive(this);
+	if (!unregisterInstance()) {
+		eWarning("[gEGLDC] this DC is not the registered main DC");
+		return false;
+	}
+	m_mainRegistrationOwner = std::thread::id();
+	m_mainRegistrationProvider = nullptr;
+	m_teletextTrialApproved = false;
+	Release();
+	return true;
+}
+
+gEGLDC::MainStopResult gEGLDC::stopAsMain(gRC &rc)
+{
+	if (gRC::getInstance() != &rc) {
+		eWarning("[gEGLDC] main shutdown requires the active render controller");
+		return MainStopResult::invalidState;
+	}
+	ePtr<gEGLDC> keepAlive(this);
+	MainStopResult result = MainStopResult::invalidState;
+	rc.invoke([&]() {
+		ePtr<gMainDC> current;
+		if (gMainDC::getInstance(current) != 0 || current.operator->() != this ||
+			m_mainRegistrationOwner != std::this_thread::get_id() ||
+			!m_mainRegistrationProvider || m_framebufferHandover ||
+			m_teletextState == TeletextState::suspended) {
+			eWarning("[gEGLDC] main shutdown requires this registered DC");
+			return;
+		}
+		if (!stop())
+			result = MainStopResult::cleanupPending;
+		else if (!unregisterAsMain())
+			result = MainStopResult::unregisterPending;
+		else
+			result = MainStopResult::stopped;
+	});
+	return result;
+}
+
+void gEGLDC::reportReadiness(bool ready)
+{
+	if (m_readinessReported == ready)
+		return;
+	m_readinessReported = ready;
+	if (m_readinessObserver)
+		m_readinessObserver(ready);
+}
+
+bool gEGLDC::startWindow(INativeWindowProvider &provider,
+	std::function<bool(const gUnmanagedSurface &)> fallback)
+{
+	if (m_active || m_framebufferHandover || m_teletextState != TeletextState::idle ||
+		m_resolutionRejected || m_presentationFailureSuspended || !validSurface() || !fallback) {
+		eWarning("[gEGLDC] active, handed over, suspended by failure, resolution rejected, or invalid surface or fallback");
+		return false;
+	}
+	if (m_mainRegistrationProvider &&
+		(m_mainRegistrationProvider != &provider || m_mainRegistrationOwner != std::this_thread::get_id())) {
+		eWarning("[gEGLDC] registered main DC requires its original provider and render thread");
+		return false;
+	}
+	if (eglGetCurrentContext() != EGL_NO_CONTEXT) {
+		eWarning("[gEGLDC] cannot start while another context is current");
+		return false;
+	}
+	m_owner = std::this_thread::get_id();
+	m_provider = &provider;
+	m_surface = m_pixmap->surface;
+	m_data = m_surface->data;
+	m_width = m_surface->x;
+	m_height = m_surface->y;
+	m_stride = m_surface->stride;
+	m_active = true;
+	m_presentationState.store(PresentationState::unavailable);
+	const bool started = m_presenter.startWindow(provider, m_width, m_height, *m_surface, std::move(fallback));
+	if (started && m_presenter.usingFallback())
+		m_presentationState.store(PresentationState::fallback);
+	if (started)
+		resumeDrawing();
+	return started;
+}
+
+bool gEGLDC::requestFixedResolution(int width, int height, int bpp)
+{
+	if (!m_active || !onOwnerThread("requestFixedResolution") || m_resolutionRejected) {
+		eWarning("[gEGLDC] cannot request resolution without an active, usable DC");
+		return false;
+	}
+	if (!syncTextureBatch())
+		return false;
+	if (width == m_width && height == m_height && bpp == 32 && matchesSurface())
+		return true;
+	if (m_scaleSoftwareResolution && bpp == 32 && validSoftwareSize(width, height) &&
+		!islocked() && !m_presenter.usingFallback() && matchesSurface()) {
+		ePtr<gPixmap> next = new gPixmap(eSize(width, height), 32, gPixmap::accelNever);
+		std::memset(next->surface->data, 0, static_cast<size_t>(next->surface->stride) * height);
+		suspendDrawing();
+		m_windowFadePending = m_surfacePresented = false;
+		if (!m_presenter.discardFrames())
+			disableWindowFade();
+		bool failureReported = false;
+		const bool presented = m_presenter.present(*next->surface, [this, &failureReported]() {
+			failureReported = true;
+			m_presentationState.store(PresentationState::unavailable);
+			reportReadiness(false);
+			m_presentationFailureSuspended = true;
+			if (m_presentationFailureObserver)
+				m_presentationFailureObserver();
+		}, false);
+		if (presented && !m_presenter.usingFallback()) {
+			m_pixmap = next;
+			m_surface = next->surface;
+			m_data = m_surface->data;
+			m_width = width;
+			m_height = height;
+			m_stride = m_surface->stride;
+			m_current_offset = ePoint(0, 0);
+			m_current_clip = gRegion();
+			while (!m_clip_stack.empty())
+				m_clip_stack.pop();
+			m_presentationState.store(PresentationState::egl);
+			resumeDrawing();
+			reportReadiness(true);
+			eWarning("[gEGLDC] software resolution %dx%d scaled to the original EGL window", width, height);
+			return true;
+		}
+		m_presentationState.store(PresentationState::unavailable);
+		m_resolutionRejected = true;
+		if (!failureReported) {
+			reportReadiness(false);
+			m_presentationFailureSuspended = true;
+			if (m_presentationFailureObserver)
+				m_presentationFailureObserver();
+		}
+		eWarning("[gEGLDC] failed to present resized software surface %dx%d", width, height);
+		return false;
+	}
+	m_resolutionRejected = true;
+	m_presentationState.store(PresentationState::unavailable);
+	reportReadiness(false);
+	suspendDrawing();
+	eWarning("[gEGLDC] resolution %dx%dx%d requires stopping the EGL trial", width, height, bpp);
+	if (m_resolutionFailureObserver)
+		m_resolutionFailureObserver();
+	return false;
+}
+
+bool gEGLDC::retryFallback()
+{
+	if (!m_active || m_resolutionRejected || m_presentationFailureSuspended || !onOwnerThread("retryFallback") || !islocked() || !matchesSurface()) {
+		eWarning("[gEGLDC] cannot retry fallback without a suspended DC and the original surface");
+		return false;
+	}
+	if (!m_presenter.retryFallback(*m_surface))
+		return false;
+	m_presentationState.store(PresentationState::fallback);
+	resumeDrawing();
+	return true;
+}
+
+bool gEGLDC::stop()
+{
+	if (!m_active)
+		return true;
+	if (!onOwnerThread("stop"))
+		return false;
+	if (!syncTextureBatch())
+		return false;
+	m_windowFadePending = m_surfacePresented = m_spinnerFlush = false;
+	m_presentationState.store(PresentationState::unavailable);
+	reportReadiness(false);
+	suspendDrawing();
+	if (!m_presenter.stop())
+		return false;
+	m_active = false;
+	m_owner = std::thread::id();
+	m_provider = nullptr;
+	m_surface = nullptr;
+	m_data = nullptr;
+	m_width = m_height = m_stride = 0;
+	return true;
+}
+
+bool gEGLDC::stopForFramebuffer()
+{
+	if (!m_active || m_teletextState != TeletextState::idle || !onOwnerThread("stopForFramebuffer"))
+		return false;
+	INativeWindowProvider *provider = m_provider;
+	const std::thread::id owner = m_owner;
+	if (!stop())
+		return false;
+	if (!provider || !provider->allowsFramebufferFallback()) {
+		eWarning("[gEGLDC] native provider has not released display ownership");
+		return false;
+	}
+	m_framebufferHandover = true;
+	m_handoverOwner = owner;
+	return true;
+}
+
+bool gEGLDC::finishFramebufferHandover()
+{
+	if (!m_framebufferHandover || m_handoverOwner != std::this_thread::get_id()) {
+		eWarning("[gEGLDC] no framebuffer handover on the owning render thread");
+		return false;
+	}
+	m_framebufferHandover = false;
+	m_handoverOwner = std::thread::id();
+	return true;
+}
+
+gEGLDC::TeletextApproval gEGLDC::approveTeletextForTrial(gEGLTrialChannel &channel)
+{
+	if (!m_active || !onOwnerThread("approveTeletextForTrial") ||
+		!m_mainRegistrationProvider || m_teletextState != TeletextState::idle ||
+		!m_readinessObserver || !m_readinessReported || !isPresentingEGL() || !m_suspendOnPresentationFailure ||
+		!m_presentationFailureObserver) {
+		eWarning("[gEGLDC] supervised teletext approval requires a presenting trial");
+		return TeletextApproval::failed;
+	}
+	const auto approval = channel.checkApproval();
+	if (approval == gEGLTrialChannel::Approval::pending)
+		return TeletextApproval::pending;
+	if (approval == gEGLTrialChannel::Approval::failed) {
+		m_presentationFailureObserver();
+		return TeletextApproval::failed;
+	}
+	m_teletextTrialApproved = true;
+	return TeletextApproval::approved;
+}
+
+bool gEGLDC::suspendForTeletext()
+{
+	if (!m_active || !onOwnerThread("suspendForTeletext") ||
+		m_teletextState != TeletextState::idle || !m_mainRegistrationProvider ||
+		m_mainRegistrationProvider != m_provider || m_presenter.usingFallback() ||
+		(m_readinessObserver && !m_teletextTrialApproved) || islocked() || !matchesSurface()) {
+		eWarning("[gEGLDC] cannot suspend the main graphics for teletext");
+		return false;
+	}
+	if (!stop()) {
+		m_teletextState = TeletextState::failed;
+		eWarning("[gEGLDC] teletext suspension failed");
+		if (m_presentationFailureObserver && (m_teletextTrialApproved || !m_readinessObserver))
+			m_presentationFailureObserver();
+		return false;
+	}
+	m_teletextState = TeletextState::suspended;
+	return true;
+}
+
+bool gEGLDC::resumeAfterTeletext(bool framebufferRestored)
+{
+	if (m_mainRegistrationOwner != std::this_thread::get_id() ||
+		m_teletextState != TeletextState::suspended || !m_mainRegistrationProvider) {
+		eWarning("[gEGLDC] no teletext suspension on the owning render thread");
+		return false;
+	}
+	if (!framebufferRestored) {
+		m_teletextState = TeletextState::failed;
+		eWarning("[gEGLDC] framebuffer access or restoration is uncertain; EGL remains stopped");
+		if (m_presentationFailureObserver && (m_teletextTrialApproved || !m_readinessObserver))
+			m_presentationFailureObserver();
+		return false;
+	}
+	INativeWindowProvider *provider = m_mainRegistrationProvider;
+	m_teletextState = TeletextState::idle;
+	if (!startWindow(*provider, [](const gUnmanagedSurface &) { return false; }) ||
+		usingFallback()) {
+		m_teletextState = TeletextState::failed;
+		eWarning("[gEGLDC] graphics restart after teletext failed");
+		if (m_presentationFailureObserver && (m_teletextTrialApproved || !m_readinessObserver))
+			m_presentationFailureObserver();
+		return false;
+	}
+	return true;
+}
+
+void gEGLDC::execPainter(const gOpcode *opcode, std::uint64_t generation)
+{
+	if (generation != drawingGeneration() || islocked()) {
+		discardOpcode(opcode);
+		return;
+	}
+	exec(opcode);
+}
+
+void gEGLDC::discardUntracked(const gOpcode *opcode)
+{
+	eWarning("[gEGLDC] rejecting an untracked queued drawing command");
+	discardOpcode(opcode);
+}
+
+void gEGLDC::exec(const gOpcode *opcode)
+{
+	if (islocked()) {
+		discardOpcode(opcode);
+		return;
+	}
+	if (!onOwnerThread("exec") || !matchesSurface()) {
+		eWarning("[gEGLDC] surface changed or drawing used the wrong thread; suspending");
+		m_presentationState.store(PresentationState::unavailable);
+		reportReadiness(false);
+		suspendDrawing();
+		discardOpcode(opcode);
+		return;
+	}
+	switch (opcode->opcode) {
+	case gOpcode::sendShow:
+	case gOpcode::sendHide:
+		scheduleWindowFade();
+		discardOpcode(opcode);
+		return;
+#ifdef USE_LIBVUGLES2
+	case gOpcode::sendShowItem:
+	case gOpcode::setFlush:
+	case gOpcode::setView:
+		discardOpcode(opcode);
+		return;
+#endif
+	default:
+		break;
+	}
+	if (opcode->opcode != gOpcode::flush && !changesOnlyState(*opcode))
+		m_surfacePresented = false;
+	// A blended blit only joins a pending batch. Starting one would upload the
+	// whole surface and read it back for work the CPU path can do in place.
+	if (m_textureSceneEnabled && m_mainRegistrationProvider && !m_presenter.usingFallback() &&
+		opcode->opcode == gOpcode::blit &&
+		!m_radius &&
+		opcode->parm.blit->pixmap && opcode->parm.blit->pixmap->surface &&
+		!(opcode->parm.blit->flags & ~(gPixmap::blitAlphaTest | gPixmap::blitAlphaBlend |
+			gPixmap::blitScale | gPixmap::blitKeepAspectRatio | gPixmap::blitHAlignCenter |
+			gPixmap::blitHAlignRight | gPixmap::blitVAlignCenter | gPixmap::blitVAlignBottom)) &&
+		(!(opcode->parm.blit->flags & gPixmap::blitAlphaBlend) ||
+		 (opcode->parm.blit->flags & gPixmap::blitAlphaTest) ||
+		 !opcode->parm.blit->pixmap->surface->transparent ||
+		 (m_textureBatchPending && (m_standardBlendEnabled ||
+		  (m_exactBlendEnabled &&
+		   (opcode->parm.blit->pixmap->surface->bpp == 32 || opcode->parm.blit->pixmap->surface->bpp == 8) &&
+		   m_presenter.supportsExactBlend())))) &&
+		independentTextureSource(*opcode->parm.blit->pixmap->surface, *m_surface)) {
+		const gUnmanagedSurface &source = *opcode->parm.blit->pixmap->surface;
+		const eRect &position = opcode->parm.blit->position;
+		const int flags = opcode->parm.blit->flags;
+		const int64_t width = static_cast<int64_t>(position.right()) - position.left();
+		const int64_t height = static_cast<int64_t>(position.bottom()) - position.top();
+		const int64_t left = static_cast<int64_t>(position.left()) + m_current_offset.x();
+		const int64_t top = static_cast<int64_t>(position.top()) + m_current_offset.y();
+		int64_t x = left;
+		int64_t y = top;
+		const int64_t min = std::numeric_limits<int>::min();
+		const int64_t max = std::numeric_limits<int>::max();
+		const int64_t right = static_cast<int64_t>(position.right()) + m_current_offset.x();
+		const int64_t bottom = static_cast<int64_t>(position.bottom()) + m_current_offset.y();
+		if (!(flags & gPixmap::blitScale) && width >= 0 && height >= 0 && width <= max && height <= max) {
+			if (flags & gPixmap::blitHAlignCenter)
+				x += (width - source.x) / 2;
+			else if (flags & gPixmap::blitHAlignRight)
+				x += width - source.x;
+			if (flags & gPixmap::blitVAlignCenter)
+				y += (height - source.y) / 2;
+			else if (flags & gPixmap::blitVAlignBottom)
+				y += height - source.y;
+		}
+		const eRect &blitClip = opcode->parm.blit->clip;
+		const int64_t clipLeft = static_cast<int64_t>(blitClip.left()) + m_current_offset.x();
+		const int64_t clipTop = static_cast<int64_t>(blitClip.top()) + m_current_offset.y();
+		const int64_t clipRight = static_cast<int64_t>(blitClip.right()) + m_current_offset.x();
+		const int64_t clipBottom = static_cast<int64_t>(blitClip.bottom()) + m_current_offset.y();
+		if (width >= min && width <= max && height >= min && height <= max &&
+			left >= min && left <= max && top >= min && top <= max &&
+			right >= min && right <= max && bottom >= min && bottom <= max &&
+			(!(flags & gPixmap::blitScale) || (width == source.x && height == source.y)) &&
+			x >= min && y >= min && x + source.x <= max && y + source.y <= max &&
+			(!blitClip.valid() || (clipLeft >= min && clipTop >= min &&
+				clipRight <= max && clipBottom <= max))) {
+			gRegion clip = m_current_clip & eRect(static_cast<int>(x), static_cast<int>(y), source.x, source.y);
+			if (blitClip.valid())
+				clip &= eRect(ePoint(static_cast<int>(clipLeft), static_cast<int>(clipTop)),
+					ePoint(static_cast<int>(clipRight), static_cast<int>(clipBottom)));
+			if (clip.rects.empty()) {
+				m_radius_edges = 0;
+				discardOpcode(opcode);
+				return;
+			}
+			const bool hadPending = m_textureBatchPending;
+			const bool alphaTest = source.transparent && (opcode->parm.blit->flags & gPixmap::blitAlphaTest);
+			const bool alphaBlend = source.transparent && !alphaTest &&
+				(opcode->parm.blit->flags & gPixmap::blitAlphaBlend);
+			const gEGLBlendMode blend = !alphaBlend ? gEGLBlendMode::none :
+				m_standardBlendEnabled ? gEGLBlendMode::standard : gEGLBlendMode::exact;
+			const bool fullOverwrite = !alphaTest && !alphaBlend && clip.rects.size() == 1 &&
+				clip.rects.front() == eRect(0, 0, m_width, m_height);
+			if ((hadPending || m_presenter.resetScene(*m_surface, fullOverwrite)) &&
+				m_presenter.blitScene(source, static_cast<int>(x), static_cast<int>(y), clip, alphaTest, blend)) {
+				m_textureDirty |= clip;
+				m_textureBatchPending = true;
+				m_radius_edges = 0;
+				++m_textureBlitCount;
+				if (m_textureBlitCount == 1)
+					eWarning("[gEGLDC] experimental retained GLES texture blits active");
+				if (blend == gEGLBlendMode::exact && !m_exactBlendReported) {
+					m_exactBlendReported = true;
+					eWarning("[gEGLDC] experimental GLES exact alpha blending active");
+				}
+				discardOpcode(opcode);
+				return;
+			}
+			if (hadPending) {
+				reportTextureFailure();
+				discardOpcode(opcode);
+				return;
+			}
+			m_textureSceneEnabled = false;
+			eWarning("[gEGLDC] texture scene unavailable; continuing with software blits");
+		}
+	}
+	if (m_textureBatchPending && changesOnlyState(*opcode)) {
+		gDC::exec(opcode);
+		return;
+	}
+	const bool presentRetainedScene = m_textureBatchPending && opcode->opcode == gOpcode::flush;
+	if (!syncTextureBatch()) {
+		discardOpcode(opcode);
+		return;
+	}
+	// gRC flushes right after each spinner command. That flush must not use up a
+	// pending fade, which belongs to the window that is still being painted.
+	switch (opcode->opcode) {
+	case gOpcode::enableSpinner:
+		m_spinnerFlush = true;
+		gDC::exec(opcode);
+		m_spinnerActive.store(true);
+		return;
+	case gOpcode::incrementSpinner:
+		m_spinnerFlush = true;
+		if (!m_spinnerActive.load()) {
+			gOpcode enable = {};
+			enable.opcode = gOpcode::enableSpinner;
+			gDC::exec(&enable);
+			m_spinnerActive.store(true);
+		} else
+			gDC::exec(opcode);
+		return;
+	case gOpcode::disableSpinner:
+		m_spinnerFlush = true;
+		if (m_spinnerActive.exchange(false))
+			gDC::exec(opcode);
+		return;
+	default:
+		break;
+	}
+	if (m_gpuFillEnabled && !m_presenter.usingFallback() &&
+		(opcode->opcode == gOpcode::fill || opcode->opcode == gOpcode::fillRegion ||
+		 opcode->opcode == gOpcode::clear)) {
+		gRegion clip = m_current_clip;
+		if (opcode->opcode == gOpcode::fill) {
+			eRect area = opcode->parm.fill->area;
+			area.moveBy(m_current_offset);
+			clip &= area;
+		} else if (opcode->opcode == gOpcode::fillRegion) {
+			gRegion area = opcode->parm.fillRegion->region;
+			area.moveBy(m_current_offset);
+			clip &= area;
+		}
+		const gRGB &color = opcode->opcode == gOpcode::clear ? m_background_color_rgb : m_foreground_color_rgb;
+		if (clip.rects.empty()) {
+			discardOpcode(opcode);
+			return;
+		}
+		if (m_presenter.fillSurface(*m_surface, clip, color)) {
+			++m_gpuFillCount;
+			if (m_gpuFillCount == 1)
+				eWarning("[gEGLDC] experimental GLES fills active with CPU readback");
+			discardOpcode(opcode);
+			return;
+		}
+		m_gpuFillEnabled = false;
+		eWarning("[gEGLDC] GLES fill failed; continuing with software drawing");
+	}
+	const bool flush = opcode->opcode == gOpcode::flush;
+	gDC::exec(opcode);
+	if (flush) {
+		const bool spinnerFlush = std::exchange(m_spinnerFlush, false);
+		bool success = !spinnerFlush && presentWindowFade();
+		if (!success) {
+			m_presentationState.store(PresentationState::unavailable);
+			const auto onFailure = [this]() {
+				reportReadiness(false);
+				if (m_suspendOnPresentationFailure)
+					m_presentationFailureSuspended = true;
+				if (m_presentationFailureObserver)
+					m_presentationFailureObserver();
+			};
+			success = presentRetainedScene ?
+				m_presenter.presentScene(*m_surface, onFailure, !m_suspendOnPresentationFailure) :
+				m_presenter.present(*m_surface, onFailure, !m_suspendOnPresentationFailure);
+		}
+		m_surfacePresented = success;
+		m_presentationState.store(!success ? PresentationState::unavailable :
+			m_presenter.usingFallback() ? PresentationState::fallback : PresentationState::egl);
+		reportReadiness(success && !m_presenter.usingFallback());
+		if (!success) {
+			eWarning("[gEGLDC] presentation failed; drawing suspended pending retry");
+			suspendDrawing();
+		}
+	}
+}

@@ -12,6 +12,8 @@
 #undef SYNC_PAINT
 
 #include <pthread.h>
+#include <functional>
+#include <memory>
 #include <stack>
 #include <list>
 #include <vector>
@@ -28,6 +30,7 @@
 class eTextPara;
 
 class gDC;
+struct gRenderInvocation;
 struct gOpcode
 {
 	enum Opcode
@@ -79,6 +82,7 @@ struct gOpcode
 		setCompositing,
 		sendShow,
 		sendHide,
+		invoke,
 #ifdef USE_LIBVUGLES2
 		sendShowItem,
 		setFlush,
@@ -110,6 +114,8 @@ struct gOpcode
 			int scrollpos;
 			int *offset;
 			int tabwidth;
+			// Keeps offset valid until the render thread has finished with it.
+			std::shared_ptr<int> offsetOwner;
 		} *renderText;
 
 		struct prenderPara
@@ -195,6 +201,8 @@ struct gOpcode
 
 		gCompositingData *setCompositing;
 
+		gRenderInvocation *invoke;
+
 		struct psetShowHideInfo
 		{
 			ePoint point;
@@ -261,6 +269,12 @@ public:
 	virtual ~gRC();
 
 	void submit(const gOpcode &o);
+	// Callbacks must not throw; keep gRC alive and do not hold render-thread locks.
+	void invoke(const std::function<void()> &function);
+	// Attempts to enqueue without waiting for the queue mutex or space. A true
+	// result does not mean completion; captures and gRC must outlive the callback.
+	// The callback must not throw.
+	bool tryInvokeAsync(const std::function<void()> &function);
 
 #ifdef CONFIG_ION
 	void lock();
@@ -285,6 +299,7 @@ class gPainter
 	gOpcode *beginptr;
 	void begin(const eRect &rect);
 	void end();
+	void submit(gOpcode &opcode);
 
 public:
 	gPainter(gDC *dc, eRect rect = eRect());
@@ -322,6 +337,9 @@ public:
 		RT_SCROLL = 1024
 	};
 	void renderText(const eRect &position, const std::string &string, int flags = 0, gRGB bordercolor = gRGB(), int border = 0, int markedpos = -1, int *offset = 0, int tabwidth = -1);
+	// The render thread reads and writes offset later. Use this overload when
+	// the caller can be destroyed before the queued command has run.
+	void renderText(const eRect &position, const std::string &string, int flags, gRGB bordercolor, int border, int markedpos, const std::shared_ptr<int> &offset, int tabwidth = -1);
 
 	void renderPara(eTextPara *para, ePoint offset = ePoint(0, 0));
 
@@ -416,6 +434,9 @@ protected:
 	eRect m_spinner_pos;
 	int m_spinner_num, m_spinner_i;
 
+	void discardOpcode(const gOpcode *opcode);
+	virtual void fillTextBackground(const gRegion &clip);
+
 public:
 	virtual void exec(const gOpcode *opcode);
 	gDC(gPixmap *pixmap);
@@ -430,6 +451,8 @@ public:
 	gRGB getRGB(gColor col);
 	virtual eSize size() { return m_pixmap->size(); }
 	virtual int islocked() const { return 0; }
+	virtual bool isHardwareAccelerated() const { return false; }
+	virtual void renderGlyph(const ePoint &pos, gPixmap *glyph_mask, const gRGB &color, const gRegion *textClip = nullptr);
 
 	virtual void enableSpinner();
 	virtual void disableSpinner();

@@ -1,0 +1,78 @@
+#pragma once
+
+#include <EGL/egl.h>
+#include <lib/gdi/egl/gtexture_cache.h>
+#include <lib/gdi/egl/shader/gtexture_shader.h>
+#include <thread>
+
+class gRegion;
+
+enum class gEGLBlendMode { none, exact, standard };
+
+// Experimental off-screen drawing only; this does not own the EGL context,
+// framebuffer or window. All operations run on the initializing thread.
+// The caller controls viewport, blending and clipping, and keeps surface data
+// and palette stable during each draw.
+class gEGLRenderer
+{
+	gTextureCache m_cache;
+	gTextureShader m_shader;
+	EGLContext m_context = EGL_NO_CONTEXT;
+	std::thread::id m_owner;
+	GLuint m_sceneTexture = 0;
+	GLuint m_sceneFramebuffer = 0;
+	int m_sceneWidth = 0;
+	int m_sceneHeight = 0;
+	int m_outputWidth = 0;
+	int m_outputHeight = 0;
+	bool m_sceneValid = false;
+	GLuint m_previousFrame = 0;
+	GLuint m_nextFrame = 0;
+
+	bool onOwnerThread(const char *operation) const;
+	bool currentContext(const char *operation) const;
+
+public:
+	gEGLRenderer() = default;
+	~gEGLRenderer();
+	gEGLRenderer(const gEGLRenderer &) = delete;
+	gEGLRenderer &operator=(const gEGLRenderer &) = delete;
+
+	// Requires an existing current GLES2 context and gles::version == 2.
+	bool init(int width, int height);
+	bool drawSurface(const gUnmanagedSurface &surface, float x, float y, float width, float height);
+	// A retained GPU scene uses the CPU surface's top row as texture row zero.
+	// Fill is an overwrite, with the same inverted alpha convention as gPixmap.
+	// Readback writes only pixel bytes, leaving row padding unchanged.
+	bool createScene(const gUnmanagedSurface &surface);
+	// With fullOverwrite, the next operation must overwrite every scene pixel
+	// before any readback or presentation.
+	bool resetScene(const gUnmanagedSurface &surface, bool fullOverwrite = false);
+	bool fillScene(const gRegion &clip, const gRGB &color);
+	// Copy an unscaled 32-bit or indexed 8-bit surface.
+	// Alpha test follows the software threshold for the source format.
+	// The destination may extend outside the scene; clip rectangles must be in bounds.
+	// No CPU copy of the destination is updated by this operation.
+	bool supportsExactBlend();
+	bool blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip,
+		bool alphaTest = false, gEGLBlendMode blend = gEGLBlendMode::none);
+	// Copy only the indicated regions between the CPU surface and GPU scene.
+	bool updateScene(const gUnmanagedSurface &surface, const gRegion &clip);
+	bool readScene(gUnmanagedSurface &surface, const gRegion &clip);
+	bool readScene(gUnmanagedSurface &surface);
+	bool drawScene(float x, float y, float width, float height);
+	bool destroyScene();
+	// Upload the start and end of a transition once each. Both must be 32-bit
+	// but may differ in size; each one fills the destination rectangle.
+	bool captureFrame(const gUnmanagedSurface &surface);
+	bool prepareTransition(const gUnmanagedSurface &surface);
+	// Mix both frames into straight alpha; the caller must disable blending.
+	// A progress of 1 draws only the new frame, exactly like drawSurface.
+	bool drawTransition(float x, float y, float width, float height, float progress);
+	bool hasFrames() const { return m_previousFrame || m_nextFrame; }
+	bool discardFrames();
+	// Release before the context is destroyed. contextLost is only for a
+	// genuinely lost or destroyed context; it performs no GL calls.
+	bool release();
+	bool contextLost();
+};

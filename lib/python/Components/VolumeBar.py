@@ -13,3 +13,4 @@ class VolumeBar(VariableValue, GUIComponent):
 
 	def postWidgetCreate(self, instance):
 		instance.setRange(0, 100)
+		instance.setValue(self.getValue())  # Keep the value when a skin change replaces the widget.

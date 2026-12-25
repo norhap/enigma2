@@ -1,5 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <errno.h>
+#include <string.h>
 #include <fcntl.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
@@ -8,6 +10,41 @@
 #include <linux/kd.h>
 
 #include <lib/gdi/fb.h>
+
+#ifdef ENABLE_GLES_SHADERS
+#include <mutex>
+#include <unordered_set>
+
+namespace
+{
+struct EGLFallbackRegistry
+{
+	std::mutex mutex;
+	std::unordered_set<const fbClass *> unsafe;
+	std::unordered_set<const fbClass *> resumeUnsafe;
+};
+
+EGLFallbackRegistry &eglFallbackRegistry()
+{
+	static EGLFallbackRegistry registry;
+	return registry;
+}
+
+bool eglFallbackUnsafe(const fbClass *framebuffer)
+{
+	auto &registry = eglFallbackRegistry();
+	std::lock_guard<std::mutex> guard(registry.mutex);
+	return registry.unsafe.count(framebuffer) != 0;
+}
+
+bool eglResumeUnsafe(const fbClass *framebuffer)
+{
+	auto &registry = eglFallbackRegistry();
+	std::lock_guard<std::mutex> guard(registry.mutex);
+	return registry.resumeUnsafe.count(framebuffer) != 0;
+}
+}
+#endif
 
 #ifndef FBIO_WAITFORVSYNC
 #define FBIO_WAITFORVSYNC _IOW('F', 0x20, uint32_t)
@@ -37,7 +74,12 @@ fbClass *fbClass::getInstance()
 
 fbClass::fbClass(const char *fb)
 {
+#ifdef ENABLE_GLES_SHADERS
+	// Construct the registry before this framebuffer so it outlives the instance.
+	(void)eglFallbackRegistry();
+#endif
 	m_manual_blit=-1;
+	m_number_of_pages=0;
 	instance=this;
 	locked=0;
 	lfb = 0;
@@ -248,7 +290,12 @@ int fbClass::SetMode(int nxRes, int nyRes, int nbpp)
 	m_number_of_pages = screeninfo.yres_virtual / nyRes;
 	eDebug("[fb] %d page(s) available!", m_number_of_pages);
 
-	ioctl(fbFd, FBIOGET_VSCREENINFO, &screeninfo);
+	if (ioctl(fbFd, FBIOGET_VSCREENINFO, &screeninfo) < 0) {
+#ifdef ENABLE_GLES_SHADERS
+		eWarning("[fb] FBIOGET_VSCREENINFO after SetMode: %m");
+		disableEGLFallback();
+#endif
+	}
 
 	if ((screeninfo.xres != (unsigned int)nxRes) || (screeninfo.yres != (unsigned int)nyRes) ||
 		(screeninfo.bits_per_pixel != (unsigned int)nbpp))
@@ -256,6 +303,9 @@ int fbClass::SetMode(int nxRes, int nyRes, int nbpp)
 		eDebug("[fb] SetMode failed: wanted: %dx%dx%d, got %dx%dx%d",
 			nxRes, nyRes, nbpp,
 			screeninfo.xres, screeninfo.yres, screeninfo.bits_per_pixel);
+#ifdef ENABLE_GLES_SHADERS
+		disableEGLFallback();
+#endif
 	}
 	xRes=screeninfo.xres;
 	yRes=screeninfo.yres;
@@ -264,6 +314,10 @@ int fbClass::SetMode(int nxRes, int nyRes, int nbpp)
 	if (ioctl(fbFd, FBIOGET_FSCREENINFO, &fix)<0)
 	{
 		eDebug("[fb] FBIOGET_FSCREENINFO %m");
+#ifdef ENABLE_GLES_SHADERS
+		disableEGLFallback();
+#endif
+		return fixedInfoFailure;
 	}
 	stride=fix.line_length;
 
@@ -275,7 +329,12 @@ int fbClass::SetMode(int nxRes, int nyRes, int nbpp)
 #endif
 
 	memset(lfb, 0, stride*yRes);
+#ifdef ENABLE_GLES_SHADERS
+	if (blitChecked() < 0)
+		disableEGLFallback();
+#else
 	blit();
+#endif
 	return 0;
 }
 
@@ -301,13 +360,56 @@ int fbClass::waitVSync()
 
 void fbClass::blit()
 {
+#ifdef ENABLE_GLES_SHADERS
+	blitChecked();
+}
+
+int fbClass::blitChecked()
+{
+#endif
 #if !defined(CONFIG_ION)
 	if (m_manual_blit == 1) {
-		if (ioctl(fbFd, FBIO_BLIT) < 0)
+		if (ioctl(fbFd, FBIO_BLIT) < 0) {
 			eDebug("[fb] FBIO_BLIT %m");
+#ifdef ENABLE_GLES_SHADERS
+			return -1;
+#endif
+		}
 	}
 #endif
+#ifdef ENABLE_GLES_SHADERS
+	return 0;
+#endif
 }
+
+#ifdef ENABLE_GLES_SHADERS
+void fbClass::disableEGLFallback(bool blocksEGLResume)
+{
+	auto &registry = eglFallbackRegistry();
+	bool inserted;
+	{
+		std::lock_guard<std::mutex> guard(registry.mutex);
+		inserted = registry.unsafe.insert(this).second;
+		if (blocksEGLResume)
+			registry.resumeUnsafe.insert(this);
+	}
+	if (inserted)
+		eWarning("[fb] EGL fallback disabled after a framebuffer operation failure");
+}
+
+bool fbClass::supportsEGLFallback32() const
+{
+	return !eglFallbackUnsafe(this) && fbFd >= 0 && !locked && lfb && lfb != MAP_FAILED && available > 0 &&
+		screeninfo.bits_per_pixel == 32 && !screeninfo.grayscale && !screeninfo.nonstd &&
+		screeninfo.red.offset == 16 && screeninfo.red.length == 8 && !screeninfo.red.msb_right &&
+		screeninfo.green.offset == 8 && screeninfo.green.length == 8 && !screeninfo.green.msb_right &&
+		screeninfo.blue.offset == 0 && screeninfo.blue.length == 8 && !screeninfo.blue.msb_right &&
+		screeninfo.transp.offset == 24 && screeninfo.transp.length == 8 && !screeninfo.transp.msb_right &&
+		screeninfo.xoffset == 0 && !(screeninfo.vmode & FB_VMODE_YWRAP) &&
+		(screeninfo.yoffset == 0 || (m_number_of_pages == 2 && screeninfo.yoffset == screeninfo.yres)) &&
+		(m_number_of_pages == 1 || m_number_of_pages == 2);
+}
+#endif
 
 fbClass::~fbClass()
 {
@@ -327,6 +429,12 @@ fbClass::~fbClass()
 		::close(fbFd);
 		fbFd = -1;
 	}
+#ifdef ENABLE_GLES_SHADERS
+	auto &registry = eglFallbackRegistry();
+	std::lock_guard<std::mutex> guard(registry.mutex);
+	registry.unsafe.erase(this);
+	registry.resumeUnsafe.erase(this);
+#endif
 }
 
 int fbClass::PutCMAP()
@@ -336,12 +444,21 @@ int fbClass::PutCMAP()
 
 int fbClass::lock()
 {
+	if (fbFd < 0)
+	{
+		eWarning("[fb] cannot lock an unavailable framebuffer");
+		return -1;
+	}
 	if (locked)
 		return -1;
 	if (m_manual_blit == 1)
 	{
 		locked = 2;
 		disableManualBlit();
+#ifdef ENABLE_GLES_SHADERS
+		if (m_manual_blit != 0)
+			disableEGLFallback();
+#endif
 	}
 	else
 		locked = 1;
@@ -352,12 +469,52 @@ void fbClass::unlock()
 {
 	if (!locked)
 		return;
-	if (locked == 2)  // re-enable manualBlit
+	if (locked == 2) {  // re-enable manualBlit
 		enableManualBlit();
+#ifdef ENABLE_GLES_SHADERS
+		if (m_manual_blit != 1)
+			disableEGLFallback();
+#endif
+	}
 	locked=0;
-	SetMode(xRes, yRes, bpp);
-	PutCMAP();
+	const int modeResult = SetMode(xRes, yRes, bpp);
+	if (modeResult == fixedInfoFailure) {
+		eLog(0, "[fb] fixed framebuffer information unavailable; terminating");
+		::_exit(EXIT_FAILURE);
+	}
+	const int paletteResult = PutCMAP();
+#ifdef ENABLE_GLES_SHADERS
+	const int paletteError = paletteResult < 0 ? errno : 0;
+	if (modeResult < 0)
+		disableEGLFallback();
+	if (paletteResult < 0) {
+		eWarning("[fb] FBIOPUTCMAP failed: %s (%d)", strerror(paletteError), paletteError);
+		const bool optionalForEGL = modeResult == 0 && screeninfo.bits_per_pixel == 32 &&
+			paletteError == EINVAL;
+		disableEGLFallback(!optionalForEGL);
+		if (optionalForEGL)
+			eWarning("[fb] 32-bit palette rejected; framebuffer fallback disabled, attempting EGL resume");
+	}
+#else
+	(void)paletteResult;
+#endif
 }
+
+#ifdef ENABLE_GLES_SHADERS
+bool fbClass::unlockForEGL()
+{
+	if (!locked) {
+		eWarning("[fb] cannot check restoration without a framebuffer lock");
+		return false;
+	}
+	unlock();
+	if (eglResumeUnsafe(this)) {
+		eWarning("[fb] framebuffer restoration is not safe for EGL handover");
+		return false;
+	}
+	return true;
+}
+#endif
 
 void fbClass::enableManualBlit()
 {

@@ -1,0 +1,710 @@
+#include <lib/gdi/egl/gegl_renderer.h>
+#include <lib/gdi/egl/gscene_readback.h>
+#include <lib/base/eerror.h>
+#include <lib/gdi/egl/gles_version.h>
+#include <lib/gdi/region.h>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <cmath>
+#include <limits>
+#include <memory>
+#include <new>
+
+namespace
+{
+bool validSceneSurface(const gUnmanagedSurface &surface)
+{
+	if (!surface.data || surface.bpp != 32 || surface.bypp != 4 ||
+		surface.x <= 0 || surface.y <= 0 || surface.stride <= 0 ||
+		surface.x > surface.stride / 4)
+		return false;
+	const size_t width = static_cast<size_t>(surface.x);
+	const size_t height = static_cast<size_t>(surface.y);
+	const size_t stride = static_cast<size_t>(surface.stride);
+	const size_t limit = static_cast<size_t>(std::numeric_limits<std::ptrdiff_t>::max());
+	return height <= limit / width / 4 &&
+		(height - 1) <= (limit - width * 4) / stride;
+}
+
+bool validSceneBlitSource(const gUnmanagedSurface &surface)
+{
+	if (surface.bpp != 8)
+		return validSceneSurface(surface);
+	if (!surface.data || surface.bypp != 1 || surface.x <= 0 || surface.y <= 0 ||
+		surface.stride < surface.x ||
+		(surface.clut.data && (surface.clut.colors < 0 || surface.clut.colors > 256)))
+		return false;
+	const size_t width = static_cast<size_t>(surface.x);
+	const size_t height = static_cast<size_t>(surface.y);
+	const size_t limit = static_cast<size_t>(std::numeric_limits<std::ptrdiff_t>::max());
+	return height <= limit / width / 4 &&
+		(height - 1) <= (limit - width) / static_cast<size_t>(surface.stride);
+}
+
+bool sceneRegionBytes(const gRegion &clip, int width, int height, size_t &bytes)
+{
+	bytes = 0;
+	const size_t limit = static_cast<size_t>(std::numeric_limits<std::ptrdiff_t>::max());
+	for (const eRect &rect : clip.rects) {
+		if (rect.empty())
+			continue;
+		if (rect.left() < 0 || rect.top() < 0 || rect.right() > width || rect.bottom() > height)
+			return false;
+		const size_t row = static_cast<size_t>(rect.width()) * 4;
+		const size_t rows = static_cast<size_t>(rect.height());
+		if (row > (limit - bytes) / rows)
+			return false;
+		bytes += row * rows;
+	}
+	return true;
+}
+}
+
+gEGLRenderer::~gEGLRenderer()
+{
+	if (m_context != EGL_NO_CONTEXT)
+		eWarning("[gEGLRenderer] destroyed without releasing or reporting context loss");
+}
+
+bool gEGLRenderer::onOwnerThread(const char *operation) const
+{
+	if (m_owner != std::this_thread::get_id()) {
+		eWarning("[gEGLRenderer] %s called outside the owning thread", operation);
+		return false;
+	}
+	return true;
+}
+
+bool gEGLRenderer::currentContext(const char *operation) const
+{
+	if (m_context == EGL_NO_CONTEXT) {
+		eWarning("[gEGLRenderer] %s called without an initialized renderer", operation);
+		return false;
+	}
+	if (!onOwnerThread(operation))
+		return false;
+	if (eglGetCurrentContext() != m_context) {
+		eWarning("[gEGLRenderer] %s called without the owning EGL context current", operation);
+		return false;
+	}
+	return true;
+}
+
+bool gEGLRenderer::init(int width, int height)
+{
+	if (m_context != EGL_NO_CONTEXT || width <= 0 || height <= 0) {
+		eWarning("[gEGLRenderer] already initialized or invalid resolution %dx%d", width, height);
+		return false;
+	}
+	const EGLContext context = eglGetCurrentContext();
+	const EGLDisplay display = eglGetCurrentDisplay();
+	EGLint version = 0;
+	if (context == EGL_NO_CONTEXT || display == EGL_NO_DISPLAY ||
+		eglQueryContext(display, context, EGL_CONTEXT_CLIENT_VERSION, &version) != EGL_TRUE ||
+		version != 2 || gles::version != 2) {
+		eWarning("[gEGLRenderer] a current GLES2 context and matching version are required");
+		return false;
+	}
+	if (!m_shader.init())
+		return false;
+	m_shader.setResolution(width, height);
+	const GLenum error = glGetError();
+	if (error != GL_NO_ERROR) {
+		eWarning("[gEGLRenderer] failed to set projection: 0x%x", error);
+		m_shader.release();
+		return false;
+	}
+	m_context = context;
+	m_owner = std::this_thread::get_id();
+	m_outputWidth = width;
+	m_outputHeight = height;
+	return true;
+}
+
+bool gEGLRenderer::drawSurface(const gUnmanagedSurface &surface, float x, float y, float width, float height)
+{
+	if (!currentContext("draw"))
+		return false;
+	if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(width) || !std::isfinite(height) ||
+		width <= 0 || height <= 0) {
+		eWarning("[gEGLRenderer] invalid destination rectangle");
+		return false;
+	}
+	const bool cached = gTextureCache::canCache(surface);
+	const GLuint texture = cached ? m_cache.getTexture(surface) : uploadSurfaceTexture(surface);
+	if (!texture)
+		return false;
+	const bool luma = surface.bpp == 8 && !surface.clut.data;
+	const bool drawn = m_shader.drawTexture(x, y, width, height, texture, 1, 0, 0, 0, 0, 1, 1,
+		gTextureShader::alphaTestOff, luma);
+	if (!cached) {
+		glDeleteTextures(1, &texture);
+		const GLenum error = glGetError();
+		if (error != GL_NO_ERROR) {
+			eWarning("[gEGLRenderer] failed to delete temporary texture: 0x%x", error);
+			return false;
+		}
+	}
+	return drawn;
+}
+
+bool gEGLRenderer::createScene(const gUnmanagedSurface &surface)
+{
+	if (!currentContext("createScene") || m_sceneFramebuffer || !validSceneSurface(surface)) {
+		eWarning("[gEGLRenderer] cannot create scene from this surface");
+		return false;
+	}
+	GLint previousFramebuffer = 0;
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previousFramebuffer);
+	if (glGetError() != GL_NO_ERROR) {
+		eWarning("[gEGLRenderer] cannot query framebuffer binding");
+		return false;
+	}
+	const GLuint texture = uploadSurfaceTexture(surface);
+	if (!texture)
+		return false;
+	GLuint framebuffer = 0;
+	glGenFramebuffers(1, &framebuffer);
+	if (framebuffer) {
+		glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+	}
+	const GLenum status = framebuffer ? glCheckFramebufferStatus(GL_FRAMEBUFFER) : 0;
+	GLint red = 0, green = 0, blue = 0, alpha = 0;
+	if (status == GL_FRAMEBUFFER_COMPLETE) {
+		glGetIntegerv(GL_RED_BITS, &red);
+		glGetIntegerv(GL_GREEN_BITS, &green);
+		glGetIntegerv(GL_BLUE_BITS, &blue);
+		glGetIntegerv(GL_ALPHA_BITS, &alpha);
+	}
+	const GLenum error = glGetError();
+	glBindFramebuffer(GL_FRAMEBUFFER, previousFramebuffer);
+	const GLenum restoreError = glGetError();
+	if (!framebuffer || status != GL_FRAMEBUFFER_COMPLETE || error != GL_NO_ERROR ||
+		restoreError != GL_NO_ERROR || red < 8 || green < 8 || blue < 8 || alpha < 8) {
+		eWarning("[gEGLRenderer] scene framebuffer unavailable: status=0x%x error=0x%x restore=0x%x rgba=%d/%d/%d/%d",
+			status, error, restoreError, red, green, blue, alpha);
+		if (framebuffer)
+			glDeleteFramebuffers(1, &framebuffer);
+		glDeleteTextures(1, &texture);
+		return false;
+	}
+	m_sceneFramebuffer = framebuffer;
+	m_sceneTexture = texture;
+	m_sceneWidth = surface.x;
+	m_sceneHeight = surface.y;
+	m_sceneValid = true;
+	return true;
+}
+
+bool gEGLRenderer::resetScene(const gUnmanagedSurface &surface, bool fullOverwrite)
+{
+	if (!currentContext("resetScene"))
+		return false;
+	if (m_sceneValid && surface.x == m_sceneWidth && surface.y == m_sceneHeight) {
+		if (fullOverwrite && validSceneSurface(surface))
+			return true;
+		if (updateScene(surface, gRegion(eRect(0, 0, m_sceneWidth, m_sceneHeight))))
+			return true;
+		if (!destroyScene())
+			eWarning("[gEGLRenderer] failed to discard scene after reset failure");
+		return false;
+	}
+	if (m_sceneFramebuffer && !destroyScene())
+		return false;
+	return createScene(surface);
+}
+
+bool gEGLRenderer::fillScene(const gRegion &clip, const gRGB &color)
+{
+	if (!currentContext("fillScene") || !m_sceneValid) {
+		eWarning("[gEGLRenderer] no usable scene for fill");
+		return false;
+	}
+	for (const eRect &rect : clip.rects) {
+		if (!rect.empty() && (rect.left() < 0 || rect.top() < 0 ||
+			rect.right() > m_sceneWidth || rect.bottom() > m_sceneHeight)) {
+			eWarning("[gEGLRenderer] scene fill lies outside the surface");
+			return false;
+		}
+	}
+	GLint previousFramebuffer = 0, scissor[4] = {};
+	GLfloat clearColor[4] = {};
+	GLboolean colorMask[4] = {};
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previousFramebuffer);
+	glGetIntegerv(GL_SCISSOR_BOX, scissor);
+	glGetFloatv(GL_COLOR_CLEAR_VALUE, clearColor);
+	glGetBooleanv(GL_COLOR_WRITEMASK, colorMask);
+	const bool scissorEnabled = glIsEnabled(GL_SCISSOR_TEST);
+	const bool ditherEnabled = glIsEnabled(GL_DITHER);
+	if (glGetError() != GL_NO_ERROR) {
+		eWarning("[gEGLRenderer] cannot save GL state for scene fill");
+		return false;
+	}
+	glBindFramebuffer(GL_FRAMEBUFFER, m_sceneFramebuffer);
+	glEnable(GL_SCISSOR_TEST);
+	glDisable(GL_DITHER);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	glClearColor(color.r / 255.0f, color.g / 255.0f, color.b / 255.0f, (255 - color.a) / 255.0f);
+	for (const eRect &rect : clip.rects) {
+		if (!rect.empty()) {
+			glScissor(rect.left(), rect.top(), rect.width(), rect.height());
+			glClear(GL_COLOR_BUFFER_BIT);
+		}
+	}
+	const GLenum error = glGetError();
+	glBindFramebuffer(GL_FRAMEBUFFER, previousFramebuffer);
+	glScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
+	if (!scissorEnabled)
+		glDisable(GL_SCISSOR_TEST);
+	if (ditherEnabled)
+		glEnable(GL_DITHER);
+	glColorMask(colorMask[0], colorMask[1], colorMask[2], colorMask[3]);
+	glClearColor(clearColor[0], clearColor[1], clearColor[2], clearColor[3]);
+	const GLenum restoreError = glGetError();
+	if (error != GL_NO_ERROR || restoreError != GL_NO_ERROR) {
+		m_sceneValid = false;
+		eWarning("[gEGLRenderer] scene fill failed: 0x%x, restore 0x%x", error, restoreError);
+		return false;
+	}
+	return true;
+}
+
+bool gEGLRenderer::supportsExactBlend()
+{
+	return currentContext("supportsExactBlend") && m_shader.supportsExactBlend();
+}
+
+bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip,
+	bool alphaTest, gEGLBlendMode blend)
+{
+	if (!currentContext("blitScene") || !m_sceneValid || !validSceneBlitSource(source) ||
+		(blend != gEGLBlendMode::none && alphaTest) ||
+		(blend == gEGLBlendMode::exact && !m_shader.supportsExactBlend())) {
+		eWarning("[gEGLRenderer] invalid scene blit");
+		return false;
+	}
+	const bool alphaBlend = blend != gEGLBlendMode::none;
+	const bool exactBlend = blend == gEGLBlendMode::exact;
+	const bool standardBlend = blend == gEGLBlendMode::standard;
+	size_t bytes = 0;
+	if (!sceneRegionBytes(clip, m_sceneWidth, m_sceneHeight, bytes)) {
+		eWarning("[gEGLRenderer] invalid scene blit region");
+		return false;
+	}
+	if (!bytes || static_cast<int64_t>(x) + source.x <= 0 ||
+		static_cast<int64_t>(y) + source.y <= 0 || x >= m_sceneWidth || y >= m_sceneHeight)
+		return true;
+	GLint framebuffer = 0, viewport[4] = {}, scissor[4] = {};
+	GLint activeTexture = 0, texture0 = 0, texture1 = 0;
+	GLint blendSrcRgb = 0, blendDstRgb = 0, blendSrcAlpha = 0, blendDstAlpha = 0;
+	GLint blendEquationRgb = 0, blendEquationAlpha = 0;
+	GLboolean colorMask[4] = {};
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
+	glGetIntegerv(GL_VIEWPORT, viewport);
+	glGetIntegerv(GL_SCISSOR_BOX, scissor);
+	glGetBooleanv(GL_COLOR_WRITEMASK, colorMask);
+	const bool scissorEnabled = glIsEnabled(GL_SCISSOR_TEST);
+	const bool blendEnabled = glIsEnabled(GL_BLEND);
+	const bool ditherEnabled = glIsEnabled(GL_DITHER);
+	const bool depthEnabled = glIsEnabled(GL_DEPTH_TEST);
+	const bool stencilEnabled = glIsEnabled(GL_STENCIL_TEST);
+	const bool cullEnabled = glIsEnabled(GL_CULL_FACE);
+	const bool sampleCoverageEnabled = glIsEnabled(GL_SAMPLE_COVERAGE);
+	const bool alphaCoverageEnabled = glIsEnabled(GL_SAMPLE_ALPHA_TO_COVERAGE);
+	if (standardBlend) {
+		glGetIntegerv(GL_BLEND_SRC_RGB, &blendSrcRgb);
+		glGetIntegerv(GL_BLEND_DST_RGB, &blendDstRgb);
+		glGetIntegerv(GL_BLEND_SRC_ALPHA, &blendSrcAlpha);
+		glGetIntegerv(GL_BLEND_DST_ALPHA, &blendDstAlpha);
+		glGetIntegerv(GL_BLEND_EQUATION_RGB, &blendEquationRgb);
+		glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &blendEquationAlpha);
+	}
+	if (alphaBlend) {
+		glGetIntegerv(GL_ACTIVE_TEXTURE, &activeTexture);
+		glActiveTexture(GL_TEXTURE0);
+		glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture0);
+		if (exactBlend) {
+			glActiveTexture(GL_TEXTURE1);
+			glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture1);
+			glActiveTexture(GL_TEXTURE0);
+		}
+	}
+	if (glGetError() != GL_NO_ERROR) {
+		if (alphaBlend)
+			glActiveTexture(activeTexture);
+		eWarning("[gEGLRenderer] cannot save GL state for scene blit");
+		return false;
+	}
+	const bool cached = (standardBlend || blend == gEGLBlendMode::none) && gTextureCache::canCache32(source);
+	const GLuint texture = cached ? m_cache.getTexture(source) : uploadSurfaceTexture(source);
+	if (!texture) {
+		if (alphaBlend)
+			glActiveTexture(activeTexture);
+		return false;
+	}
+	if (alphaTest || alphaBlend || source.bpp == 8 || cached) {
+		GLint previousTexture = 0;
+		glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture);
+		glBindTexture(GL_TEXTURE_2D, texture);
+		const GLint filter = alphaTest || alphaBlend || source.bpp == 8 ? GL_NEAREST : GL_LINEAR;
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+		glBindTexture(GL_TEXTURE_2D, previousTexture);
+	}
+	glBindFramebuffer(GL_FRAMEBUFFER, m_sceneFramebuffer);
+	glViewport(0, 0, m_sceneWidth, m_sceneHeight);
+	glEnable(GL_SCISSOR_TEST);
+	if (standardBlend) {
+		glEnable(GL_BLEND);
+		glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+		glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+	} else
+		glDisable(GL_BLEND);
+	glDisable(GL_DITHER);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_STENCIL_TEST);
+	glDisable(GL_CULL_FACE);
+	glDisable(GL_SAMPLE_COVERAGE);
+	glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	m_shader.setFramebufferResolution(m_sceneWidth, m_sceneHeight);
+	GLuint destination = 0;
+	if (exactBlend) {
+		glGenTextures(1, &destination);
+		glActiveTexture(GL_TEXTURE1);
+		glBindTexture(GL_TEXTURE_2D, destination);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		if (destination)
+			glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, m_sceneWidth, m_sceneHeight, 0);
+		glActiveTexture(GL_TEXTURE0);
+	}
+	bool success = (!exactBlend || destination) && glGetError() == GL_NO_ERROR;
+	for (const eRect &rect : clip.rects) {
+		if (!success)
+			break;
+		if (!rect.empty()) {
+			glScissor(rect.left(), rect.top(), rect.width(), rect.height());
+			success = exactBlend ?
+				m_shader.drawExactBlend(x, y, source.x, source.y, texture, destination, m_sceneWidth, m_sceneHeight) :
+				m_shader.drawTexture(x, y, source.x, source.y, texture, 1.0f, 0.0f, 0,
+					0.0f, 0.0f, 1.0f, 1.0f, gTextureShader::alphaTestMode(alphaTest, false, source.bpp == 8),
+					source.bpp == 8 && !source.clut.data);
+		}
+	}
+	m_shader.setResolution(m_outputWidth, m_outputHeight);
+	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+	glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+	glScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
+	if (!scissorEnabled)
+		glDisable(GL_SCISSOR_TEST);
+	if (blendEnabled)
+		glEnable(GL_BLEND);
+	else
+		glDisable(GL_BLEND);
+	if (standardBlend) {
+		glBlendFuncSeparate(blendSrcRgb, blendDstRgb, blendSrcAlpha, blendDstAlpha);
+		glBlendEquationSeparate(blendEquationRgb, blendEquationAlpha);
+	}
+	if (ditherEnabled)
+		glEnable(GL_DITHER);
+	if (depthEnabled)
+		glEnable(GL_DEPTH_TEST);
+	if (stencilEnabled)
+		glEnable(GL_STENCIL_TEST);
+	if (cullEnabled)
+		glEnable(GL_CULL_FACE);
+	if (sampleCoverageEnabled)
+		glEnable(GL_SAMPLE_COVERAGE);
+	if (alphaCoverageEnabled)
+		glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+	glColorMask(colorMask[0], colorMask[1], colorMask[2], colorMask[3]);
+	if (!cached)
+		glDeleteTextures(1, &texture);
+	else if (!alphaBlend) {
+		glActiveTexture(GL_TEXTURE0);
+		glBindTexture(GL_TEXTURE_2D, 0);
+	}
+	if (destination)
+		glDeleteTextures(1, &destination);
+	if (alphaBlend) {
+		glActiveTexture(GL_TEXTURE0);
+		glBindTexture(GL_TEXTURE_2D, texture0);
+		if (exactBlend) {
+			glActiveTexture(GL_TEXTURE1);
+			glBindTexture(GL_TEXTURE_2D, texture1);
+		}
+		glActiveTexture(activeTexture);
+	}
+	const GLenum error = glGetError();
+	if (!success || error != GL_NO_ERROR) {
+		m_sceneValid = false;
+		eWarning("[gEGLRenderer] scene blit failed or GL state could not be restored: 0x%x", error);
+		return false;
+	}
+	return true;
+}
+
+bool gEGLRenderer::updateScene(const gUnmanagedSurface &surface, const gRegion &clip)
+{
+	if (!currentContext("updateScene") || !m_sceneValid || !validSceneSurface(surface) ||
+		surface.x != m_sceneWidth || surface.y != m_sceneHeight) {
+		eWarning("[gEGLRenderer] scene update requires a matching 32-bit surface");
+		return false;
+	}
+	size_t bytes = 0;
+	if (!sceneRegionBytes(clip, surface.x, surface.y, bytes)) {
+		eWarning("[gEGLRenderer] invalid scene update region");
+		return false;
+	}
+	if (!bytes)
+		return true;
+	std::unique_ptr<uint8_t[]> pixels(new (std::nothrow) uint8_t[bytes]);
+	if (!pixels) {
+		eWarning("[gEGLRenderer] cannot allocate scene update buffer");
+		return false;
+	}
+	size_t offset = 0;
+	const uint8_t *source = static_cast<const uint8_t *>(surface.data);
+	for (const eRect &rect : clip.rects) {
+		if (rect.empty())
+			continue;
+		for (int y = rect.top(); y < rect.bottom(); ++y) {
+			const uint8_t *row = source + static_cast<size_t>(y) * surface.stride + static_cast<size_t>(rect.left()) * 4;
+			for (int x = 0; x < rect.width(); ++x) {
+				uint32_t pixel;
+				std::memcpy(&pixel, row + static_cast<size_t>(x) * 4, sizeof(pixel));
+				pixels[offset++] = (pixel >> 16) & 0xff;
+				pixels[offset++] = (pixel >> 8) & 0xff;
+				pixels[offset++] = pixel & 0xff;
+				pixels[offset++] = pixel >> 24;
+			}
+		}
+	}
+	GLint previousTexture = 0, unpackAlignment = 0;
+	glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture);
+	glGetIntegerv(GL_UNPACK_ALIGNMENT, &unpackAlignment);
+	if (glGetError() != GL_NO_ERROR) {
+		eWarning("[gEGLRenderer] cannot save GL state for scene update");
+		return false;
+	}
+	glBindTexture(GL_TEXTURE_2D, m_sceneTexture);
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+	offset = 0;
+	for (const eRect &rect : clip.rects) {
+		if (rect.empty())
+			continue;
+		glTexSubImage2D(GL_TEXTURE_2D, 0, rect.left(), rect.top(), rect.width(), rect.height(),
+			GL_RGBA, GL_UNSIGNED_BYTE, pixels.get() + offset);
+		offset += static_cast<size_t>(rect.width()) * rect.height() * 4;
+	}
+	const GLenum error = glGetError();
+	glPixelStorei(GL_UNPACK_ALIGNMENT, unpackAlignment);
+	glBindTexture(GL_TEXTURE_2D, previousTexture);
+	const GLenum restoreError = glGetError();
+	if (error != GL_NO_ERROR || restoreError != GL_NO_ERROR) {
+		m_sceneValid = false;
+		eWarning("[gEGLRenderer] scene update failed: 0x%x, restore 0x%x", error, restoreError);
+		return false;
+	}
+	return true;
+}
+
+bool gEGLRenderer::readScene(gUnmanagedSurface &surface, const gRegion &clip)
+{
+	if (!currentContext("readScene") || !m_sceneValid || !validSceneSurface(surface) ||
+		surface.x != m_sceneWidth || surface.y != m_sceneHeight) {
+		eWarning("[gEGLRenderer] scene readback requires a matching 32-bit surface");
+		return false;
+	}
+	size_t bytes = 0;
+	if (!sceneRegionBytes(clip, surface.x, surface.y, bytes)) {
+		eWarning("[gEGLRenderer] invalid scene readback region");
+		return false;
+	}
+	if (!bytes)
+		return true;
+	eRect bounds;
+	const bool compact = compactSceneReadback(clip, bytes, bounds);
+	const size_t readBytes = compact ? static_cast<size_t>(bounds.width()) * bounds.height() * 4 : bytes;
+	std::unique_ptr<uint8_t[]> pixels(new (std::nothrow) uint8_t[readBytes]);
+	if (!pixels) {
+		eWarning("[gEGLRenderer] cannot allocate scene readback buffer");
+		return false;
+	}
+	GLint previousFramebuffer = 0, packAlignment = 0;
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previousFramebuffer);
+	glGetIntegerv(GL_PACK_ALIGNMENT, &packAlignment);
+	if (glGetError() != GL_NO_ERROR) {
+		eWarning("[gEGLRenderer] cannot save GL state for scene readback");
+		return false;
+	}
+	glBindFramebuffer(GL_FRAMEBUFFER, m_sceneFramebuffer);
+	glPixelStorei(GL_PACK_ALIGNMENT, 4);
+	size_t offset = 0;
+	if (compact)
+		glReadPixels(bounds.left(), bounds.top(), bounds.width(), bounds.height(), GL_RGBA, GL_UNSIGNED_BYTE, pixels.get());
+	else
+		for (const eRect &rect : clip.rects) {
+			if (rect.empty())
+				continue;
+			glReadPixels(rect.left(), rect.top(), rect.width(), rect.height(), GL_RGBA, GL_UNSIGNED_BYTE,
+				pixels.get() + offset);
+			offset += static_cast<size_t>(rect.width()) * rect.height() * 4;
+		}
+	const GLenum error = glGetError();
+	glPixelStorei(GL_PACK_ALIGNMENT, packAlignment);
+	glBindFramebuffer(GL_FRAMEBUFFER, previousFramebuffer);
+	const GLenum restoreError = glGetError();
+	if (error != GL_NO_ERROR || restoreError != GL_NO_ERROR) {
+		m_sceneValid = false;
+		eWarning("[gEGLRenderer] scene readback failed: 0x%x, restore 0x%x", error, restoreError);
+		return false;
+	}
+	offset = 0;
+	for (const eRect &rect : clip.rects) {
+		if (rect.empty())
+			continue;
+		for (int y = rect.top(); y < rect.bottom(); ++y) {
+			uint8_t *row = static_cast<uint8_t *>(surface.data) +
+				static_cast<size_t>(y) * surface.stride + static_cast<size_t>(rect.left()) * 4;
+			if (compact)
+				offset = (static_cast<size_t>(y - bounds.top()) * bounds.width() + rect.left() - bounds.left()) * 4;
+			for (int x = 0; x < rect.width(); ++x) {
+				const uint8_t *rgba = pixels.get() + offset;
+				const uint32_t argb = (static_cast<uint32_t>(rgba[3]) << 24) |
+					(static_cast<uint32_t>(rgba[0]) << 16) | (static_cast<uint32_t>(rgba[1]) << 8) | rgba[2];
+				std::memcpy(row + static_cast<size_t>(x) * 4, &argb, sizeof(argb));
+				offset += 4;
+			}
+		}
+	}
+	return true;
+}
+
+bool gEGLRenderer::readScene(gUnmanagedSurface &surface)
+{
+	if (!validSceneSurface(surface)) {
+		eWarning("[gEGLRenderer] scene readback requires a valid surface");
+		return false;
+	}
+	return readScene(surface, gRegion(eRect(0, 0, surface.x, surface.y)));
+}
+
+bool gEGLRenderer::drawScene(float x, float y, float width, float height)
+{
+	if (!currentContext("drawScene") || !m_sceneValid ||
+		!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(width) || !std::isfinite(height) ||
+		width <= 0 || height <= 0) {
+		eWarning("[gEGLRenderer] cannot draw the scene");
+		return false;
+	}
+	GLint framebuffer = 0;
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
+	if (glGetError() != GL_NO_ERROR || static_cast<GLuint>(framebuffer) == m_sceneFramebuffer) {
+		eWarning("[gEGLRenderer] cannot draw a scene into itself");
+		return false;
+	}
+	return m_shader.drawTexture(x, y, width, height, m_sceneTexture, 1, 0, 0, 0, 0, 1, 1,
+		gTextureShader::alphaTestOff, false);
+}
+
+bool gEGLRenderer::destroyScene()
+{
+	if (!currentContext("destroyScene"))
+		return false;
+	if (m_sceneFramebuffer)
+		glDeleteFramebuffers(1, &m_sceneFramebuffer);
+	if (m_sceneTexture)
+		glDeleteTextures(1, &m_sceneTexture);
+	m_sceneFramebuffer = m_sceneTexture = 0;
+	m_sceneWidth = m_sceneHeight = 0;
+	m_sceneValid = false;
+	const GLenum error = glGetError();
+	if (error != GL_NO_ERROR)
+		eWarning("[gEGLRenderer] scene cleanup failed: 0x%x", error);
+	return error == GL_NO_ERROR;
+}
+
+bool gEGLRenderer::captureFrame(const gUnmanagedSurface &surface)
+{
+	if (!currentContext("captureFrame") || !validSceneSurface(surface) || !discardFrames())
+		return false;
+	m_previousFrame = uploadSurfaceTexture(surface);
+	return m_previousFrame != 0;
+}
+
+bool gEGLRenderer::prepareTransition(const gUnmanagedSurface &surface)
+{
+	if (!currentContext("prepareTransition") || !m_previousFrame || m_nextFrame || !validSceneSurface(surface))
+		return false;
+	m_nextFrame = uploadSurfaceTexture(surface);
+	return m_nextFrame != 0;
+}
+
+bool gEGLRenderer::drawTransition(float x, float y, float width, float height, float progress)
+{
+	if (!currentContext("drawTransition") || !m_previousFrame || !m_nextFrame ||
+		!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(width) || !std::isfinite(height) ||
+		width <= 0 || height <= 0 || !(progress >= 0.0f && progress <= 1.0f)) {
+		eWarning("[gEGLRenderer] cannot draw the transition");
+		return false;
+	}
+	return m_shader.drawTexture(x, y, width, height, m_nextFrame, 1, 0, 0, 0, 0, 1, 1,
+		gTextureShader::alphaTestOff, false, 0, 0, -1, -1, false,
+		progress < 1.0f ? m_previousFrame : 0, progress);
+}
+
+bool gEGLRenderer::discardFrames()
+{
+	if (!hasFrames())
+		return true;
+	if (!currentContext("discardFrames"))
+		return false;
+	const GLuint textures[] = {m_previousFrame, m_nextFrame};
+	glDeleteTextures(2, textures);
+	m_previousFrame = m_nextFrame = 0;
+	const GLenum error = glGetError();
+	if (error != GL_NO_ERROR)
+		eWarning("[gEGLRenderer] transition cleanup failed: 0x%x", error);
+	return error == GL_NO_ERROR;
+}
+
+bool gEGLRenderer::release()
+{
+	if (m_context == EGL_NO_CONTEXT)
+		return true;
+	if (!currentContext("release"))
+		return false;
+	const bool framesReleased = discardFrames();
+	const bool sceneReleased = destroyScene();
+	const bool cacheCleared = m_cache.clear();
+	m_shader.release();
+	const GLenum error = glGetError();
+	if (error != GL_NO_ERROR)
+		eWarning("[gEGLRenderer] failed to release shader: 0x%x", error);
+	m_context = EGL_NO_CONTEXT;
+	m_owner = std::thread::id();
+	return framesReleased && sceneReleased && cacheCleared && error == GL_NO_ERROR;
+}
+
+bool gEGLRenderer::contextLost()
+{
+	if (m_context == EGL_NO_CONTEXT)
+		return true;
+	if (!onOwnerThread("contextLost"))
+		return false;
+	m_cache.contextLost();
+	m_shader.release(false);
+	m_previousFrame = m_nextFrame = 0;
+	m_sceneFramebuffer = m_sceneTexture = 0;
+	m_sceneWidth = m_sceneHeight = 0;
+	m_sceneValid = false;
+	m_context = EGL_NO_CONTEXT;
+	m_owner = std::thread::id();
+	return true;
+}

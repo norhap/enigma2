@@ -1,6 +1,7 @@
 #include <lib/base/cfile.h>
 #include <lib/base/eerror.h>
 #include <lib/base/elock.h>
+#include <cerrno>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -180,11 +181,14 @@ int formatTime(char *buf, int bufferSize, int flags)
 
 void eDebugImpl(int flags, const char* fmt, ...)
 {
+	// Reading the time can change errno; keep the caller's value for %m.
+	const int savedErrno = errno;
 	char * buf = new char[eDEBUG_BUFLEN];
 
 	int pos = formatTime(buf, eDEBUG_BUFLEN, flags);
 
 	va_list ap;
+	errno = savedErrno;
 	va_start(ap, fmt);
 	int vsize = vsnprintf(buf + pos, eDEBUG_BUFLEN - pos, fmt, ap);
 	va_end(ap);
@@ -202,6 +206,7 @@ void eDebugImpl(int flags, const char* fmt, ...)
 		buf = new char[pos + vsize + 2];
 		pos = formatTime(buf, pos + vsize, flags);
 
+		errno = savedErrno;
 		va_start(ap, fmt);
 		vsize = vsnprintf(buf + pos, vsize + 1, fmt, ap);
 		va_end(ap);
@@ -222,6 +227,7 @@ void eDebugImpl(int flags, const char* fmt, ...)
 	if (ret < 0) (void)ret;
 
 	delete[] buf;
+	errno = savedErrno;
 	if (flags & _DBGFLG_FATAL)
 		bsodFatal("enigma2");
 }

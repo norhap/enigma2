@@ -453,6 +453,139 @@ if test x"$with_accelerationaccumulation" = xyes ; then
 	AC_DEFINE(SUPPORT_ACCUMULATED_ACCELERATION_OPERATIONS, 1,[Accumulate blit/fill acceleration operations])
 fi
 
+AC_ARG_ENABLE([gles-shaders],
+	AS_HELP_STRING([--enable-gles-shaders], [build experimental GLES shaders and off-screen renderer (does not select EGL output)]),
+	[enable_gles_shaders="$enableval"], [enable_gles_shaders=no])
+AS_CASE([$enable_gles_shaders], [yes|no], [], [AC_MSG_ERROR([--enable-gles-shaders accepts yes or no])])
+AS_IF([test "x$enable_gles_shaders" = "xyes"], [
+	PKG_CHECK_MODULES([GLES2], [glesv2], [], [
+		AC_MSG_NOTICE([glesv2.pc not found; testing -lGLESv2 directly])
+		GLES2_CFLAGS=""
+		GLES2_LIBS="-lGLESv2"
+	])
+	PKG_CHECK_MODULES([EGL], [egl], [], [
+		AC_MSG_NOTICE([egl.pc not found; testing -lEGL directly])
+		EGL_CFLAGS=""
+		EGL_LIBS="-lEGL"
+	])
+	saved_CPPFLAGS="$CPPFLAGS"
+	saved_LIBS="$LIBS"
+	CPPFLAGS="$CPPFLAGS $GLES2_CFLAGS $EGL_CFLAGS"
+	LIBS="$GLES2_LIBS $EGL_LIBS $LIBS"
+	AC_LANG_PUSH([C++])
+	AC_MSG_CHECKING([whether EGL and GLES2 headers and libraries link])
+	AC_LINK_IFELSE([AC_LANG_PROGRAM([[
+		#include <EGL/egl.h>
+		#include <GLES2/gl2.h>
+	]], [[
+		eglGetDisplay(EGL_DEFAULT_DISPLAY);
+		glGetError();
+	]])], [AC_MSG_RESULT([yes])], [AC_MSG_FAILURE([EGL or GLES2 development headers or libraries are missing or incomplete])])
+	AC_LANG_POP([C++])
+	CPPFLAGS="$saved_CPPFLAGS"
+	LIBS="$saved_LIBS"
+	AC_DEFINE([ENABLE_GLES_SHADERS], [1], [Build experimental GLES shaders])
+])
+AM_CONDITIONAL([ENABLE_GLES_SHADERS], [test "x$enable_gles_shaders" = "xyes"])
+
+AC_ARG_ENABLE([vuplus-egl-provider],
+	AS_HELP_STRING([--enable-vuplus-egl-provider], [build the experimental Vu+ NXPL window provider]),
+	[enable_vuplus_egl_provider="$enableval"], [enable_vuplus_egl_provider=no])
+AS_CASE([$enable_vuplus_egl_provider], [yes|no], [], [AC_MSG_ERROR([--enable-vuplus-egl-provider accepts yes or no])])
+AS_IF([test "x$enable_vuplus_egl_provider" = "xyes"], [
+	AS_IF([test "x$enable_gles_shaders" != "xyes"], [AC_MSG_ERROR([--enable-vuplus-egl-provider requires --enable-gles-shaders])])
+	AS_IF([test -z "$NXPL_LIBS"], [
+		PKG_CHECK_MODULES([NXPL], [nxpl], [], [
+			AC_MSG_NOTICE([nxpl.pc not found; testing Vu+ libraries directly])
+			NXPL_LIBS="-lnxpl -ldvb_client -ldvb_base"
+		])
+	])
+	saved_CPPFLAGS="$CPPFLAGS"
+	saved_LIBS="$LIBS"
+	CPPFLAGS="$CPPFLAGS $NXPL_CFLAGS -I$srcdir"
+	LIBS="$NXPL_LIBS $EGL_LIBS $LIBS"
+	AC_LANG_PUSH([C++])
+	AC_MSG_CHECKING([whether Vu+ NXPL and Nexus client symbols link])
+	AC_LINK_IFELSE([AC_LANG_PROGRAM([[
+		#include <lib/gdi/egl/platform/vuplus/vuplus_nxpl_abi.h>
+	]], [[
+		NXPL_PlatformHandle handle = 0;
+		NXPL_NativeWindowInfoEXT info;
+		NxClient_Join(0);
+		NXPL_RegisterNexusDisplayPlatform(&handle, 0);
+		NXPL_GetDefaultNativeWindowInfoEXT(&info);
+		void *window = NXPL_CreateNativeWindowEXT(&info);
+		NXPL_DestroyNativeWindow(window);
+		NXPL_UnregisterNexusDisplayPlatform(handle);
+		NxClient_Uninit();
+	]])], [AC_MSG_RESULT([yes])], [AC_MSG_FAILURE([Vu+ NXPL or Nexus client libraries are missing or incomplete; set NXPL_CFLAGS and NXPL_LIBS if needed])])
+	AC_LANG_POP([C++])
+	CPPFLAGS="$saved_CPPFLAGS"
+	LIBS="$saved_LIBS"
+])
+AM_CONDITIONAL([ENABLE_VUPLUS_EGL_PROVIDER], [test "x$enable_vuplus_egl_provider" = "xyes"])
+
+AC_ARG_ENABLE([experimental-main-egl],
+	AS_HELP_STRING([--enable-experimental-main-egl], [compile the guarded experimental Vu+ main EGL entry (not hardware-ready)]),
+	[enable_experimental_main_egl="$enableval"], [enable_experimental_main_egl=no])
+AS_CASE([$enable_experimental_main_egl], [yes|no], [], [AC_MSG_ERROR([--enable-experimental-main-egl accepts yes or no])])
+AS_IF([test "x$enable_experimental_main_egl" = "xyes"], [
+	AS_IF([test "x$enable_vuplus_egl_provider" != "xyes"], [AC_MSG_ERROR([--enable-experimental-main-egl requires --enable-vuplus-egl-provider])])
+	AS_IF([test "x$with_libsdl" = "xyes"], [AC_MSG_ERROR([--enable-experimental-main-egl requires --with-libsdl=no])])
+	AC_DEFINE([ENABLE_EXPERIMENTAL_MAIN_EGL], [1], [Compile experimental guarded main EGL entry])
+])
+AM_CONDITIONAL([ENABLE_EXPERIMENTAL_MAIN_EGL], [test "x$enable_experimental_main_egl" = "xyes"])
+
+AC_ARG_ENABLE([vupl-egl-provider],
+	AS_HELP_STRING([--enable-vupl-egl-provider], [build the experimental libvupl window provider]),
+	[enable_vupl_egl_provider="$enableval"], [enable_vupl_egl_provider=no])
+AS_CASE([$enable_vupl_egl_provider], [yes|no], [], [AC_MSG_ERROR([--enable-vupl-egl-provider accepts yes or no])])
+AS_IF([test "x$enable_vupl_egl_provider" = "xyes"], [
+	AS_IF([test "x$enable_gles_shaders" != "xyes"], [AC_MSG_ERROR([--enable-vupl-egl-provider requires --enable-gles-shaders])])
+	AS_IF([test -z "$VUPL_LIBS"], [
+		saved_VUPL_CFLAGS="$VUPL_CFLAGS"
+		PKG_CHECK_MODULES([VUPL], [libvupl], [], [
+			AC_MSG_NOTICE([libvupl.pc unavailable or incomplete; testing -lvupl directly])
+			VUPL_CFLAGS="$saved_VUPL_CFLAGS"
+			VUPL_LIBS="-lvupl"
+		])
+		VUPL_LIBS="$VUPL_LIBS -Wl,--no-as-needed -lnxpl $EGL_LIBS -Wl,--as-needed"
+	])
+	saved_CPPFLAGS="$CPPFLAGS"
+	saved_LIBS="$LIBS"
+	CPPFLAGS="$CPPFLAGS $VUPL_CFLAGS"
+	LIBS="$VUPL_LIBS $LIBS"
+	AC_LANG_PUSH([C++])
+	AC_MSG_CHECKING([whether the Vu+ libvupl window API links])
+	AC_LINK_IFELSE([AC_LANG_PROGRAM([[
+		#include <eglvuplus.h>
+	]], [[
+		float aspect = 1.0f;
+		VUGLES_InitPlatformAndDefaultDisplay("enigma2", &aspect, 1920, 1080);
+		VUGLES_PlatformHandle platform = 0;
+		VUGLES_RegisterDisplayPlatform(&platform);
+		VUGLES_NativeWindowInfo info;
+		VUGLES_GetDefaultNativeWindowInfo(&info);
+		void *window = VUGLES_CreateNativeWindow(&info);
+		VUGLES_DestroyNativeWindow(window);
+	]])], [AC_MSG_RESULT([yes])], [AC_MSG_FAILURE([Vu+ libvupl, NXPL or EGL headers or libraries are missing or incomplete])])
+	AC_LANG_POP([C++])
+	CPPFLAGS="$saved_CPPFLAGS"
+	LIBS="$saved_LIBS"
+])
+AM_CONDITIONAL([ENABLE_VUPL_EGL_PROVIDER], [test "x$enable_vupl_egl_provider" = "xyes"])
+
+AC_ARG_ENABLE([egl-native-tests],
+	AS_HELP_STRING([--enable-egl-native-tests], [build experimental X11 EGL window tests]),
+	[enable_egl_native_tests="$enableval"], [enable_egl_native_tests=no])
+AS_CASE([$enable_egl_native_tests], [yes|no], [], [AC_MSG_ERROR([--enable-egl-native-tests accepts yes or no])])
+AS_IF([test "x$enable_egl_native_tests" = "xyes"], [
+	AS_IF([test "x$enable_gles_shaders" != "xyes"], [AC_MSG_ERROR([--enable-egl-native-tests requires --enable-gles-shaders])])
+	PKG_CHECK_MODULES([EGL_TEST_X11], [x11])
+	AC_DEFINE([ENABLE_EGL_NATIVE_TESTS], [1], [Build experimental X11 EGL window tests])
+])
+AM_CONDITIONAL([ENABLE_EGL_NATIVE_TESTS], [test "x$enable_egl_native_tests" = "xyes"])
+
 AC_ARG_WITH(libvugles2,
 	AS_HELP_STRING([--with-libvugles2],[use libvugles2, yes or no]),
 	[with_libvugles2=$withval],[with_libvugles2=no])

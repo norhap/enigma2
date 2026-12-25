@@ -5,8 +5,22 @@
 #include <lib/gui/ewindowstyleskinned.h>
 
 #include <lib/gdi/epng.h>
+#include <lib/gdi/gmaindc.h>
+#ifdef ENABLE_GLES_SHADERS
+#include <lib/gdi/egl/gegl_dc.h>
+#endif
 
 int eWindow::m_has_animation_mode = -1;
+
+static bool usesEGLFade()
+{
+#ifdef ENABLE_GLES_SHADERS
+	ePtr<gMainDC> dc;
+	return gMainDC::getInstance(dc) == 0 && findEGLDC(dc.operator->()) != nullptr;
+#else
+	return false;
+#endif
+}
 
 eWindow::eWindow(eWidgetDesktop *desktop, int z): eWidget(0)
 {
@@ -17,30 +31,17 @@ eWindow::eWindow(eWidgetDesktop *desktop, int z): eWidget(0)
 		if (::access("/proc/stb/fb/animation_mode", R_OK) < 0)
 		{
 			eDebug("[eWindow] animation mode not supported");
-			m_animation_mode = 0;
 			eWindow::m_has_animation_mode=0;
 		}
 		else {
 			eDebug("[eWindow] animation mode supported");
-			m_animation_mode = 0x11;
 			eWindow::m_has_animation_mode=1;
 		}
 	}
+	setAnimationMode(0x11);
 
 	m_desktop = desktop;
-		/* ask style manager for current style */
-	ePtr<eWindowStyleManager> mgr;
-	eWindowStyleManager::getInstance(mgr);
-
-	ePtr<eWindowStyle> style;
-	if (mgr)
-		mgr->getStyle(desktop->getStyleID(), style);
-
-		/* when there is either no style manager or no style, revert to simple style. */
-	if (!style)
-		style = new eWindowStyleSimple();
-
-	setStyle(style);
+	loadStyle();
 
 	setZPosition(z); /* must be done before addRootWidget */
 
@@ -55,6 +56,40 @@ eWindow::~eWindow()
 {
 	m_desktop->removeRootWidget(this);
 	m_child->destruct();
+}
+
+void eWindow::loadStyle()
+{
+		/* ask style manager for current style */
+	ePtr<eWindowStyleManager> mgr;
+	eWindowStyleManager::getInstance(mgr);
+
+	ePtr<eWindowStyle> style;
+	if (mgr)
+		mgr->getStyle(m_desktop->getStyleID(), style);
+
+		/* when there is either no style manager or no style, revert to simple style. */
+	if (!style)
+		style = new eWindowStyleSimple();
+
+	setStyle(style);
+}
+
+void eWindow::resetSkin()
+{
+	/* Drop what the previous skin set on a window which outlives it. New child
+	   widgets inherit the style from m_child, so it needs the new one as well. */
+	loadStyle();
+	ePtr<eWindowStyle> style;
+	getStyle(style);
+	m_child->setStyle(style);
+	clearBackgroundColor();
+	m_child->clearBackgroundColor();
+	clearBackgroundGradient();
+	m_child->clearBackgroundGradient();
+	setCornerRadius(0, 0);
+	setTransparent(0);
+	invalidate();
 }
 
 void eWindow::setTitle(const std::string &string)
@@ -157,14 +192,16 @@ int eWindow::event(int event, void *data, void *data2)
 
 void eWindow::show()
 {
-	if (m_animation_mode & 0x01)
+	/* With EGL, skip calls that do not change visibility: the next unrelated
+	   repaint would otherwise be delayed by a fade nobody can see. */
+	if ((m_animation_mode & 0x01) && !(isVisible() && usesEGLFade()))
 		m_desktop->sendShow(position(), size());
 	eWidget::show();
 }
 
 void eWindow::hide()
 {
-	if (m_animation_mode & 0x10)
+	if ((m_animation_mode & 0x10) && (isVisible() || !usesEGLFade()))
 		m_desktop->sendHide(position(), size());
 	eWidget::hide();
 }
@@ -177,7 +214,7 @@ void eWindow::setAnimationMode(int mode)
 	 * 0x10 = hide on
 	 * 0x11 = animation on
 	 */
-	m_animation_mode = (eWindow::m_has_animation_mode==1) ? mode : 0;
+	m_animation_mode = (eWindow::m_has_animation_mode==1 || usesEGLFade()) ? mode : 0;
 }
 
 void eWindow::setBackgroundGradient(const gRGB &startcolor, const gRGB &midcolor, const gRGB &endcolor, uint8_t direction, bool alphablend)

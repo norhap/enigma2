@@ -22,6 +22,17 @@
 #include <lib/base/init.h>
 #include <lib/base/init_num.h>
 #include <lib/gdi/gmaindc.h>
+#ifdef ENABLE_GLES_SHADERS
+#include <lib/gdi/egl/gegl_trial_channel.h>
+#endif
+#ifdef ENABLE_EXPERIMENTAL_MAIN_EGL
+#include <lib/gdi/egl/gegl_dc.h>
+#include <lib/gdi/egl/platform/vuplus/vuplus_window_provider.h>
+#include "egl_trial_start.h"
+#include <chrono>
+#include <cstdlib>
+#include <cstring>
+#endif
 #include <lib/gdi/glcddc.h>
 #include <lib/gdi/grc.h>
 #include <lib/gdi/epng.h>
@@ -132,11 +143,36 @@ void keyEvent(const eRCKey &key)
 
 /* Defined in eerror.cpp */
 void setDebugTime(int level);
+
+#ifdef ENABLE_EXPERIMENTAL_MAIN_EGL
+struct EGLMainTrial
+{
+	gEGLTrialChannel channel;
+	gEGLTrialStopSignal stopSignal;
+	gEGLTrialNotifier notifier;
+	VuplusWindowProvider provider;
+	ePtr<gEGLDC> candidate;
+	bool direct;
+
+	explicit EGLMainTrial(bool directMode) : notifier(channel, stopSignal), direct(directMode) {}
+};
+
+static void exitFailedEGLTrial(int)
+{
+	_exit(125);
+}
+#endif
+
 class eMain: public eApplication, public sigc::trackable
 {
 	eInit init;
 	ePythonConfigQuery config;
 
+#ifdef ENABLE_EXPERIMENTAL_MAIN_EGL
+	ePtr<eSocketNotifier> m_trialStopNotifier;
+	ePtr<eTimer> m_trialApprovalTimer;
+	EGLTrialApproval m_trialApproval;
+#endif
 	ePtr<eDVBDB> m_dvbdb;
 	ePtr<eDVBResourceManager> m_mgr;
 	ePtr<eDVBLocalTimeHandler> m_locale_time_handler;
@@ -144,10 +180,58 @@ class eMain: public eApplication, public sigc::trackable
 	ePtr<eEPGTransponderDataReader> m_epgtransponderdatareader;
 
 public:
+#ifdef ENABLE_EXPERIMENTAL_MAIN_EGL
+	eMain(EGLMainTrial *trial = nullptr)
+#else
 	eMain()
+#endif
 	{
 		e2avahi_init(this);
 		init_servicepeer();
+#ifdef ENABLE_EXPERIMENTAL_MAIN_EGL
+		if (trial) {
+			m_trialStopNotifier = eSocketNotifier::create(this, trial->stopSignal.fd(),
+				eSocketNotifier::Read | eSocketNotifier::Error | eSocketNotifier::Hungup);
+			m_trialStopNotifier->activated.connect(sigc::ptr_fun(&exitFailedEGLTrial));
+			const auto result = trial->direct ?
+				initializeEGLDirectGraphics(trial->provider, trial->stopSignal, trial->candidate) :
+				initializeEGLTrialGraphics(trial->provider, trial->notifier, trial->candidate);
+			if (result != EGLFramebufferTrialStartResult::selected) {
+				eWarning("[EGL trial] main graphics startup failed (%d)", static_cast<int>(result));
+				if (result == EGLFramebufferTrialStartResult::cleanupPending && trial->candidate) {
+					gRC *rc = gRC::getInstance();
+					bool stopped = false;
+					for (int attempt = 0; rc && attempt != 3; ++attempt) {
+						rc->invoke([&]() { stopped = trial->candidate->stop(); });
+						if (stopped)
+							break;
+						usleep(100000);
+					}
+					if (!stopped)
+						eWarning("[EGL trial] startup cleanup remains pending");
+				}
+				_exit(125);
+			}
+			if (!trial->direct) {
+				m_trialApprovalTimer = eTimer::create(this);
+				m_trialApprovalTimer->timeout.connect([this, trial]() {
+					gRC *rc = gRC::getInstance();
+					if (!rc) {
+						eWarning("[EGL trial] graphics controller disappeared before approval");
+						_exit(125);
+					}
+					const auto approval = m_trialApproval.poll(*rc, trial->channel, *trial->candidate);
+					if (approval == EGLTrialApproval::Result::failed) {
+						eWarning("[EGL trial] supervisor approval failed");
+						_exit(125);
+					}
+					if (approval == EGLTrialApproval::Result::approved)
+						m_trialApprovalTimer->stop();
+				});
+				m_trialApprovalTimer->start(100);
+			}
+		}
+#endif
 		init.setRunlevel(eAutoInitNumbers::main);
 		/* TODO: put into init */
 		m_dvbdb = new eDVBDB();
@@ -264,6 +348,45 @@ void catchTermSignal()
 
 int main(int argc, char **argv)
 {
+#ifdef ENABLE_GLES_SHADERS
+#ifdef ENABLE_EXPERIMENTAL_MAIN_EGL
+	const char *directActive = getenv("E2EGL_DIRECT");
+	const bool directRequested = directActive && std::string(directActive) == "1";
+	EGLMainTrial trial(directRequested);
+	const char *trialActive = getenv("E2EGL_TRIAL_ACTIVE");
+	const bool supervisedRequested = trialActive && std::string(trialActive) == "1";
+	const bool trialRequested = directRequested || supervisedRequested;
+	if (trialRequested) {
+		const char *guarded = getenv("E2EGL_GUARDED_SINGLE_PASS");
+		if ((directRequested && (supervisedRequested || (guarded && std::string(guarded) == "1"))) ||
+			(supervisedRequested && (!guarded || std::string(guarded) != "1" ||
+				!trial.channel.adoptFromEnvironment())) || !trial.stopSignal.init()) {
+			eWarning("[EGL trial] guarded supervised startup is unavailable or conflicts with direct mode");
+			return 125;
+		}
+	}
+#else
+	gEGLTrialChannel trialChannel;
+	const char *trialActive = getenv("E2EGL_TRIAL_ACTIVE");
+	const char *directActive = getenv("E2EGL_DIRECT");
+	if (directActive && std::string(directActive) == "1") {
+		eWarning("[EGL direct] main renderer is not connected");
+		return 125;
+	}
+	if (trialActive && std::string(trialActive) == "1") {
+		if (!trialChannel.adoptFromEnvironment())
+			return 125;
+		eWarning("[EGL trial] main renderer is not connected; refusing trial");
+		return 125;
+	}
+#endif
+#else
+	const char *directActive = getenv("E2EGL_DIRECT");
+	if (directActive && std::string(directActive) == "1") {
+		eWarning("[EGL direct] GLES support is not compiled in");
+		return 125;
+	}
+#endif
 #ifdef MEMLEAK_CHECK
 	atexit(DumpUnfreed);
 #endif
@@ -293,7 +416,11 @@ int main(int argc, char **argv)
 	eLog(0, "[Enigma] Enigma debug level %d.", debugLvl);
 
 	ePython python;
+#ifdef ENABLE_EXPERIMENTAL_MAIN_EGL
+	eMain main(trialRequested ? &trial : nullptr);
+#else
 	eMain main;
+#endif
 
 	ePtr<gMainDC> my_dc;
 	gMainDC::getInstance(my_dc);
@@ -430,6 +557,28 @@ int main(int argc, char **argv)
 		p.clear();
 		p.flush();
 	}
+#ifdef ENABLE_EXPERIMENTAL_MAIN_EGL
+	if (trialRequested) {
+		const char *orderly = std::getenv("E2EGL_VUPLUS_ORDERLY_STOP");
+		gRC *rc = gRC::getInstance();
+		if (orderly && std::strcmp(orderly, "1") == 0 && rc && trial.candidate) {
+			auto status = requestEGLTrialShutdown(*rc, trial.candidate,
+				[&trial]() { return trial.provider.releaseForProcessExit(); });
+			const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+			auto current = status->load();
+			while ((current == EGLTrialShutdownStatus::queued || current == EGLTrialShutdownStatus::running) &&
+				std::chrono::steady_clock::now() < deadline) {
+				usleep(10000);
+				current = status->load();
+			}
+			auto queued = EGLTrialShutdownStatus::queued;
+			status->compare_exchange_strong(queued, EGLTrialShutdownStatus::cancelled);
+			eWarning("[EGL trial] orderly shutdown status %d; display ownership remains unconfirmed",
+				static_cast<int>(status->load()));
+		}
+		_exit(trial.direct ? exit_code : 125);
+	}
+#endif
 	return exit_code;
 }
 
@@ -437,6 +586,13 @@ eWidgetDesktop *getDesktop(int which)
 {
 	return which ? lcddsk : wdsk;
 }
+
+#ifdef ENABLE_EGL_NATIVE_TESTS
+void setEGLTestDesktop(eWidgetDesktop *desktop)
+{
+	wdsk = desktop;
+}
+#endif
 
 eApplication *getApplication()
 {
@@ -452,6 +608,11 @@ void runMainloop()
 const char *getEnigmaVersionString()
 {
 	return enigma2_version;
+}
+
+const char *getEnigmaBranch()
+{
+	return enigma2_branch;
 }
 
 const char *getBoxType()

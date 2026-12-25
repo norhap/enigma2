@@ -977,7 +977,7 @@ void eListbox::recalcSizeAlignment(bool scrollbarVisible)
 				xOffset = ((xfullSpace - m_x_itemSpace) / 2) + scrollbarLeftSpace;
 			if (m_item_alignment & itemHorizontalAlignRight)
 				xOffset = (xfullSpace - m_x_itemSpace) + scrollbarLeftSpace;
-			if (m_item_alignment & itemHorizontalAlignJustify)
+			if ((m_item_alignment & itemHorizontalAlignJustify) && m_max_columns > 1)
 			{
 				m_x_itemSpace = m_style.m_selection_width + ((m_max_columns - 1) * m_itemwidth);
 				int xspace = (xfullSpace - m_x_itemSpace) / (m_max_columns - 1);
@@ -991,7 +991,7 @@ void eListbox::recalcSizeAlignment(bool scrollbarVisible)
 				yOffset = ((yfullSpace - m_y_itemSpace) / 2) + scrollbarTopSpace;
 			if (m_item_alignment & itemVerticalAlignBottom)
 				yOffset = (yfullSpace - m_y_itemSpace) + scrollbarTopSpace;
-			if (m_item_alignment & itemVerticalAlignJustify)
+			if ((m_item_alignment & itemVerticalAlignJustify) && m_max_rows > 1)
 			{
 				m_y_itemSpace = m_style.m_selection_height + ((m_max_rows - 1) * m_itemheight);
 				int yspace = (yfullSpace - m_y_itemSpace) / (m_max_rows - 1);

@@ -4,4 +4,5 @@ pkginclude_HEADERS = \
 	hardwaredb.h \
 	libsig_comp.h \
 	nanosvg.h \
-	nanosvgrast.h
+	nanosvgrast.h \
+	stb_rect_pack.h

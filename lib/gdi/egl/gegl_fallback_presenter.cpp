@@ -1,0 +1,191 @@
+#include <lib/gdi/egl/gegl_fallback_presenter.h>
+#include <lib/base/eerror.h>
+
+#include <utility>
+
+gEGLFallbackPresenter::~gEGLFallbackPresenter()
+{
+	if (m_state != State::idle)
+		eWarning("[gEGLFallbackPresenter] destroyed without stopping on the owning thread");
+}
+
+bool gEGLFallbackPresenter::onOwnerThread(const char *operation) const
+{
+	if (m_owner == std::this_thread::get_id())
+		return true;
+	eWarning("[gEGLFallbackPresenter] %s called outside the owning thread", operation);
+	return false;
+}
+
+bool gEGLFallbackPresenter::startWindow(INativeWindowProvider &provider, int width, int height,
+	const gUnmanagedSurface &surface, std::function<bool(const gUnmanagedSurface &)> fallback)
+{
+	if (m_state != State::idle || width <= 0 || height <= 0 || !fallback) {
+		eWarning("[gEGLFallbackPresenter] already active or invalid startup arguments");
+		return false;
+	}
+	if (eglGetCurrentContext() != EGL_NO_CONTEXT) {
+		eWarning("[gEGLFallbackPresenter] cannot start while another context is current");
+		return false;
+	}
+	m_owner = std::this_thread::get_id();
+	m_provider = &provider;
+	m_fallback = std::move(fallback);
+	m_state = State::transition;
+	if (m_presenter.startWindow(provider, width, height)) {
+		m_state = State::egl;
+		return true;
+	}
+	eWarning("[gEGLFallbackPresenter] EGL startup failed; attempting fallback");
+	return retryFallback(surface);
+}
+
+bool gEGLFallbackPresenter::presentFallback(const gUnmanagedSurface &surface)
+{
+	if (eglGetCurrentContext() != EGL_NO_CONTEXT) {
+		eWarning("[gEGLFallbackPresenter] cannot present fallback while a context is current");
+		return false;
+	}
+	if (!m_provider || !m_provider->allowsFramebufferFallback()) {
+		eWarning("[gEGLFallbackPresenter] native provider has not released display ownership");
+		return false;
+	}
+	if (!m_fallback(surface)) {
+		eWarning("[gEGLFallbackPresenter] fallback presentation failed");
+		return false;
+	}
+	return true;
+}
+
+bool gEGLFallbackPresenter::present(const gUnmanagedSurface &surface, const std::function<void()> &onEglFailure,
+	bool fallbackAfterEglFailure)
+{
+	return presentImpl(surface, onEglFailure, fallbackAfterEglFailure, false);
+}
+
+bool gEGLFallbackPresenter::presentScene(const gUnmanagedSurface &surface, const std::function<void()> &onEglFailure,
+	bool fallbackAfterEglFailure)
+{
+	return presentImpl(surface, onEglFailure, fallbackAfterEglFailure, true);
+}
+
+bool gEGLFallbackPresenter::presentImpl(const gUnmanagedSurface &surface, const std::function<void()> &onEglFailure,
+	bool fallbackAfterEglFailure, bool retainedScene)
+{
+	if (m_state == State::idle) {
+		eWarning("[gEGLFallbackPresenter] cannot present before startup");
+		return false;
+	}
+	if (!onOwnerThread("present"))
+		return false;
+	if (m_state == State::transition) {
+		eWarning("[gEGLFallbackPresenter] handover requires an explicit retry");
+		return false;
+	}
+	if (m_state == State::fallback) {
+		if (presentFallback(surface))
+			return true;
+		m_state = State::transition;
+		return false;
+	}
+	if (retainedScene ? m_presenter.presentScene() : m_presenter.present(surface))
+		return true;
+	if (onEglFailure)
+		onEglFailure();
+	m_state = State::transition;
+	if (!fallbackAfterEglFailure) {
+		eWarning("[gEGLFallbackPresenter] EGL presentation failed; awaiting stop without fallback");
+		return false;
+	}
+	eWarning("[gEGLFallbackPresenter] EGL presentation failed; attempting fallback");
+	return retryFallback(surface);
+}
+
+bool gEGLFallbackPresenter::resetScene(const gUnmanagedSurface &surface, bool fullOverwrite)
+{
+	if (m_state != State::egl || !onOwnerThread("resetScene")) {
+		eWarning("[gEGLFallbackPresenter] scene reset requires an active EGL presenter");
+		return false;
+	}
+	return m_presenter.resetScene(surface, fullOverwrite);
+}
+
+bool gEGLFallbackPresenter::supportsExactBlend()
+{
+	return m_state == State::egl && onOwnerThread("supportsExactBlend") && m_presenter.supportsExactBlend();
+}
+
+bool gEGLFallbackPresenter::blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip,
+	bool alphaTest, gEGLBlendMode blend)
+{
+	if (m_state != State::egl || !onOwnerThread("blitScene")) {
+		eWarning("[gEGLFallbackPresenter] scene blit requires an active EGL presenter");
+		return false;
+	}
+	return m_presenter.blitScene(source, x, y, clip, alphaTest, blend);
+}
+
+bool gEGLFallbackPresenter::readScene(gUnmanagedSurface &surface, const gRegion &clip)
+{
+	if (m_state != State::egl || !onOwnerThread("readScene")) {
+		eWarning("[gEGLFallbackPresenter] scene readback requires an active EGL presenter");
+		return false;
+	}
+	return m_presenter.readScene(surface, clip);
+}
+
+bool gEGLFallbackPresenter::retryFallback(const gUnmanagedSurface &surface)
+{
+	if (m_state != State::transition || !onOwnerThread("retryFallback")) {
+		eWarning("[gEGLFallbackPresenter] no handover is awaiting retry");
+		return false;
+	}
+	if (!m_presenter.stop()) {
+		eWarning("[gEGLFallbackPresenter] EGL cleanup failed; fallback must wait");
+		return false;
+	}
+	if (!presentFallback(surface))
+		return false;
+	m_state = State::fallback;
+	return true;
+}
+
+bool gEGLFallbackPresenter::fillSurface(gUnmanagedSurface &surface, const gRegion &clip, const gRGB &color)
+{
+	if (m_state != State::egl || !onOwnerThread("fillSurface")) {
+		eWarning("[gEGLFallbackPresenter] GLES fill requires an active EGL presenter");
+		return false;
+	}
+	return m_presenter.fillSurface(surface, clip, color);
+}
+
+bool gEGLFallbackPresenter::captureFrame(const gUnmanagedSurface &surface)
+{
+	return m_state == State::egl && onOwnerThread("captureFrame") && m_presenter.captureFrame(surface);
+}
+
+bool gEGLFallbackPresenter::presentFade(const gUnmanagedSurface &surface, std::chrono::milliseconds duration)
+{
+	return m_state == State::egl && onOwnerThread("presentFade") && m_presenter.presentFade(surface, duration);
+}
+
+bool gEGLFallbackPresenter::discardFrames()
+{
+	return m_state != State::egl || (onOwnerThread("discardFrames") && m_presenter.discardFrames());
+}
+
+bool gEGLFallbackPresenter::stop()
+{
+	if (m_state == State::idle)
+		return true;
+	if (!onOwnerThread("stop"))
+		return false;
+	m_state = State::transition;
+	if (!m_presenter.stop())
+		return false;
+	m_fallback = {};
+	m_provider = nullptr;
+	m_owner = std::thread::id();
+	m_state = State::idle;
+	return true;
+}

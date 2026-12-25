@@ -2,7 +2,7 @@ name: enigma2
 
 on:
   push:
-    branches: [ develop ]
+    branches: [ develop, egl, egl-status-ci-456575cb ]
   pull_request:
     branches: [ develop ]
 
@@ -10,9 +10,11 @@ jobs:
   build:
     runs-on: ubuntu-26.04
     strategy:
+      fail-fast: false
       matrix:
         gcc: [15]
         python: ['3.14']
+        variant: [framebuffer, gles-shaders]
     env:
       CC: "gcc-${{ matrix.gcc }}"
       CXX: "g++-${{ matrix.gcc }}"
@@ -29,6 +31,9 @@ jobs:
       run: |
         sudo apt-get -q update
         sudo apt install docbook-xsl gettext automake build-essential libcrypt-dev libunwind-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libfribidi-dev libharfbuzz-dev libtool libavahi-client-dev libgif-dev mm-common libfreetype6-dev libjpeg-turbo8-dev libcurl4-openssl-dev python3-dev zlib1g-dev swig libssl-dev linux-libc-dev libwebp-dev --reinstall docbook-xsl yarnpkg
+    - name: install Mesa development packages
+      if: matrix.variant == 'gles-shaders'
+      run: sudo apt-get install -y libegl-dev libgles-dev libgl1-mesa-dri libx11-dev xvfb xauth
     - name: Check format PEP8
       run: |
         echo "checking locale format..."
@@ -83,16 +88,66 @@ jobs:
         make
         sudo make install
         popd
+        sudo ldconfig
 
 
     - name: build enigma2
       env:
         CC: "gcc-${{ matrix.gcc }}"
         CXX: "g++-${{ matrix.gcc }}"
+        BUILD_VARIANT: ${{ matrix.variant }}
       run: |
         echo "compiling enigma2"
         autoreconf -i
-        ./configure --with-libsdl=no --with-boxtype=nobox --enable-dependency-tracking ac_cv_prog_c_openmp=-fopenmp --with-gstversion=1.0 --with-textlcd
+        shader_option=--disable-gles-shaders
+        native_option=--disable-egl-native-tests
+        vuplus_option=--disable-vuplus-egl-provider
+        vupl_option=--disable-vupl-egl-provider
+        if [ "$BUILD_VARIANT" = gles-shaders ]; then
+          shader_option=--enable-gles-shaders
+          native_option=--enable-egl-native-tests
+          vuplus_option=--enable-vuplus-egl-provider
+          vupl_option=--enable-vupl-egl-provider
+          mkdir -p .ci-nxpl
+          "$CXX" -std=c++17 -fPIC -shared -DNXPL_LINK_STUB -I. main/test_vuplus_provider.cpp -o "$PWD/.ci-nxpl/libnxplmock.so"
+          "$CXX" -std=c++17 -fPIC -shared -DVUPL_LINK_STUB -I. -Imain/test_vupl_include main/test_vupl_provider.cpp -o "$PWD/.ci-nxpl/libvuplmock.so"
+          export VUPL_CFLAGS="-I$PWD/main/test_vupl_include"
+          ln -s libvuplmock.so .ci-nxpl/libvupl.so
+          for lib in nxpl dvb_client dvb_base; do
+            ln -s libnxplmock.so ".ci-nxpl/lib${lib}.so"
+          done
+          mkdir -p .ci-nxpl/pkgconfig
+          printf '%s\n' 'Name: libvupl' 'Description: Incomplete mock package' 'Version: 0.1' 'Requires: e2egl-test-missing-libgles' 'Libs: -lvupl' > .ci-nxpl/pkgconfig/libvupl.pc
+          export PKG_CONFIG_PATH="$PWD/.ci-nxpl/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+          export LDFLAGS="-L$PWD/.ci-nxpl"
+          export LD_LIBRARY_PATH="$PWD/.ci-nxpl${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          NXPL_LIBS="$PWD/.ci-nxpl/libnxplmock.so" ./configure --with-libsdl=no --with-boxtype=nobox --enable-dependency-tracking ac_cv_prog_c_openmp=-fopenmp --with-gstversion=1.0 --with-textlcd "$shader_option" "$native_option" "$vuplus_option" "$vupl_option"
+        fi
+        ./configure --with-libsdl=no --with-boxtype=nobox --enable-dependency-tracking ac_cv_prog_c_openmp=-fopenmp --with-gstversion=1.0 --with-textlcd "$shader_option" "$native_option" "$vuplus_option" "$vupl_option"
+        if [ "$BUILD_VARIANT" = gles-shaders ]; then
+          grep -F 'libvupl.pc unavailable or incomplete; testing -lvupl directly' config.log
+        fi
         make
+        make -C main check
+        make -C tools DESTDIR="$RUNNER_TEMP/enigma2-tools" bindir=/usr/bin install
+        sh -n "$RUNNER_TEMP/enigma2-tools/usr/bin/enigma2.sh"
+        if [ "$BUILD_VARIANT" = gles-shaders ]; then
+          xvfb-run -a env EGL_PLATFORM=x11 LIBGL_ALWAYS_SOFTWARE=1 E2EGL_TEST_NATIVE_WINDOW=1 timeout 30s ./main/test_glyph_dispatch ./data/fonts/DejaVuSans.ttf
+          for scenario in selected failed cleanup-pending direct direct-resolution-failure direct-teletext-failure; do
+            echo "EGL startup: $scenario"
+            xvfb-run -a env EGL_PLATFORM=x11 LIBGL_ALWAYS_SOFTWARE=1 E2EGL_TEST_MAIN_TRIAL_INIT="$scenario" timeout 30s ./main/test_glyph_dispatch ./data/fonts/DejaVuSans.ttf
+          done
+          for mode in working:0 uninitialized:125 closed:125; do
+            status=0
+            E2EGL_TEST_STOP_SIGNAL_EXIT="${mode%:*}" timeout 10s ./main/test_glyph_dispatch || status=$?
+            echo "EGL stop signal: $mode, exit $status"
+            test "$status" -eq "${mode#*:}"
+          done
+        fi
         python -m compileall .
         echo "checking enigma2 compiles completed"
+    - name: Test isolated EGL graphics
+      if: matrix.variant == 'gles-shaders'
+      run: |
+        export LD_LIBRARY_PATH="$PWD/.ci-nxpl${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        xvfb-run -a env EGL_PLATFORM=x11 LIBGL_ALWAYS_SOFTWARE=1 E2EGL_TEST_ISOLATED_INIT=1 timeout 120s ./main/test_glyph_dispatch ./data/fonts/DejaVuSans.ttf

@@ -76,7 +76,9 @@ int eThread::runAsync(int prio, int policy)
 	if (pthread_create(&the_thread, &attr, wrapper, this))
 	{
 		pthread_attr_destroy(&attr);
+		the_thread = 0;
 		m_alive = 0;
+		m_state.up();
 		eDebug("[eThread] couldn't create new thread");
 		return -1;
 	}

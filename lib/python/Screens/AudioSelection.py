@@ -25,7 +25,9 @@ FOCUS_CONFIG, FOCUS_STREAMS = range(2)
 [PAGE_AUDIO, PAGE_SUBTITLES] = ["audio", "subtitles"]
 SUBTITLE_PGS = 3  # iSubtitleOutput track type: 0 DVB, 1 teletext, 2 text, 3 PGS
 
-selectionpng = LoadPixmap(cached=True, path=resolveFilename(SCOPE_GUISKIN, "icons/selectioncross.png"))
+
+def getSelectionPixmap():
+	return LoadPixmap(cached=True, path=resolveFilename(SCOPE_GUISKIN, "icons/selectioncross.png"))
 
 
 def getConfigMenuItem(configElementName):
@@ -272,7 +274,7 @@ class AudioSelection(ConfigListScreen, Screen, HelpableScreen):
 						else:
 							language += lang
 						cnt += 1
-					streams.append((x, "", number, description, language, selected, selectionpng if selected == "X" else None))
+					streams.append((x, "", number, description, language, selected, getSelectionPixmap() if selected == "X" else None))
 			else:
 				conflist.append(("",))
 			if SystemInfo["Canedidchecking"]:
@@ -340,7 +342,7 @@ class AudioSelection(ConfigListScreen, Screen, HelpableScreen):
 						except Exception:
 							description = _("unknown") + ": %s" % x[2]
 						number = str(int(number) + 1)
-					streams.append((x, "", number, description, language, selected, selectionpng if selected == "X" else None))
+					streams.append((x, "", number, description, language, selected, getSelectionPixmap() if selected == "X" else None))
 					idx += 1
 			conflist.append(getConfigListEntry(_("To audio selection"), self.settings.menupage))
 

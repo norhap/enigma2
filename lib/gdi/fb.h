@@ -46,6 +46,14 @@ public:
 	int setOffset(int off);
 	int waitVSync();
 	void blit();
+#ifdef ENABLE_GLES_SHADERS
+	int blitChecked();
+	bool supportsEGLFallback32() const;
+	// Allows EGL resume after a rejected 32-bit palette, but never framebuffer fallback.
+	// Does not establish external or display ownership.
+	// Must be serialized with lock(), unlock() and all framebuffer users.
+	bool unlockForEGL();
+#endif
 	unsigned int Stride() { return stride; }
 	fb_cmap *CMAP() { return &cmap; }
 
@@ -55,11 +63,16 @@ public:
 			// low level gfx stuff
 	int PutCMAP();
 #endif
+	enum { fixedInfoFailure = -2 };
 	static fbClass *getInstance();
 
 	int lock();
 	void unlock();
 	int islocked() { return locked; }
+#ifdef ENABLE_GLES_SHADERS
+private:
+	void disableEGLFallback(bool blocksEGLResume = true);
+#endif
 };
 
 #endif

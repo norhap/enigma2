@@ -367,6 +367,18 @@ eListboxServiceContent::eListboxServiceContent()
 	eServiceCenter::getInstance(m_service_center);
 }
 
+void eListboxServiceContent::resetSkin()
+{
+	/* Back to the constructor defaults, keeping the list, its marks and the cursor. */
+	memset(m_color_set, 0, sizeof(m_color_set));
+	for (int i = 0; i < picElements; ++i)
+		m_pixmaps[i] = 0;
+	m_progressbar_height = 6;
+	m_progressbar_border_width = 2;
+	m_nonplayable_margins = 10;
+	m_items_distances = 8;
+}
+
 void eListboxServiceContent::setColor(int color, gRGB &col)
 {
 	if ((color >= 0) && (color < colorElements))

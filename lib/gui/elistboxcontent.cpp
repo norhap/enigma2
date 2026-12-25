@@ -1222,7 +1222,7 @@ void eListboxPythonConfigContent::paint(gPainter &painter, eWindowStyle &style, 
 						int markedpos = -1;
 						int cursor = cursorGet();
 						if (m_text_offset.find(cursor) == m_text_offset.end())
-							m_text_offset[cursor] = 0;
+							m_text_offset[cursor] = std::make_shared<int>(0);
 
 						if (!strcmp(atype, "mtext"))
 						{
@@ -1252,7 +1252,7 @@ void eListboxPythonConfigContent::paint(gPainter &painter, eWindowStyle &style, 
 						   Label is already clipped to labelMaxWidth so there is no overlap. */
 						eRect valueRect(ePoint(offset.x() + leftOffset, offset.y()),
 						                eSize(m_itemsize.width() - 2 * leftOffset, m_itemsize.height()));
-						painter.renderText(valueRect, text, alphablendflag | flags | gPainter::RT_VALIGN_CENTER, border_color, border_size, markedpos, &m_text_offset[cursor]);
+						painter.renderText(valueRect, text, alphablendflag | flags | gPainter::RT_VALIGN_CENTER, border_color, border_size, markedpos, m_text_offset[cursor]);
 						/* pvalue is borrowed */
 					}
 					else if (!strcmp(atype, "slider"))

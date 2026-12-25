@@ -27,7 +27,12 @@ class ServiceList(GUIComponent):
 		self.serviceList = serviceList
 		GUIComponent.__init__(self)
 		self.l = eListboxServiceContent()  # noqa: E741
+		self.root = None
+		self.mode = self.MODE_NORMAL
+		self.onSelectionChanged = []
+		self.loadSkinDefaults()
 
+	def loadSkinDefaults(self):
 		pic = LoadPixmap(cached=True, path=resolveFilename(SCOPE_GUISKIN, "icons/folder.png"))
 		pic and self.l.setPixmap(self.l.picFolder, pic)
 		pic = LoadPixmap(resolveFilename(SCOPE_GUISKIN, "icons/marker.png"))
@@ -51,8 +56,6 @@ class ServiceList(GUIComponent):
 		pic = LoadPixmap(resolveFilename(SCOPE_GUISKIN, "icons/ico_catchup.png"))
 		pic and self.l.setPixmap(self.l.picCatchup, pic)
 
-		self.root = None
-		self.mode = self.MODE_NORMAL
 		self.ItemHeight = 28
 		self.ServiceNameFont = parseFont("Regular;22", ((1, 1), (1, 1)))
 		self.ServiceInfoFont = parseFont("Regular;18", ((1, 1), (1, 1)))
@@ -62,7 +65,9 @@ class ServiceList(GUIComponent):
 		self.progressPercentWidth = 0
 		self.fieldMargins = 10
 
-		self.onSelectionChanged = []
+	def skinChanged(self):  # The list outlives the skin, drop the colors, icons and sizes of the previous one.
+		self.l.resetSkin()
+		self.loadSkinDefaults()
 
 	def applySkin(self, desktop, parent):
 		def foregroundColorMarked(value):

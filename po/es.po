@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-13 22:34+0100\n"
+"POT-Creation-Date: 2026-12-25 04:17+0100\n"
 "PO-Revision-Date: 2024-10-30 17:31+0100\n"
 "Last-Translator: Kuatto\n"
 "Language-Team: Álvaro <mi casa>\n"
@@ -935,6 +935,9 @@ msgstr "%s (en caché)"
 msgid "%s (motor)"
 msgstr "%s (motor)"
 
+msgid "%s (second attempt)"
+msgstr "%s (segundo intento)"
+
 msgid "%s connected successfully.\nPlayable files found."
 msgstr "%s conectado con éxito.\n¡Se encontraron archivos reproducibles."
 
@@ -1461,6 +1464,12 @@ msgstr "Un temporizador de grabación completado está a punto de apagar su rece
 msgid "A configuration file (%s) has been modified since it was installed. Would you like to keep the modified version?"
 msgstr "Se ha modificado un archivo de configuración (%s) desde que se instaló. ¿Le gustaría conservar la versión modificada?"
 
+msgid "A control word arrived too late, playback cannot be delayed further"
+msgstr "Una palabra de control llegó demasiado tarde, la reproducción no puede retrasarse más"
+
+msgid "A control word arrived too late, playback is now delayed further"
+msgstr "Una palabra de control llegó demasiado tarde, la reproducción se retrasará aún más"
+
 msgid "A file from media is in use!"
 msgstr "Un archivo desde los medios está en uso!"
 
@@ -1941,9 +1950,6 @@ msgstr "AGC:"
 msgid "Agenten"
 msgstr "Agente"
 
-msgid "Aggressive"
-msgstr "Agresivo"
-
 msgid "AI Translation color"
 msgstr "Color de traducción impulsado por IA"
 
@@ -2258,6 +2264,9 @@ msgstr "cualquier grabación"
 
 msgid "Apply any changes to the active locale/language and exit"
 msgstr "Aplicar cualquier cambio en la configuración regional/idioma activa y salir"
+
+msgid "Apply now without restarting"
+msgstr "Aplicar ahora sin reiniciar"
 
 msgid "Apply the currently highlighted locale/language and exit"
 msgstr "Aplicar la configuración idioma resaltado actual y salir"
@@ -2628,6 +2637,9 @@ msgstr "Automático"
 msgid "Automatic bookmarks"
 msgstr "Marcadores automáticos"
 
+msgid "Automatic frequency correction"
+msgstr "Corrección automática de frecuencia"
+
 msgid "Automatic gain"
 msgstr "Ganancia automática"
 
@@ -2990,6 +3002,9 @@ msgstr "Botón AZUL"
 
 msgid "BLUE button function"
 msgstr "Función del botón AZUL"
+
+msgid "blue_light"
+msgstr "luz azul"
 
 msgid "Bolivia"
 msgstr "Bolivia"
@@ -4910,6 +4925,9 @@ msgstr "Editor de lista de cortes..."
 msgid "CutListEditor"
 msgstr "Editor de lista de cortes"
 
+msgid "CW delay compensation"
+msgstr "Compensación de retraso de CW"
+
 msgid "Cyan"
 msgstr "Cyan"
 
@@ -5177,14 +5195,8 @@ msgstr "Se necesitan símbolos de depuración que coincidan con la versión de E
 msgid "Debug to file"
 msgstr "Debug a archivo"
 
-msgid "Decoder release strategy *"
-msgstr "Estrategia de lanzamiento del decodificador *"
-
-msgid "Decoder start delay *"
-msgstr "Retraso de inicio del decodificador *"
-
-msgid "Decoder start timeout *"
-msgstr "Tiempo de espera de inicio del decodificador *"
+msgid "Decoder start delay"
+msgstr "Retraso de inicio del decodificador"
 
 msgid "decrease uphop by 1"
 msgstr "disminuir el uphop en 1"
@@ -5296,6 +5308,9 @@ msgstr "Retraso en el inicio de stream http(s)"
 
 msgid "Delay:"
 msgstr "Retraso:"
+
+msgid "Delays playback so that late descrambling keys (CWs) do not cause dropouts. 'Automatic' increases the delay when needed; a fixed value sets the starting point. Applies from the next channel change."
+msgstr "Retrasa la reproducción para que las claves de descifrado (CW) que llegan tarde no causen cortes. 'Automático' aumenta el retraso cuando es necesario; un valor fijo establece el punto de partida. Se aplica a partir del siguiente cambio de canal."
 
 msgid "Delete"
 msgstr "Eliminar"
@@ -6430,6 +6445,9 @@ msgstr "Habilitar modo DAB+"
 msgid "Enable debug log"
 msgstr "Habilitar log de depuración"
 
+msgid "Enable dmxcsa"
+msgstr "Habilitar dmxcsa"
+
 msgid "Enable EIT EPG"
 msgstr "Activar EIT EPG"
 
@@ -6510,9 +6528,6 @@ msgstr "Habilite el receptor enigma2 remoto para intentar sintonizar servicios q
 
 msgid "Enable setting a time interval for filtering events in SingleEPG using the 'Stop' button."
 msgstr "Habilite un intervalo de tiempo para filtrar eventos en EPG Simple usando el botón 'STOP'."
-
-msgid "Enable SoftCSA"
-msgstr "Habilitar SoftCSA"
 
 msgid "Enable sorting by rating under the yellow button in SingleEPG."
 msgstr "Habilite la opción de ordenar por calificación haciendo clic en el botón AMARILLO EPG Simple."
@@ -7324,26 +7339,14 @@ msgstr "Fallido"
 msgid "failed"
 msgstr "fallido"
 
-msgid "Failed to apply the network configuration. Please check the logs."
-msgstr "No se pudo aplicar la configuración de red. Compruebe los registros."
-
 msgid "failed to execute command!"
 msgstr "no se pudo ejecutar el comando!"
 
 msgid "Failed to fetch weather for %s"
 msgstr "No se pudo obtener el tiempo de %s"
 
-msgid "Failed to restart the network. Please check the network configuration and logs."
-msgstr "No se pudo reiniciar la red. Compruebe la configuración de red y los registros."
-
 msgid "Failed to restore the wireless interface after scanning. Please check the logs."
 msgstr "No se pudo restaurar la interfaz inalámbrica después de buscar redes. Compruebe los registros."
-
-msgid "Failed to save DNS settings. Please check the logs."
-msgstr "No se pudieron guardar la configuración de DNS. Compruebe los registros."
-
-msgid "Failed to update /etc/inetd.conf. Please check the logs."
-msgstr "No se pudo actualizar /etc/inetd.conf. Compruebe los registros."
 
 msgid "Failed to write /tmp/positionersetup.log: "
 msgstr "Fallo al escribir /tmp/positionersetup.log: "
@@ -8215,14 +8218,14 @@ msgstr "Ir a calibración X"
 msgid "Grab this frame as bitmap"
 msgstr "Tomar este cuadro como mapa de bits"
 
-msgid "Graphics and display"
-msgstr "Gráficos y pantalla"
-
 msgid "Graphical EPG"
 msgstr "Multi EPG Gráfico"
 
 msgid "Graphical Multi EPG"
 msgstr "Multi EPG Gráfico"
+
+msgid "Graphics and display"
+msgstr "Gráficos y pantalla"
 
 msgid "GraphMultiEpg Settings"
 msgstr "Ajustes de MultiEPG Gráfico"
@@ -8760,9 +8763,6 @@ msgstr "¿Cuántos minutos quiere añadir a la grabación?"
 
 msgid "How many minutes do you want to record?"
 msgstr "¿Cuántos minutos quiere grabar?"
-
-msgid "How to release the hardware decoder when switching to software descrambling. 'Quick' releases immediately (faster zapping). 'Normal' performs clean shutdown first (more stable on some boxes). 'Aggressive' performs a full descrambler reset between encrypted channels."
-msgstr "Cómo liberar el decodificador de hardware al cambiar al descifrado por software. La opción \"Rápido\" libera inmediatamente (cambio más rápido). La opción \"Normal\" realiza primero un apagado limpio (más estable en algunos dispositivos). La opción \"Agresivo\" realiza un reinicio completo del descifrador entre canales cifrados."
 
 msgid "How would you like to modify the movie?\nWarning: This operation cannot be undone!"
 msgstr "¿Cómo le gustaría modificar la película?\nAdvertencia: ¡Esta operación no se puede deshacer!"
@@ -9816,6 +9816,12 @@ msgstr "Plugin de búsqueda LCN para DVB-C/T/T2"
 msgid "LCN Scanner Settings"
 msgstr "Ajustes Búsqueda LCN"
 
+msgid "Learn the USB tuner's frequency offset from a stable DAB+ signal and apply it the next time the tuner starts. Disable this to use a manual offset."
+msgstr "Aprende la desviación de frecuencia del sintonizador USB a partir de una señal DAB+ estable y la aplica la próxima vez que se inicie el sintonizador. Deshabilita esta opción para usar una desviación manual."
+
+msgid "Learned frequency correction"
+msgstr "Corrección de frecuencia aprendida"
+
 msgid "Leave DVD player?"
 msgstr "¿Salir del reproductor de DVD?"
 
@@ -10470,9 +10476,6 @@ msgstr "Número máximo de días"
 
 msgid "Maximum number of EPG days"
 msgstr "Número máximo de dias en EPG"
-
-msgid "Maximum time to wait for the first descrambling key (CW) before starting the decoder. 'Disabled' starts the decoder immediately without waiting."
-msgstr "Tiempo máximo de espera para la primera clave de descodificación (CW) antes de iniciar el decodificador. \"Desactivado\" inicia el decodificador inmediatamente sin espera."
 
 msgid "Maximum total space used (MB)"
 msgstr "Espacio total máximo utilizado (MB)"
@@ -11298,9 +11301,6 @@ msgstr "Búsqueda de redes"
 msgid "Network servers:"
 msgstr "Servidores de Red:"
 
-msgid "Network service configuration updated."
-msgstr "Configuración del servicio de red actualizada."
-
 msgid "Network Services"
 msgstr "Servicios de Red"
 
@@ -11812,6 +11812,9 @@ msgstr "frontend no válido"
 
 msgid "Not valide MAC address"
 msgstr "Dirección MAC no válida"
+
+msgid "Not yet measured"
+msgstr "Aún no medido"
 
 msgid "Not-Associated"
 msgstr "No Asociado"
@@ -13675,11 +13678,11 @@ msgstr "El receptor no soporta Quad PiP."
 msgid "Receiver Image Actions"
 msgstr "Acciones Imagen Receptor"
 
-msgid "Receiver Information Actions"
-msgstr "Acciones Imagen Receptor"
-
 msgid "Receiver information"
 msgstr "Información del receptor"
+
+msgid "Receiver Information Actions"
+msgstr "Acciones Imagen Receptor"
 
 msgid "receiver software because updates are available."
 msgstr "software del receptor porque hay actualizaciones disponibles."
@@ -14650,6 +14653,9 @@ msgstr "Guarde todas las etiquetas modificadas y salga"
 msgid "Save and activate the currently selected skin"
 msgstr "Guardar y activar el actual skin seleccionado"
 
+msgid "Save and restart the GUI"
+msgstr "Guardar y reiniciar Enigma2"
+
 msgid "Save and restart timeshift"
 msgstr "Guardar y reiniciar timeshift"
 
@@ -15193,9 +15199,6 @@ msgstr "Selecciona HDD"
 
 msgid "Select how quickly the dish should move between satellites."
 msgstr "Seleccione qué tan rápido debe moverse el plato entre los satélites."
-
-msgid "Select how the descrambled data stream is processed. 'Automatic' uses asynchronous writes (lower CPU usage) with automatic fallback to synchronous if kernel AIO is not supported. 'Synchronous' forces blocking writes (stable, most compatible)."
-msgstr "Seleccione cómo se procesa el stream de datos descifrados. \"Automático\" utiliza escrituras asíncronas (menor consumo de CPU) con retorno automático a escrituras síncronas si no se admite AIO del kernel. \"Síncrono\" fuerza escrituras bloqueantes (estable, máxima compatibilidad)."
 
 msgid "Select how the satellite dish is set up. i.e. fixed dish, single LNB, DiSEqC switch, positioner, etc."
 msgstr "Seleccione cómo se configura la antena parabólica. es decir, plato fijo, LNB único, interruptor DiSEqC, motor, etc."
@@ -16031,6 +16034,9 @@ msgstr "Mostrar iconos de encriptado"
 msgid "Show crypto info in infobar"
 msgstr "Mostrar iconos de encriptado en InfoBar"
 
+msgid "Show CW notifications"
+msgstr "Mostrar notificaciones de CW"
+
 msgid "Show DAB+ slideshow"
 msgstr "Mostrar presentación de diapositivas DAB+"
 
@@ -16423,6 +16429,9 @@ msgstr "Mostrando todo"
 
 msgid "Shows a notification when the channel and EPG import from server is completed successfully."
 msgstr "Muestra una notificación cuando la importación de canales y EPG desde el servidor se completa con éxito."
+
+msgid "Shows a short message on screen when a descrambling key (CW) arrives too late or does not open the channel. The details are always written to the debug log."
+msgstr "Muestra un mensaje breve en pantalla cuando una clave de descifrado (CW) llega demasiado tarde o no abre el canal. Los detalles se escriben siempre en el registro de depuración."
 
 msgid "Shows the icons when new/unseen, otherwise it will not show an icon."
 msgstr "Muestra los íconos cuando son nuevos/invisibles, de lo contrario no mostrará un ícono."
@@ -16828,6 +16837,9 @@ msgstr "Somalia"
 
 msgid "Somalia"
 msgstr "Somalia"
+
+msgid "Some network mounts may need to be restored manually."
+msgstr "Algunos montajes de red pueden necesitar ser restaurados manualmente."
 
 msgid "Some satellite images could not be loaded (%d)."
 msgstr "No se han podido cargar algunas imágenes de satélite (%d)."
@@ -17480,6 +17492,12 @@ msgstr "Exitoso:"
 msgid "successful"
 msgstr "exitoso"
 
+msgid "Successfully restored /etc/inetd.conf\n\nIPv6 is disabled"
+msgstr "Se restauró correctamente /etc/inetd.conf\n\nIPv6 deshabilitado"
+
+msgid "Successfully restored /etc/inetd.conf\n\nIPv6 is enabled"
+msgstr "Se restauró correctamente /etc/inetd.conf\n\nIPv6 habilitado"
+
 msgid "Sudan"
 msgstr "Sudán"
 
@@ -17665,12 +17683,6 @@ msgstr "Symbol rate:"
 
 msgid "Sync failure moving back to origin !"
 msgstr "¡Fallo de sincronización, regresando al origen!"
-
-msgid "Sync mode *"
-msgstr "Modo de sincronización *"
-
-msgid "Synchronous"
-msgstr "Síncrono"
 
 msgid "Syrian Arab Republic"
 msgstr "República Árabe Siria"
@@ -17924,6 +17936,9 @@ msgstr "Gracias por utilizar el asistente. Su [BRANDMODEL] ya está listo para u
 msgid "The %d min remaining before the end of the event."
 msgstr "El %d min restante antes del final del evento."
 
+msgid "The '%s' skin can be applied without restarting the GUI.\nHow would you like to apply it?"
+msgstr "La skin '%s' se puede aplicar sin reiniciar Enigma2.\n¿Cómo quiere aplicarlo?"
+
 msgid "The AI mode used for translating languages. You can choose the one that gives the most accurate translation for your target language."
 msgstr "El modo AI que se utiliza para traducir idiomas. Puedes elegir el que ofrezca la traducción más precisa para el idioma de destino."
 
@@ -17957,6 +17972,9 @@ msgstr "El comando para salir del Reposo se enviará varias veces."
 msgid "The command to wake from standby will be sent multiple times."
 msgstr "El comando para salir de reposo se enviará varias veces."
 
+msgid "The control word received does not open this channel"
+msgstr "La palabra de control recibida no abre este canal"
+
 msgid "The copy is ready for cutting:\n%s\n\nOpen this recording in the cutlist editor and create new cut marks. The original was not changed."
 msgstr "La copia está lista para cortar:\n%s\n\nAbra esta grabación en el editor de cortes y cree nuevas marcas. El original no se ha modificado."
 
@@ -17978,6 +17996,9 @@ msgstr "El flash del slot %s no terminó correctamente.\nEl receptor se ha inici
 msgid "The flash of slot %s finished correctly."
 msgstr "El flash del slot %s terminó correctamente."
 
+msgid "The following network mounts could not be restored:"
+msgstr "Los siguientes montajes de red no se pudieron restaurar:"
+
 msgid "The frame rate of the recording. Ideally, this will match the frame rate of the source or be an integer multiple. If in doubt, set to 60, which should work with most sources."
 msgstr "La velocidad de fotogramas de la grabación. Idealmente, esto coincidirá con la velocidad de fotogramas de la fuente o será un múltiplo entero. En caso de duda, configúrelo en 60, que debería funcionar con la mayoría de las fuentes."
 
@@ -17989,6 +18010,18 @@ msgstr "¡El plugin IMDb no está instalado!\n¿Quieres instalarlo?"
 
 msgid "The MovieCut plugin is not installed."
 msgstr "Este plugin no está instalado."
+
+msgid "The network configuration could not be applied. Check the network log and interface state; network mounts may need to be restored."
+msgstr "No se pudo aplicar la configuración de red. Comprueba el registro de red y el estado de la interfaz; los montajes de red pueden necesitar ser restaurados."
+
+msgid "The network interface cannot be disabled while the root filesystem is mounted over the network."
+msgstr "No se puede deshabilitar la interfaz de red mientras el sistema de archivos raíz está montado por red."
+
+msgid "The network interface was not disabled because these mounts could not be unmounted:"
+msgstr "La interfaz de red no se deshabilitó porque estos montajes no se pudieron desmontar:"
+
+msgid "The network interface was not disabled because unmounting timed out."
+msgstr "La interfaz de red no se deshabilitó porque el desmontaje superó el tiempo límite."
 
 msgid "The network wizard extension is not installed!\nPlease install it."
 msgstr "¡La extensión del asistente de Red no está instalada!\nPor favor instálelo."
@@ -18085,6 +18118,9 @@ msgstr "El archivo del temporizador (pm_timers.xml) está dañado y no se pudo c
 
 msgid "The timer file 'timers.xml' is corrupt and could not be loaded."
 msgstr "El archivo de temporizador (timers.xml) está dañado y no se pudo cargar."
+
+msgid "The timer log has changed. Close and reopen it before saving."
+msgstr "El registro de temporizadores ha cambiado. Ciérralo y vuelve a abrirlo antes de guardar."
 
 msgid "The transport stream could not be indexed."
 msgstr "No se pudo indexar el stream de transporte."
@@ -18626,13 +18662,13 @@ msgid "To add extras you need to install AutoBouquetsMaker.\nIf you press \"Yes\
 msgstr "Para añadir extras necesitas instalar AutoBouquetsMaker.\nSi presiona \"Sí\", espere.\n¿Quieres instalarlo ahora?"
 
 msgid "To apply the selected '%s' skin the GUI needs to restart.\nWould you like to restart the GUI now?"
-msgstr "Para aplicar el aspecto '%s' seleccionado, la GUI debe reiniciarse.\n¿Le gustaría reiniciar la GUI ahora?"
+msgstr "Para aplicar el skin '%s' seleccionado, la GUI debe reiniciarse.\n¿Le gustaría reiniciar la GUI ahora?"
 
 msgid "To audio selection"
 msgstr "Ir a Selección de Audio"
 
 msgid "To save and apply the selected '%s' skin the GUI needs to restart.\nWould you like to save the selection and restart the GUI now?"
-msgstr "Para guardar y aplicar el aspecto '%s' seleccionado, la GUI debe reiniciarse.\n¿Le gustaría guardar la selección y reiniciar la GUI ahora?"
+msgstr "Para guardar y aplicar el skin '%s' seleccionado, la GUI debe reiniciarse.\n¿Le gustaría guardar la selección y reiniciar la GUI ahora?"
 
 msgid "To subtitle selection"
 msgstr "Ir a Selección de Subtítulos"
@@ -19087,11 +19123,11 @@ msgstr "No es posible acceder a '%s'."
 msgid "Unable to backup settings as the AutoBackup plugin is missing, do you want to continue?"
 msgstr "No se puede realizar una copia de seguridad de la configuración porque falta el plugin AutoBackup, ¿desea continuar?"
 
-msgid "Unable to change IPv6 settings. Please check the network configuration."
-msgstr "No se pudieron cambiar la configuración de IPv6. Compruebe la configuración de red."
-
 msgid "Unable to change password!"
 msgstr "No se puede cambiar la contraseña!"
+
+msgid "Unable to check network mounts; the interface has not been disabled."
+msgstr "No se pueden verificar los montajes de red; la interfaz no se ha deshabilitado."
 
 msgid "Unable to complete - Kexec Multiboot files missing!"
 msgstr "No se puede completar - ¡Faltan archivos Kexec Multiboot!"
@@ -19107,9 +19143,6 @@ msgstr "No se puede volver a conectar al stream. Por favor, intenta acceder al c
 
 msgid "Unable to register the DAB+ transponder"
 msgstr "No se pudo registrar el transpondedor DAB+"
-
-msgid "Unable to restart inetd. Please check the network configuration."
-msgstr "No se pudo reiniciar inetd. Compruebe la configuración de red."
 
 msgid "Unable to start the DAB+ feed"
 msgstr "No se puede iniciar el feed DAB+"
@@ -20376,8 +20409,8 @@ msgstr "Cuando está habilitado, esta configuración tiene más peso que 'Sinton
 msgid "When enabled, timeshift starts automatically in background after the specified time. Timeshift recording will start for each started service, the previous one is deleted. This background recording is not saved unless you press the PLAY-PAUSE, if zap to another service then you will have options to save the previous service recording."
 msgstr "Cuando está habilitado, Timeshift se inicia automáticamente en segundo plano después del tiempo especificado. La grabación de Timeshift comenzará para cada canal iniciado, la anterior se elimina. Esta grabación de fondo no se guarda a menos que pulse la tecla PLAY-PAUSE, si cambia a otro canal tendrá opciones para guardar la grabación del canal anterior."
 
-msgid "When enabled, turn on the software descrambling of CSA-ALT services."
-msgstr "Si está habilitado, activa el descifrado por software de los canales CSA-ALT."
+msgid "When enabled, turn on the software descrambling of CSA-ALT services. Takes effect with the next channel switch."
+msgstr "Cuando está habilitado, activa el descifrado por software de servicios CSA-ALT. Toma efecto con el siguiente cambio de canal."
 
 msgid "When enabled, use DHCP for the IP configuration."
 msgstr "Cuando esté habilitado, use DHCP para la configuración de IP."

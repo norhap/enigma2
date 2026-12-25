@@ -110,9 +110,17 @@ class InfoBar(InfoBarBase, InfoBarShowHide,
 		self.zoomrate = 0
 		self.zoomin = 1
 
-	def updateInfoBarSkin(self):
+	def getInfoBarSkinName(self):
 		reference = self.session.nav.getCurrentlyPlayingServiceReference()
-		skinName = "InfoBarDAB" if reference and reference.type == eServiceReference.idServiceDAB and hasRadioLayout("InfoBarDAB") else "InfoBar"
+		return "InfoBarDAB" if reference and reference.type == eServiceReference.idServiceDAB and hasRadioLayout("InfoBarDAB") else "InfoBar"
+
+	def skinChanged(self):
+		self.selectSecondInfoBar()
+		self.skinName = self.getInfoBarSkinName()
+		Screen.skinChanged(self)
+
+	def updateInfoBarSkin(self):
+		skinName = self.getInfoBarSkinName()
 		if self.skinName != skinName:
 			self.skinName = skinName
 			if self.instance is not None:
