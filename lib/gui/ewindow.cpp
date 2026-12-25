@@ -41,19 +41,7 @@ eWindow::eWindow(eWidgetDesktop *desktop, int z): eWidget(0)
 	setAnimationMode(0x11);
 
 	m_desktop = desktop;
-		/* ask style manager for current style */
-	ePtr<eWindowStyleManager> mgr;
-	eWindowStyleManager::getInstance(mgr);
-
-	ePtr<eWindowStyle> style;
-	if (mgr)
-		mgr->getStyle(desktop->getStyleID(), style);
-
-		/* when there is either no style manager or no style, revert to simple style. */
-	if (!style)
-		style = new eWindowStyleSimple();
-
-	setStyle(style);
+	loadStyle();
 
 	setZPosition(z); /* must be done before addRootWidget */
 
@@ -68,6 +56,40 @@ eWindow::~eWindow()
 {
 	m_desktop->removeRootWidget(this);
 	m_child->destruct();
+}
+
+void eWindow::loadStyle()
+{
+		/* ask style manager for current style */
+	ePtr<eWindowStyleManager> mgr;
+	eWindowStyleManager::getInstance(mgr);
+
+	ePtr<eWindowStyle> style;
+	if (mgr)
+		mgr->getStyle(m_desktop->getStyleID(), style);
+
+		/* when there is either no style manager or no style, revert to simple style. */
+	if (!style)
+		style = new eWindowStyleSimple();
+
+	setStyle(style);
+}
+
+void eWindow::resetSkin()
+{
+	/* Drop what the previous skin set on a window which outlives it. New child
+	   widgets inherit the style from m_child, so it needs the new one as well. */
+	loadStyle();
+	ePtr<eWindowStyle> style;
+	getStyle(style);
+	m_child->setStyle(style);
+	clearBackgroundColor();
+	m_child->clearBackgroundColor();
+	clearBackgroundGradient();
+	m_child->clearBackgroundGradient();
+	setCornerRadius(0, 0);
+	setTransparent(0);
+	invalidate();
 }
 
 void eWindow::setTitle(const std::string &string)

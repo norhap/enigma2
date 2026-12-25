@@ -24,11 +24,6 @@ jobs:
       uses: actions/setup-python@v7
       with:
         python-version: ${{ matrix.python }}
-    - name: Test experimental EGL trial supervisor
-      run: |
-        python tests/test_egl_trial_guard.py
-        python tests/test_egl_trial_supervisor.py
-        python tests/test_egl_trial_launcher.py
     - name: install python packages and flake8
       run: |
         pip3 install netifaces pyopenssl python-wifi service_identity twisted flake8
@@ -135,15 +130,24 @@ jobs:
         make
         make -C main check
         make -C tools DESTDIR="$RUNNER_TEMP/enigma2-tools" bindir=/usr/bin install
-        if [ "$BUILD_VARIANT" = gles-shaders ]; then
-          test -x "$RUNNER_TEMP/enigma2-tools/usr/bin/egl_trial_supervisor.py"
-          "$RUNNER_TEMP/enigma2-tools/usr/bin/egl_trial_supervisor.py" --help >/dev/null
-        else
-          test ! -e "$RUNNER_TEMP/enigma2-tools/usr/bin/egl_trial_supervisor.py"
-        fi
+        sh -n "$RUNNER_TEMP/enigma2-tools/usr/bin/enigma2.sh"
         if [ "$BUILD_VARIANT" = gles-shaders ]; then
           xvfb-run -a env EGL_PLATFORM=x11 LIBGL_ALWAYS_SOFTWARE=1 E2EGL_TEST_NATIVE_WINDOW=1 timeout 30s ./main/test_glyph_dispatch ./data/fonts/DejaVuSans.ttf
-          xvfb-run -a env EGL_PLATFORM=x11 LIBGL_ALWAYS_SOFTWARE=1 python tests/test_egl_trial_graphics.py ./main/test_glyph_dispatch ./data/fonts/DejaVuSans.ttf
+          for scenario in selected failed cleanup-pending direct direct-resolution-failure direct-teletext-failure; do
+            echo "EGL startup: $scenario"
+            xvfb-run -a env EGL_PLATFORM=x11 LIBGL_ALWAYS_SOFTWARE=1 E2EGL_TEST_MAIN_TRIAL_INIT="$scenario" timeout 30s ./main/test_glyph_dispatch ./data/fonts/DejaVuSans.ttf
+          done
+          for mode in working:0 uninitialized:125 closed:125; do
+            status=0
+            E2EGL_TEST_STOP_SIGNAL_EXIT="${mode%:*}" timeout 10s ./main/test_glyph_dispatch || status=$?
+            echo "EGL stop signal: $mode, exit $status"
+            test "$status" -eq "${mode#*:}"
+          done
         fi
         python -m compileall .
         echo "checking enigma2 compiles completed"
+    - name: Test isolated EGL graphics
+      if: matrix.variant == 'gles-shaders'
+      run: |
+        export LD_LIBRARY_PATH="$PWD/.ci-nxpl${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        xvfb-run -a env EGL_PLATFORM=x11 LIBGL_ALWAYS_SOFTWARE=1 E2EGL_TEST_ISOLATED_INIT=1 timeout 120s ./main/test_glyph_dispatch ./data/fonts/DejaVuSans.ttf

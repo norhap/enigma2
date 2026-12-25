@@ -85,6 +85,7 @@ public:
 	void setElementPosition(int element, eRect where);
 	void setElementFont(int element, gFont *font);
 	void setPixmap(int type, ePtr<gPixmap> &pic);
+	void resetSkin();
 
 	void sort();
 

@@ -13,6 +13,7 @@ from os.path import isdir, islink, join  # noqa: E402
 from traceback import print_exc  # noqa: E402
 from time import time  # noqa: E402
 from sys import stderr, stdout  # noqa: E402
+from weakref import ref as weakReference  # noqa: E402
 enigma.eProfileWrite("Imports")
 
 if ARCHITECTURE == "aarch64":
@@ -218,6 +219,7 @@ class Session:
 		self.current_dialog = None
 
 		self.dialog_stack = []
+		self.dialogs = []  # Weak references, some dialogs are closed by dropping their last reference.
 		self.summary_stack = []
 		self.summary = None
 		self.onShutdown = []
@@ -320,7 +322,15 @@ class Session:
 		# create GUI view of this dialog
 		dlg.setDesktop(desktop)
 		dlg.applySkin()
+		if desktop is self.desktop:
+			self.dialogs = [x for x in self.dialogs if getattr(x(), "instance", None) is not None]
+			self.dialogs.append(weakReference(dlg))
 		return dlg
+
+	def reloadDialogs(self, exclude=()):  # Apply a newly loaded skin to the existing dialogs, in creation order.
+		for dialog in [x() for x in self.dialogs]:
+			if getattr(dialog, "instance", None) is not None and not any(dialog is x for x in exclude):
+				dialog.skinChanged()
 
 	def pushCurrent(self):
 		if self.current_dialog is not None:

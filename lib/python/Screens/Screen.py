@@ -345,6 +345,11 @@ class Screen(dict):
 			if isinstance(renderer, GUIComponent) and renderer.instance:
 				renderer.changed((renderer.CHANGED_DEFAULT,))
 
+	def skinChanged(self):  # Called by Session.reloadDialogs() when another skin has been loaded.
+		self.__dict__.pop("parsedSkin", None)
+		self.instance.resetSkin()
+		self.reloadSkin()
+
 	def createSummary(self):
 		return None
 

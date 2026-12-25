@@ -156,6 +156,7 @@ class MultiPixmap(Pixmap):
 			for (attrib, value) in self.skinAttributes:
 				if attrib == "pixmaps":
 					pixmaps = value.split(",")
+					self.pixmaps = []  # Do not keep the images of a previous skin.
 					for pix in pixmaps:
 						if fileExists(resolveFilename(SCOPE_GUISKIN, pix, path_prefix=skinPathPrefix)):
 							pngfile = resolveFilename(SCOPE_GUISKIN, pix, path_prefix=skinPathPrefix)

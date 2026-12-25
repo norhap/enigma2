@@ -74,7 +74,7 @@ if [ -f /proc/stb/fp/nec_ir ]; then
 fi
 
 # Show backdrop on enigma2 start.
-if [ "${E2EGL_GUARDED_SINGLE_PASS:-0}" != "1" ] && [ -x @bindir@/showiframe ]; then
+if [ -x @bindir@/showiframe ]; then
 	if [ -f @datadir@/enigma2/backdrop.mvi ]; then
 		@bindir@/showiframe @datadir@/enigma2/backdrop.mvi
 	fi
@@ -86,70 +86,8 @@ fi
 # 	touch /etc/enigma2/settings
 # fi
 
-# A trial request is consumed once and applies only to the next GUI process.
-EGL_TRIAL_RUNTIME="/run"
-EGL_TRIAL_REQUEST="${EGL_TRIAL_RUNTIME}/enigma2-egl-trial-request"
-prepare_egl_trial() {
-	EGL_TRIAL_DIR=""
-	[ "${E2EGL_DIRECT:-0}" = "1" ] && return
-	[ -f "${EGL_TRIAL_REQUEST}" ] || return
-	if [ ! -x "@bindir@/egl_trial_supervisor.py" ]; then
-		echo "[enigma2.sh] EGL trial supervisor is unavailable" >&2
-		rm -f "${EGL_TRIAL_REQUEST}" || echo "[enigma2.sh] Cannot remove EGL trial request" >&2
-		return
-	fi
-	EGL_TRIAL_DIR=$(umask 077; mktemp -d "${EGL_TRIAL_RUNTIME}/enigma2-egl-trial.XXXXXX") || {
-		echo "[enigma2.sh] Cannot create EGL trial state" >&2
-		rm -f "${EGL_TRIAL_REQUEST}" || echo "[enigma2.sh] Cannot remove EGL trial request" >&2
-		EGL_TRIAL_DIR=""
-		return
-	}
-	if ! mv "${EGL_TRIAL_REQUEST}" "${EGL_TRIAL_DIR}/request"; then
-		echo "[enigma2.sh] Cannot claim EGL trial request" >&2
-		rmdir "${EGL_TRIAL_DIR}" || echo "[enigma2.sh] Cannot remove EGL trial state" >&2
-		EGL_TRIAL_DIR=""
-		return
-	fi
-	if ! rm "${EGL_TRIAL_DIR}/request"; then
-		echo "[enigma2.sh] Cannot consume EGL trial request" >&2
-		EGL_TRIAL_DIR=""
-	fi
-}
-
-finish_egl_trial() {
-	[ -n "${EGL_TRIAL_DIR}" ] || return
-	if [ "${E2EGL_GUARDED_SINGLE_PASS:-0}" = "1" ]; then
-		EGL_TRIAL_FAILURE_ACTION="internal framebuffer restart blocked"
-	else
-		EGL_TRIAL_FAILURE_ACTION="returning to framebuffer"
-	fi
-	if [ ! -f "${EGL_TRIAL_DIR}/confirmed" ] || [ "${RET}" -eq 124 ] || [ "${RET}" -eq 125 ]; then
-		if [ "${RET}" -eq 124 ] && [ -f "${EGL_TRIAL_DIR}/confirmed" ]; then
-			echo "[enigma2.sh] EGL trial failed after confirmation; ${EGL_TRIAL_FAILURE_ACTION}" >&2
-			RET=3
-		elif [ "${RET}" -eq 125 ]; then
-			echo "[enigma2.sh] EGL trial or supervisor failed with status 125; ${EGL_TRIAL_FAILURE_ACTION}" >&2
-			RET=3
-		elif [ "${RET}" -eq 143 ]; then
-			echo "[enigma2.sh] EGL trial stopped before confirmation" >&2
-		else
-			echo "[enigma2.sh] EGL trial not confirmed; ${EGL_TRIAL_FAILURE_ACTION}" >&2
-			RET=3
-		fi
-	elif [ "${RET}" -gt 128 ] && [ "${RET}" -ne 143 ]; then
-		echo "[enigma2.sh] EGL trial exited unexpectedly; ${EGL_TRIAL_FAILURE_ACTION}" >&2
-		RET=3
-	fi
-	rm -f "${EGL_TRIAL_DIR}/confirmed" || echo "[enigma2.sh] Cannot remove EGL trial confirmation" >&2
-	rmdir "${EGL_TRIAL_DIR}" || echo "[enigma2.sh] Cannot remove EGL trial state" >&2
-}
-
 # Enigma main loop.
 run_enigma() {
-	if [ "${E2EGL_GUARDED_SINGLE_PASS:-0}" = "1" ] && [ -z "${EGL_TRIAL_DIR}" ]; then
-		echo "[enigma2.sh] Guarded experimental session requires a prepared EGL trial; framebuffer refused" >&2
-		return 125
-	fi
 	FORCE_HTTP1=1
 	if [ -e "@sysconfdir@/enigma2/settings" ]; then
 		if ! FORCE_HTTP1=$(awk '
@@ -182,27 +120,11 @@ run_enigma() {
 		unset GST_DEBUG_FILE
 		echo "[enigma2.sh] Selected GStreamer diagnostics enabled" >&2
 	fi
-	unset E2EGL_TRIAL_ACTIVE E2EGL_SUPERVISOR_STATE_DIR E2EGL_CHILD_LD_PRELOAD LD_PRELOAD
-	if [ -n "${EGL_TRIAL_DIR}" ]; then
-		E2EGL_TRIAL_ACTIVE=1 E2EGL_SUPERVISOR_STATE_DIR="${EGL_TRIAL_DIR}" E2EGL_CHILD_LD_PRELOAD="${LIBS}" \
-			ENIGMA_DEBUG_LVL="${DEBUG_LVL}" ENIGMA_DEBUG_TIME="${DEBUG_TIME}" exec "@bindir@/egl_trial_supervisor.py" --manual-confirm --notify-approval 120 "@bindir@/enigma2"
-	fi
+	unset E2EGL_TRIAL_ACTIVE LD_PRELOAD
 	LD_PRELOAD="${LIBS}" ENIGMA_DEBUG_LVL="${DEBUG_LVL}" ENIGMA_DEBUG_TIME="${DEBUG_TIME}" exec "@bindir@/enigma2"
 }
 
-egl_guard_allow_iteration() {
-	if [ "${E2EGL_GUARDED_SINGLE_PASS:-0}" = "1" ] && [ "${EGL_GUARDED_ITERATION}" = "1" ]; then
-		echo "[enigma2.sh] Guarded experimental session cannot restart internally" >&2
-		return 1
-	fi
-	EGL_GUARDED_ITERATION=1
-}
-
 run_pre_start_hooks() {
-	if [ "${E2EGL_GUARDED_SINGLE_PASS:-0}" = "1" ]; then
-		echo "[enigma2.sh] Guarded experimental session skips pre-start hooks" >&2
-		return
-	fi
 	if [ -x "@bindir@/enigma2_pre_start.sh" ]; then
 		"@bindir@/enigma2_pre_start.sh"
 	fi
@@ -211,9 +133,7 @@ run_pre_start_hooks() {
 	fi
 }
 
-EGL_GUARDED_ITERATION=0
 while : ; do
-	egl_guard_allow_iteration || exit 125
 	# Hook to execute scripts always before enigma2 start.
 	run_pre_start_hooks
 
@@ -295,7 +215,6 @@ while : ; do
 			echo "[enigma2.sh] GStreamer diagnostics require an Enigma2 debug log file" >&2
 		fi
 	fi
-	prepare_egl_trial
 	if [ -n "${FILE}" ]; then
 		run_enigma >> "${FILE}" 2>&1 &
 	else
@@ -346,8 +265,6 @@ while : ; do
 			fi
 			;;
 	esac
-
-	finish_egl_trial
 
 	# Enigma2 exit codes:
 	#
@@ -463,10 +380,6 @@ while : ; do
 			break
 			;;
 		44)
-			if [ "${E2EGL_GUARDED_SINGLE_PASS:-0}" = "1" ]; then
-				echo "[enigma2.sh] Guarded experimental session cannot start MICOM upgrade graphics" >&2
-				exit 125
-			fi
 			"@libdir@/enigma2/python/Plugins/SystemPlugins/MICOMUpgrade/bin/fbclear"
 			"@bindir@/showiframe" "@libdir@/enigma2/python/Plugins/SystemPlugins/MICOMUpgrade/wait.mvi"
 			echo "fpupload" >/proc/vfd && sleep 3 && dd bs=256k if=/tmp/micom.bin of=/dev/mcu

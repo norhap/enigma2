@@ -54,6 +54,10 @@ public:
 
 	virtual void setBackgroundColor(const gRGB& col);
 	virtual void clearBackgroundColor() { m_have_background_color = false; }
+	void clearBackgroundGradient() {
+		m_gradient_set = false;
+		invalidate();
+	}
 
 	virtual void setBorderWidth(int width) { setWidgetBorderWidth(width); }
 	virtual void setBorderColor(const gRGB& color) { setWidgetBorderColor(color); }

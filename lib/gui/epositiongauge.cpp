@@ -99,8 +99,24 @@ void ePositionGauge::setInOutList(ePyObject list)
 			continue;
 
 		pts_t pts = PyLong_AsLongLong(ppts);
-		int type = PyLong_AsLong(ptype);
-		m_cue_entries.insert(cueEntry(pts, type));
+		if (PyErr_Occurred())
+		{
+			eWarning("[ePositionGauge] ignoring cutlist entry %d with an invalid position", i);
+			PyErr_Clear();
+			continue;
+		}
+
+		long type = PyLong_AsLong(ptype);
+		if (PyErr_Occurred())
+		{
+			eWarning("[ePositionGauge] ignoring cutlist entry %d with an invalid type", i);
+			PyErr_Clear();
+			continue;
+		}
+		if (type < CUT_TYPE_IN || type > CUT_TYPE_LAST)
+			continue;
+
+		m_cue_entries.insert(cueEntry(pts, static_cast<unsigned int>(type)));
 	}
 	invalidate();
 }

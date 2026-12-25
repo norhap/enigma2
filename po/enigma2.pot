@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Norhap Enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-13 22:34+0100\n"
+"POT-Creation-Date: 2026-12-25 04:17+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -935,6 +935,9 @@ msgstr ""
 msgid "%s (motor)"
 msgstr ""
 
+msgid "%s (second attempt)"
+msgstr ""
+
 msgid "%s connected successfully.\nPlayable files found."
 msgstr ""
 
@@ -1461,6 +1464,12 @@ msgstr ""
 msgid "A configuration file (%s) has been modified since it was installed. Would you like to keep the modified version?"
 msgstr ""
 
+msgid "A control word arrived too late, playback cannot be delayed further"
+msgstr ""
+
+msgid "A control word arrived too late, playback is now delayed further"
+msgstr ""
+
 msgid "A file from media is in use!"
 msgstr ""
 
@@ -1941,9 +1950,6 @@ msgstr ""
 msgid "Agenten"
 msgstr ""
 
-msgid "Aggressive"
-msgstr ""
-
 msgid "AI Translation color"
 msgstr ""
 
@@ -2257,6 +2263,9 @@ msgid "any recordings"
 msgstr ""
 
 msgid "Apply any changes to the active locale/language and exit"
+msgstr ""
+
+msgid "Apply now without restarting"
 msgstr ""
 
 msgid "Apply the currently highlighted locale/language and exit"
@@ -2628,6 +2637,9 @@ msgstr ""
 msgid "Automatic bookmarks"
 msgstr ""
 
+msgid "Automatic frequency correction"
+msgstr ""
+
 msgid "Automatic gain"
 msgstr ""
 
@@ -2989,6 +3001,9 @@ msgid "BLUE button"
 msgstr ""
 
 msgid "BLUE button function"
+msgstr ""
+
+msgid "blue_light"
 msgstr ""
 
 msgid "Bolivia"
@@ -4910,6 +4925,9 @@ msgstr ""
 msgid "CutListEditor"
 msgstr ""
 
+msgid "CW delay compensation"
+msgstr ""
+
 msgid "Cyan"
 msgstr ""
 
@@ -5177,13 +5195,7 @@ msgstr ""
 msgid "Debug to file"
 msgstr ""
 
-msgid "Decoder release strategy *"
-msgstr ""
-
-msgid "Decoder start delay *"
-msgstr ""
-
-msgid "Decoder start timeout *"
+msgid "Decoder start delay"
 msgstr ""
 
 msgid "decrease uphop by 1"
@@ -5295,6 +5307,9 @@ msgid "Delay start http(s) stream"
 msgstr ""
 
 msgid "Delay:"
+msgstr ""
+
+msgid "Delays playback so that late descrambling keys (CWs) do not cause dropouts. 'Automatic' increases the delay when needed; a fixed value sets the starting point. Applies from the next channel change."
 msgstr ""
 
 msgid "Delete"
@@ -6430,6 +6445,9 @@ msgstr ""
 msgid "Enable debug log"
 msgstr ""
 
+msgid "Enable dmxcsa"
+msgstr ""
+
 msgid "Enable EIT EPG"
 msgstr ""
 
@@ -6509,9 +6527,6 @@ msgid "Enable remote enigma2 receiver to be tried to tune into services that can
 msgstr ""
 
 msgid "Enable setting a time interval for filtering events in SingleEPG using the 'Stop' button."
-msgstr ""
-
-msgid "Enable SoftCSA"
 msgstr ""
 
 msgid "Enable sorting by rating under the yellow button in SingleEPG."
@@ -7324,22 +7339,13 @@ msgstr ""
 msgid "FAILED"
 msgstr ""
 
-msgid "Failed to apply the network configuration. Please check the logs."
-msgstr ""
-
 msgid "failed to execute command!"
 msgstr ""
 
 msgid "Failed to fetch weather for %s"
 msgstr ""
 
-msgid "Failed to restart the network. Please check the network configuration and logs."
-msgstr ""
-
-msgid "Failed to save DNS settings. Please check the logs."
-msgstr ""
-
-msgid "Failed to update /etc/inetd.conf. Please check the logs."
+msgid "Failed to restore the wireless interface after scanning. Please check the logs."
 msgstr ""
 
 msgid "Failed to write /tmp/positionersetup.log: "
@@ -8218,6 +8224,9 @@ msgstr ""
 msgid "Graphical Multi EPG"
 msgstr ""
 
+msgid "Graphics and display"
+msgstr ""
+
 msgid "GraphMultiEpg Settings"
 msgstr ""
 
@@ -8753,9 +8762,6 @@ msgid "How many minutes do you want add to the recording?"
 msgstr ""
 
 msgid "How many minutes do you want to record?"
-msgstr ""
-
-msgid "How to release the hardware decoder when switching to software descrambling. 'Quick' releases immediately (faster zapping). 'Normal' performs clean shutdown first (more stable on some boxes). 'Aggressive' performs a full descrambler reset between encrypted channels."
 msgstr ""
 
 msgid "How would you like to modify the movie?\nWarning: This operation cannot be undone!"
@@ -9810,6 +9816,12 @@ msgstr ""
 msgid "LCN Scanner Settings"
 msgstr ""
 
+msgid "Learn the USB tuner's frequency offset from a stable DAB+ signal and apply it the next time the tuner starts. Disable this to use a manual offset."
+msgstr ""
+
+msgid "Learned frequency correction"
+msgstr ""
+
 msgid "Leave DVD player?"
 msgstr ""
 
@@ -10463,9 +10475,6 @@ msgid "Maximum number of days"
 msgstr ""
 
 msgid "Maximum number of EPG days"
-msgstr ""
-
-msgid "Maximum time to wait for the first descrambling key (CW) before starting the decoder. 'Disabled' starts the decoder immediately without waiting."
 msgstr ""
 
 msgid "Maximum total space used (MB)"
@@ -11292,9 +11301,6 @@ msgstr ""
 msgid "Network servers:"
 msgstr ""
 
-msgid "Network service configuration updated."
-msgstr ""
-
 msgid "Network Services"
 msgstr ""
 
@@ -11805,6 +11811,9 @@ msgid "not valid frontend"
 msgstr ""
 
 msgid "Not valide MAC address"
+msgstr ""
+
+msgid "Not yet measured"
 msgstr ""
 
 msgid "Not-Associated"
@@ -13669,6 +13678,9 @@ msgstr ""
 msgid "Receiver Image Actions"
 msgstr ""
 
+msgid "Receiver information"
+msgstr ""
+
 msgid "Receiver Information Actions"
 msgstr ""
 
@@ -14641,6 +14653,9 @@ msgstr ""
 msgid "Save and activate the currently selected skin"
 msgstr ""
 
+msgid "Save and restart the GUI"
+msgstr ""
+
 msgid "Save and restart timeshift"
 msgstr ""
 
@@ -15183,9 +15198,6 @@ msgid "Select HDD"
 msgstr ""
 
 msgid "Select how quickly the dish should move between satellites."
-msgstr ""
-
-msgid "Select how the descrambled data stream is processed. 'Automatic' uses asynchronous writes (lower CPU usage) with automatic fallback to synchronous if kernel AIO is not supported. 'Synchronous' forces blocking writes (stable, most compatible)."
 msgstr ""
 
 msgid "Select how the satellite dish is set up. i.e. fixed dish, single LNB, DiSEqC switch, positioner, etc."
@@ -16022,6 +16034,9 @@ msgstr ""
 msgid "Show crypto info in infobar"
 msgstr ""
 
+msgid "Show CW notifications"
+msgstr ""
+
 msgid "Show DAB+ slideshow"
 msgstr ""
 
@@ -16413,6 +16428,9 @@ msgid "Showing all"
 msgstr ""
 
 msgid "Shows a notification when the channel and EPG import from server is completed successfully."
+msgstr ""
+
+msgid "Shows a short message on screen when a descrambling key (CW) arrives too late or does not open the channel. The details are always written to the debug log."
 msgstr ""
 
 msgid "Shows the icons when new/unseen, otherwise it will not show an icon."
@@ -16818,6 +16836,9 @@ msgid "Somali"
 msgstr ""
 
 msgid "Somalia"
+msgstr ""
+
+msgid "Some network mounts may need to be restored manually."
 msgstr ""
 
 msgid "Some satellite images could not be loaded (%d)."
@@ -17471,6 +17492,12 @@ msgstr ""
 msgid "successful"
 msgstr ""
 
+msgid "Successfully restored /etc/inetd.conf\n\nIPv6 is disabled"
+msgstr ""
+
+msgid "Successfully restored /etc/inetd.conf\n\nIPv6 is enabled"
+msgstr ""
+
 msgid "Sudan"
 msgstr ""
 
@@ -17655,12 +17682,6 @@ msgid "Symbol rate:"
 msgstr ""
 
 msgid "Sync failure moving back to origin !"
-msgstr ""
-
-msgid "Sync mode *"
-msgstr ""
-
-msgid "Synchronous"
 msgstr ""
 
 msgid "Syrian Arab Republic"
@@ -17915,6 +17936,9 @@ msgstr ""
 msgid "The %d min remaining before the end of the event."
 msgstr ""
 
+msgid "The '%s' skin can be applied without restarting the GUI.\nHow would you like to apply it?"
+msgstr ""
+
 msgid "The AI mode used for translating languages. You can choose the one that gives the most accurate translation for your target language."
 msgstr ""
 
@@ -17948,6 +17972,9 @@ msgstr ""
 msgid "The command to wake from Standby will be sent multiple times."
 msgstr ""
 
+msgid "The control word received does not open this channel"
+msgstr ""
+
 msgid "The copy is ready for cutting:\n%s\n\nOpen this recording in the cutlist editor and create new cut marks. The original was not changed."
 msgstr ""
 
@@ -17969,6 +17996,9 @@ msgstr ""
 msgid "The flash of slot %s finished correctly."
 msgstr ""
 
+msgid "The following network mounts could not be restored:"
+msgstr ""
+
 msgid "The frame rate of the recording. Ideally, this will match the frame rate of the source or be an integer multiple. If in doubt, set to 60, which should work with most sources."
 msgstr ""
 
@@ -17979,6 +18009,18 @@ msgid "The IMDb plugin is not installed!\nDo you want to install it?"
 msgstr ""
 
 msgid "The MovieCut plugin is not installed."
+msgstr ""
+
+msgid "The network configuration could not be applied. Check the network log and interface state; network mounts may need to be restored."
+msgstr ""
+
+msgid "The network interface cannot be disabled while the root filesystem is mounted over the network."
+msgstr ""
+
+msgid "The network interface was not disabled because these mounts could not be unmounted:"
+msgstr ""
+
+msgid "The network interface was not disabled because unmounting timed out."
 msgstr ""
 
 msgid "The network wizard extension is not installed!\nPlease install it."
@@ -18075,6 +18117,9 @@ msgid "The timer file 'pm_timers.xml' is corrupt and could not be loaded."
 msgstr ""
 
 msgid "The timer file 'timers.xml' is corrupt and could not be loaded."
+msgstr ""
+
+msgid "The timer log has changed. Close and reopen it before saving."
 msgstr ""
 
 msgid "The transport stream could not be indexed."
@@ -19078,10 +19123,10 @@ msgstr ""
 msgid "Unable to backup settings as the AutoBackup plugin is missing, do you want to continue?"
 msgstr ""
 
-msgid "Unable to change IPv6 settings. Please check the network configuration."
+msgid "Unable to change password!"
 msgstr ""
 
-msgid "Unable to change password!"
+msgid "Unable to check network mounts; the interface has not been disabled."
 msgstr ""
 
 msgid "Unable to complete - Kexec Multiboot files missing!"
@@ -19097,9 +19142,6 @@ msgid "Unable to reconnect to the stream. Please try the channel again later."
 msgstr ""
 
 msgid "Unable to register the DAB+ transponder"
-msgstr ""
-
-msgid "Unable to restart inetd. Please check the network configuration."
 msgstr ""
 
 msgid "Unable to start the DAB+ feed"
@@ -20367,7 +20409,7 @@ msgstr ""
 msgid "When enabled, timeshift starts automatically in background after the specified time. Timeshift recording will start for each started service, the previous one is deleted. This background recording is not saved unless you press the PLAY-PAUSE, if zap to another service then you will have options to save the previous service recording."
 msgstr ""
 
-msgid "When enabled, turn on the software descrambling of CSA-ALT services."
+msgid "When enabled, turn on the software descrambling of CSA-ALT services. Takes effect with the next channel switch."
 msgstr ""
 
 msgid "When enabled, use DHCP for the IP configuration."

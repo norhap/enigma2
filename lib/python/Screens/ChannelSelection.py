@@ -1657,6 +1657,12 @@ class ChannelSelectionBase(Screen, HelpableScreen):
 		if selection and selection.valid():
 			self.servicelist.setCurrent(selection, adjust=False)
 
+	def skinChanged(self):
+		self.__dict__.pop("parsedSkin", None)
+		self.instance.resetSkin()
+		self.servicelist.skinChanged()
+		self.reloadChannelListSkin(self.skinName, borderless=False)
+
 	def _helpPrevNextBouquet(self, prev):
 		if 'FROM BOUQUET "bouquets.' not in self.getRoot().getPath():
 			if ("reverseB" in config.usage.servicelist_cursor_behavior.value) == prev:
@@ -2265,11 +2271,7 @@ class ChannelSelection(ChannelSelectionBase, ChannelSelectionEdit, ChannelSelect
 		SelectionEventInfo.__init__(self)
 		self["key_green"] = StaticText(_("Satellites"))
 		self["key_info"] = StaticText(_("INFO"))
-		if config.usage.servicelist_mode.value == "simple":
-			self.skinName = "SimpleChannelSelection"
-		elif config.usage.servicelist_mode.value == "standard2" and findSkinScreen("Standar2ChannelSelection"):
-			self.skinName = "Standar2ChannelSelection"
-		self.channelListSkinNames = [self.skinName]
+		self.selectChannelListSkin()
 		self["RdsDecoder"] = RdsDecoder(self.session.nav)
 		self["DabImage"] = Pixmap()
 		self["DabImage"].hide()
@@ -2327,6 +2329,18 @@ class ChannelSelection(ChannelSelectionBase, ChannelSelectionEdit, ChannelSelect
 		self.lastChannelRootTimer.callback.append(self.__onCreate)
 		self.lastChannelRootTimer.start(100, True)
 		self.pipzaptimer = eTimer()
+
+	def selectChannelListSkin(self):
+		self.skinName = self.__class__.__name__
+		if config.usage.servicelist_mode.value == "simple":
+			self.skinName = "SimpleChannelSelection"
+		elif config.usage.servicelist_mode.value == "standard2" and findSkinScreen("Standar2ChannelSelection"):
+			self.skinName = "Standar2ChannelSelection"
+		self.channelListSkinNames = [self.skinName]
+
+	def skinChanged(self):
+		self.selectChannelListSkin()  # The radio layout, if needed, is selected when the list is opened.
+		ChannelSelectionBase.skinChanged(self)
 
 	def asciiOn(self):
 		rcinput = eRCInput.getInstance()

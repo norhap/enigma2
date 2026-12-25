@@ -5,19 +5,32 @@
 
 ## Experimental GLES shaders
 
-`E2EGL_DIRECT=1` selects an experimental Vu+ EGL session without the trial
-supervisor or its approval timeout when experimental main EGL is compiled.
+`E2EGL_DIRECT=1` selects an experimental Vu+ EGL session when experimental
+main EGL is compiled. This is the only EGL mode the launcher supports.
 It preserves normal launcher exit codes after attempting render-thread and
 NXPL cleanup; returned cleanup calls do not prove physical display release.
-The normal framebuffer remains the default. Teletext suspension and restart
-are attempted without supervisor approval, but receiver behavior is unverified.
-Detected fatal graphics failures still terminate the process with status 125.
+The normal framebuffer remains the default.
+Detected fatal graphics failures terminate the process with status 125.
+
+Receiver status, reported by the user on 2026-12-25 for a Vu+ Duo 4K SE image
+that includes the window fade: with only the direct mode enabled, and none of
+the optional GPU fill, texture scene or blending variables below, the fade
+works, the earlier slowdown is gone and the earlier crash has not recurred.
+Text offset lifetime was fixed and the blending variables were removed in the
+same period, so the cause of that crash is not established. No timings were
+measured. The user had previously reported that direct mode boots, restarts and
+exits teletext successfully.
+
+The earlier supervised trial (`egl_trial_*.py`, its launcher hooks, persistent
+guard and tests) has been removed. The C++ supervised entry is still compiled
+and tested as described below, but nothing in this repository starts it. The
+removed tools and their design notes remain in the history up to `daa270e6a`.
+
 When explicitly enabled with `E2EGL_GPU_FILL=1`, solid fills and clears use
 GLES and immediately read back changed pixels into the CPU pixmap. Other
 drawing and the final full-surface presentation remain CPU-based. Readback may
 be slow; a failed GLES fill is logged and disables this path in favor of CPU
-drawing. The user reports that direct mode boots, restarts and exits teletext
-successfully on the receiver.
+drawing.
 In direct mode, showing or hiding a window cross-fades the whole screen from
 the previous frame to the new one for about 200 ms. Set `E2EGL_WINDOW_FADE=0`
 to disable it. It needs none of the options below. The previous frame is
@@ -26,7 +39,7 @@ presentations are unchanged. The fade ends with the exact new frame. It blocks
 the render thread while it runs. If it fails, it is logged once and disabled,
 and presentation continues without it. Dialogs that turn animation off, such as
 volume and picture-in-picture, do not fade. The normal framebuffer does not use
-this path. The fade has not been validated on the receiver.
+this path.
 `E2EGL_TEXTURE_SCENE=1` additionally enables an experimental main-DC path for
 unscaled 32-bit and indexed 8-bit software pixmaps, including alignment, an
 explicit blit clip and alpha test. Scale flags are also accepted when the size
@@ -161,9 +174,9 @@ returns. It first stops EGL and the native window; only if unregister remains
 blocked does it attempt the two explicitly enabled NXPL cleanup calls. The
 main thread waits at most two seconds before terminating; a queued but unstarted
 request is cancelled. Errors, forced exits and hung driver calls remain
-unconfirmed, and the persistent guard is not cleared. Returning from the NXPL
-calls is not evidence that the hardware is available to framebuffer. This
-change has not yet been compiled or tested on the receiver.
+unconfirmed. Returning from the NXPL
+calls is not evidence that the hardware is available to framebuffer. The user's
+direct-mode image enables these three variables.
 This does not replace the main device context or provide an
 automatic framebuffer fallback. An isolated handover presenter can close EGL and send
 the current surface to a caller-supplied fallback only if the provider confirms
@@ -200,11 +213,6 @@ a simulated peer: it checks readiness, acknowledgment, revocation and fatal
 event ordering, as well as a lost readiness channel requesting a stop. The
 fixture explicitly performs the stop; requesting it does not stop rendering,
 and this is not a test of the actual supervisor process or hardware release.
-An additional X11 test mode runs the simulated selector under the actual
-supervisor. It holds the first frame until the test verifies that approval is
-unavailable, then exercises normal confirmation, failure before the first
-frame and fatal failure after approval. This remains a test executable and
-does not select the application's renderer or establish hardware recovery.
 The model does not exercise `eInit`, the real framebuffer, teletext, or
 concurrent consumers; it is not connected to application startup.
 Real startup has an additional ordering constraint: `eMain` advances the
@@ -234,15 +242,11 @@ The main entry now checks acknowledgement and approval on the render thread
 and authorizes the existing teletext transition after approval. A user-reported
 Vu+ image build completed with this integration; runtime behavior remains
 unvalidated. The trial does not send heartbeats. Crash-screen and signal behavior remain unvalidated. Its
-environment flag does not prove a persistent guard is present, and SysV
-respawns and other graphics users remain unprotected. A Linux build with a
+environment flag alone provides no protection against restarts or other
+graphics users. A Linux build with a
 mock NXPL library and isolated X11 tests cover the selected, failed and
 cleanup-pending helper paths; they do not exercise actual Vu+ NXPL or physical
 hardware. Do not enable this experiment on a receiver.
-In that Linux environment, the launcher suite and three grouped supervised
-graphics tests also passed. A separate non-GLES build passed its simulated
-framebuffer initialization, resize and glyph diagnostics. These tests did not
-execute the new main entry or establish protection against external restarts.
 The isolated `test_graphics_init` executable links the real `eInit` implementation
 to mock components. It exercises both registration orders at `graphic-1`,
 startup and shutdown across `graphic`, and continued initialization after a
@@ -357,32 +361,6 @@ retry `stop()` on the render thread, rather than `stopAsMain()`.
 The isolated X11 tests cover successful selection, an existing main-DC
 conflict, preparation failure, and startup failure with both stopped and
 pending cleanup; they do not prove receiver display release.
-An additional opt-in test runs that selection under the actual supervisor with
-isolated graphics initialization, a simulated retained framebuffer and an X11
-window. It covers approval and failures before and after the first frame; it
-does not run Enigma2's startup or establish receiver recovery.
-The launcher functions are also exercised with that selection and a simulated
-framebuffer successor, including pending cleanup and pending unregistration
-retried after approval once the test provider confirms simulated release.
-These process-level checks do not prove physical display release or safe
-fallback on a receiver.
-The launcher test also simulates pending cleanup before registration. A
-confirmation timeout can stop the child and start the simulated framebuffer
-successor while cleanup is still pending; this does not establish a safe
-recovery path for a physical display.
-An additional isolated test wraps the same timed-out graphics scenario with the
-experimental guard and the launcher's real single-pass loop gate. It checks
-that a simulated internal restart and a later guarded restart are blocked while
-the guard remains armed. This does not guard other entry points or prove that
-display users have stopped or that hardware ownership has been released.
-The same test setup covers confirmed selection, a presentation failure and
-normal shutdown with simulated pending cleanup or unregistration. Even after
-successful simulated shutdown, the guard remains armed and blocks a later
-guarded start; no automatic recovery is implemented.
-Another isolated run uses the experimental startup's actual boot-policy check
-and guard wrapper with the supervised graphics test. It covers normal shutdown,
-post-approval presentation failure and startup-cleanup timeout. It does not run
-S70, SysV startup or the application's real graphics initialization.
 The experimental `gEGLDC::startAsMain` performs serialized EGL startup and
 main-DC registration on the render thread without presenting a framebuffer
 fallback. Its caller must first establish safe display ownership. A successful
@@ -418,22 +396,11 @@ Neither it nor `unlockForEGL()` confirms that TuxTxt closed its descriptors.
 This is visual coordination rather than confirmed exclusive display handover;
 it has not been validated on the receiver. Default startup still creates the
 framebuffer main DC and refuses an EGL trial.
-Before manual approval the current trial supervisor treats readiness revocation
-as failure; after confirmation it accepts readiness events but does not track
-whether the display is ready. An opt-in `--notify-approval` supervisor protocol
-sends a separate approval event after automatic confirmation or manual
-approval. The experimental EGL DC can use the trial channel to authorize
+The experimental EGL DC can use the trial channel to authorize
 teletext only after presenting a frame, receiving that event, and configuring a
 fatal-error observer. The caller must serialize channel access and arrange its
 own fail-safe stop on fatal notification. A failed suspension, framebuffer lock,
 restoration or restart then notifies that observer.
-The experimental launcher requests approval notification from the supervisor;
-the optional main entry now consumes it and authorizes teletext after
-acknowledgement. This integration is not yet validated.
-An X11 test of the simulated startup connects the real supervisor approval to
-the EGL DC, rejects teletext before approval, and checks a redraw after
-simulated suspension and restart. The supervisor itself does not verify a new
-visible frame after teletext.
 The Enigma2 wrapper starts `tuxtxt_run_ui` on another thread and, after it returns,
 unlocks the framebuffer and emits `appClosed`. The wrapper ignores the library's
 return value. In GLES builds its C++ restoration status is available on the
@@ -630,14 +597,7 @@ socket and acknowledgement pipe, protects them across exec and closes them on
 notification failure. A nonblocking acknowledgement check detects an invalid
 reply or a closed supervisor pipe; the caller must keep checking and stop the
 trial on failure. The acknowledgement only confirms receipt of readiness, not
-manual approval. A separate X11 test
-connects that channel and observer to the real supervisor and exercises manual
-approval, revocation, cancellation and a fatal presentation failure after
-approval using a simulated operator. Additional scenarios deliberately omit the
-fatal notification to test local stop success, failure and a simulated blocked
-native cleanup after approval, then exit with status 125. The timeout exit is
-test-only and is not connected to the main renderer. This omission is not a replacement for notifying
-the supervisor promptly. It does not test the actual receiver. This test paints and
+manual approval. An X11 test paints and
 updates a real `eWidgetDesktop` and root widget
 through the experimental DC; it does not replace the main `gMainDC` or test
 resolution changes, the crash screen or framebuffer ownership. With shaders
@@ -692,613 +652,6 @@ check also preserves selected opcode values from that baseline when
 virtual table and these conditional opcode values differ. These tests do not
 establish complete plugin ABI compatibility, compatibility with older builds,
 or compatibility with the target ARM toolchain.
-
-An isolated experimental trial supervisor is tested independently and installed
-only with `--enable-gles-shaders`. The launcher can consume a one-shot trial
-request and supervise that GUI process; no menu currently creates requests and
-the main renderer remains framebuffer. An experimental request is refused
-before graphics initialization and the launcher returns to framebuffer.
-A trial applies to one session only. It
-cannot recover from a kernel or system-wide hang. The launcher requests the
-supervisor's `--manual-confirm` and `--notify-approval` modes: after the child signals readiness, a private
-session FIFO accepts a separate operator approval. Until that approval arrives,
-the trial remains unconfirmed and subject to its original deadline; closing the
-child readiness channel or sending another byte cancels it, except for an
-explicitly enabled heartbeat described below. In manual mode, the
-supervisor creates a private `cancel` FIFO in the session directory after
-starting the child. Writing any byte requests cancellation before or after
-approval, even after the child has announced normal channel closure. The
-supervisor stops the child and returns the failure status to the launcher.
-After approval, an explicit fatal event or unexpected channel closure also stops
-the trial, but ordinary readiness changes do not. A normal shutdown must send
-the clean-close event before closing the channel. This is a logical fallback
-only, not proof that the display or a system-wide hang can be recovered.
-If the supervisor is killed abruptly, its child can remain alive while the
-launcher decides to restart in framebuffer mode. The current launcher does not
-verify that an orphaned child has exited, so it must not be relied on for a
-hardware trial. A separate Linux experiment retained an advisory `flock` in a
-simulated child after killing its simulated parent; another acquisition failed
-until the child closed its descriptor. This is not integrated into the launcher
-or supervisor and is not sufficient by itself: descriptor lifetime, startup
-races, lock-file identity and SysV respawn still need a fail-closed design.
-The proposed guard is a persistent, explicitly provisioned latch, armed before
-starting any graphics process and checked before any subsequent graphics startup,
-including on launcher respawn and reboot. An armed, missing, unreadable or
-invalid guard state must not be interpreted as permission to start framebuffer.
-Its creation and updates must be atomic and durable, and concurrent launchers
-must be serialized across the check and startup; a replaceable lock file or
-inherited descriptor alone cannot establish that guarantee. The guard must be
-stored in a protected persistent location available at the time of the check.
-Enforcement must precede every possible display use, not just the Enigma process:
-an unguarded launcher can show a backdrop before starting the supervised child. It must
-also account for SysV respawning the launcher and for other display users outside
-the launcher; blocking one child alone cannot establish exclusive screen ownership.
-A candidate parent such as `/var/lib` requires verification on each installed
-image, including its resolved mount, ownership and permissions, as well as the
-filesystem and storage durability guarantees. Temporary mounts are unsuitable.
-On the operator's reported Vu+ Duo 4K SE, `/var` and `/var/lib` currently
-resolve to ordinary root-owned mode-0755 directories; the current mount
-information places them on the read-write ext4 root, while `/run` and
-`/var/volatile` are tmpfs. The reported S-runlevel configuration starts
-`mountall` at S03 and volatile setup at S37, before the bootlogo at S70.
-This current snapshot and configured order do not prove that the same mount was
-available or writable at S70, or that writes survive power loss. A future
-guard must fail closed if its expected storage is unavailable or substituted.
-The inspected OpenPLi build metadata also lists `/var/volatile` as tmpfs and
-includes Dropbear in the image; that is build metadata, not proof of the
-installed image or of recovery access. In a later read-only receiver snapshot,
-the operator reported `S70bootlogo` and `S95local` in `rcS.d`, followed by
-`S01networking` and `S10dropbear` in both `rc2.d` and `rc3.d`.
-`/etc/default/rcS` reported `SULOGIN=no`, `DELAYLOGIN=no`, `VERBOSE=no` and
-`FSCKFIX=yes`. Dropbear was present, but the reported `ps` search showed no
-Dropbear or sshd process. This does not establish whether another access method
-works or why no SSH process appeared.
-
-In a separate read-only snapshot while openATV 8.1.0 beta was running in slot 3,
-the operator reported `STARTUP_1`, `STARTUP_2` and `STARTUP_3` selecting
-`/dev/mmcblk0p9` with `rootsubdir=linuxrootfs1`, `linuxrootfs2` and
-`linuxrootfs3`, respectively. The running image's mount information showed
-`/boot` mounted from the root of that ext4 filesystem and `/` from its
-`/linuxrootfs3` subdirectory. A location under `/boot` is therefore a candidate
-shared namespace for these observed slot entries, not an independent partition.
-This does not prove that other images mount or enforce it, that it is available
-before graphics initialization, or that its contents survive updates,
-restores, reflashing or power loss. A privileged actor or image can replace the
-anchor or bypass its checks. No anchor was created or receiver configuration
-changed.
-
-The openATV image's package metadata identifies `ofgwrite` revision
-`83f36e28d7`. In the corresponding
-[source](https://github.com/oe-alliance/ofgwrite/blob/83f36e28d7c6f468576020b6d53075836a9d114a/flash_ext4.c),
-the tar rootfs path removes and extracts a selected subdirectory when the
-running root has `rootsubdir` and its check is enabled; otherwise it targets
-the remounted filesystem root. In one non-running-slot mount path, an `EINVAL`
-mount failure can also trigger formatting of the target device as ext4; see
-[`ofgwrite.c`](https://github.com/oe-alliance/ofgwrite/blob/83f36e28d7c6f468576020b6d53075836a9d114a/ofgwrite.c).
-The matching
-[OpenATV flash manager](https://github.com/openatv/enigma2/blob/ce26fe9251cc5a6a24ee59d7f2b28b3d0d6eea3a/lib/python/Screens/FlashManager.py)
-selects different `ofgwrite` options according to the multiboot situation.
-This conditional source analysis is not proof of which branch ran during the
-operator's installation, that the installed binary has no build patches, or
-that a shared anchor survives all operations. The supplied USB archive also
-contains a `mkpart.update` marker whose text says it forces partition creation
-and a kernel update; the marker alone does not establish what the installed
-recovery implementation does. In the inspected OpenPLi metadata, `ofgwrite`
-uses `AUTOREV`, so its effective revision must be established separately.
-
-The operator confirmed the current console is accessed through Telnet. A
-subsequent read-only snapshot showed TCP ports 22 and 23 listening; it did not
-identify their owners or establish that SSH authentication works. `rc2.d` and
-`rc3.d` both list `S01networking`, `S10dropbear` and `S20inetd.busybox`.
-The reported `inittab` has `rcS` as `sysinit`, level 3 as the default,
-`rc 3` as a wait action and the GUI as a level-3 respawn. Thus neither the
-current Telnet session nor a listening port proves that either service would
-be available if an earlier boot phase failed or blocked.
-Another read-only `netstat` query identified Dropbear as the process listening
-on port 22, despite the earlier `ps` search returning no match. The reason for
-that discrepancy is unknown; listening alone does not establish that the
-operator can authenticate or recover from a failed boot over SSH.
-The operator subsequently reported a successful SSH login during normal
-operation. The authentication method was not established, and this result
-does not demonstrate that SSH would be available during a blocked boot.
-
-A later read-only receiver snapshot listed `ttyS0` as a kernel console in
-`/proc/consoles`; no `console=` token appeared in `/proc/cmdline`. The filtered
-installed `inittab` showed `sulogin` entries for runlevels S and 6, but no
-active entry whose command contains `getty`. This identifies neither an
-accessible physical connector nor an operational serial login or recovery
-route, and the inittab filter does not rule out login mechanisms configured
-elsewhere. In particular,
-a registered kernel console is not by itself proof of an interactive shell
-or access while `rcS` is blocked. No serial connection or boot failure was
-tested.
-
-If a new S70 check waits indefinitely before the system reaches the later
-runlevel, networking and Dropbear that have not already started will not be
-started by those later scripts. A nonblocking refusal is also insufficient by
-itself: the previously inspected SysV runner does not explicitly stop on each
-script's failure. Neither continued SSH access nor a recovery route independent
-of graphics has been demonstrated. A safe design must block graphics without
-assuming that a frozen boot phase provides remote recovery.
-
-The inspected OpenPLi networking init script at build revision
-`2875f36520013385b0e2be522e6405d89daacd03` attempts `ifdown`, a flush of
-global-scope addresses and `ifup` for each selected `auto` interface at start. The
-Dropbear init script in OpenEmbedded revision
-`1dc4b90903b014a610c753ce0cc65b343a17796b` checks configuration and daemon
-availability, may generate a host key if absent, and starts the daemon using a
-PID file. The operator's subsequent read-only receiver hashes match the
-original Git blob bytes of both inspected scripts: networking SHA-256
-`19775bfc6c76b04d2f5d44f24a93e40e3769a3a2052965eaa9ae24adde20d6c0`,
-Dropbear SHA-256
-`b95c48d8e9c66a50e9a113501f3d2ea94168a81c0b5e315eb56d3ebfcc14dffb`.
-This does not establish the installed scripts' provenance, effective
-configuration or successful execution during a blocked boot. Running
-networking early and then again at the existing runlevel could disrupt a
-recovery connection; moving or duplicating these scripts also leaves network,
-authentication, storage and boot-order prerequisites unproven. No script
-was run or changed as part of this investigation.
-
-A possible recovery design for a separately selected experimental image would
-start a supervised, non-graphical recovery service before S65 without waiting
-indefinitely for network initialization. It would retain the existing
-authentication and host-key checks, rather than introducing an unauthenticated
-rescue endpoint. Starting the service is not the same as proving that an
-operator can reach and authenticate to it.
-
-Such a design would need a single, coordinated owner for network initialization
-across early boot and the later runlevel. In particular:
-
-* A later runlevel must not blindly run the current networking script while an
-  early attempt is active or might have established a recovery connection.
-  A marker or stale PID alone cannot prove that initialization has completed.
-* If early setup fails, hangs or its owner dies, graphics remain blocked; the
-  system must not infer that networking is safe to restart or that recovery
-  is available. The response to uncertain network state still needs a design.
-* If `rcS` itself blocks at S65, the recovery service must remain independently
-  schedulable and reachable without waiting for later runlevel scripts. If the
-  machine or storage is stalled, software supervision may also be unable to
-  act; no recovery guarantee follows.
-* Successful SSH authentication from an independent client, using the expected
-  host identity and without resetting the connection during the runlevel
-  transition, would be necessary evidence for that tested scenario. It would
-  not prove graphics release, recovery from other failures or durability.
-
-This is a set of design constraints, not an implemented service or a device
-test. The required coordination, failures before the service starts, and the
-existing graphics-guard and S65 limitations remain unresolved.
-
-The local OpenPLi Vu+ multiboot sources describe another recovery candidate,
-not an independent recovery guarantee. `VuplusKexec.py` constructs a slot-0
-`STARTUP_RECOVERY` using the configured root device; the Duo 4K SE machine
-configuration at build revision `2875f36520013385b0e2be522e6405d89daacd03`
-names `/dev/mmcblk0p9`. The local `vuplus-kexec` recipe packages a startup
-archive, whose Duo 4K SE file has SHA-256
-`de2737ef9f5e974de5f17a886135146f1ab51f67ae7d1ce6e342bc6de695cc77`.
-Its `init` script was inspected as archive data, without executing it. It
-mounts the initial root, reads `STARTUP_ONCE` or `STARTUP`, and treats
-`linuxrootfs0` specially: unlike other slots, it does not bind a slot
-subdirectory before `switch_root`. For a selected subdirectory missing on
-the initial root it falls back to that root, not necessarily to a guarded
-graphics path. Accordingly, a recovery root at the shared filesystem root
-would still share the storage and parts of the boot chain with the other
-slots; a fallback must not be assumed safe for an experimental trial.
-
-The local OpenPLi flash-protection code checks for a slot-0 kernel and init
-before selecting recovery while flashing, but those file checks do not prove
-the recovery image boots or remains reachable after an early hang. These local
-sources alone do not establish the installed OpenATV recovery entry. A
-subsequent read-only receiver snapshot reported
-`kernel=/zImage root=/dev/mmcblk0p9 rootsubdir=linuxrootfs0` in
-`/boot/STARTUP_RECOVERY`, and the same SHA-256 as the local archive for
-`/boot/STARTUP.cpio.gz`. This confirms the observed entry refers to the same
-partition as slots 1-3 and that the archive bytes match; it does not establish
-that this archive was used on this boot or that recovery works. Neither an
-accessible out-of-band selector nor recovery when the shared partition or boot
-chain fails has been verified. Do not invoke multiboot initialization or
-change boot entries as part of this investigation.
-
-For an external-media recovery candidate, the
-[Vu+ Duo 4K SE product page](https://www.vuplus.de/en/duo-4k-se) identifies
-USB ports and eMMC storage. A
-[community guide for this model](https://www.enigma2.net/tuto-how-to-flash-vu-duo-4k-se-with-usb/)
-describes selecting a USB image update from a prompt on the receiver's front
-display using its power control. This is a third-party description of a
-firmware reflash, not proof of an interactive rescue shell, non-graphical
-operation, preservation of existing slots or successful recovery on this
-receiver. It still depends on the receiver's update boot chain and working
-hardware. The operator has not tested this route for the failure scenarios
-under study. The OpenATV archive's `mkpart.update` marker and the potential
-for storage reinitialization make an unplanned flash especially unsuitable
-as a validation step. Any future hardware test requires a separate plan,
-verified backups and explicit approval; do not insert update media or reboot
-for this investigation.
-
-Backup and recovery preparation, before any experimental receiver trial:
-
-1. Inventory the images and data that the operator wants to preserve: each
-   slot and its version, boot and recovery entries, settings and channel
-   lists, installed extensions and other user data. Identify recordings and
-   any storage that must not be modified. The observed OpenATV USB archive
-   is an installation image, not a backup of these items.
-2. Select independent storage and an appropriate backup method for each
-   category and slot. The inspected OpenPLi settings backup defaults to
-   selected configuration paths, not a complete image or partition backup;
-   the installed OpenATV tool and its selection have not been assessed.
-   Settings may contain passwords or other sensitive data: keep backups
-   private and do not post their contents in chat. Do not copy or restore
-   guard state as though this establishes its identity or a safe READY state.
-3. Before relying on any backup, verify that it is readable, identify its
-   source and scope, and check independently stored copies. Archive integrity
-   or a matching checksum alone does not prove authenticity, completeness,
-   bootability or a successful restore. A restore rehearsal on a separately
-   approved isolated target would provide stronger evidence than file checks;
-   no such target or rehearsal has been established.
-4. Record a receiver-specific recovery procedure and its prerequisites,
-   including the appropriate image, affected storage and slots, accessible
-   operator controls, power and independent access to the backups. A USB
-   reflash is potentially destructive and depends on a working update boot
-   chain; do not assume it preserves slots or the guard. If graphics, storage
-   or boot selection fails before an operator can reach recovery, the outcome
-   remains unknown. Restoring an older image could also bypass experimental
-   safeguards.
-5. Treat recovery as unverified until the operator explicitly approves a
-   separate, bounded validation plan and its results are checked. Do not
-   install or activate experimental EGL solely because an image, backup or
-   USB update procedure exists; the trial acceptance conditions below still
-   apply. No backup, restore, update-media preparation or receiver reboot was
-   performed for this plan.
-
-The operator's local OpenATV Duo 4K SE USB ZIP was read on the development
-computer only: all ZIP members passed CRC validation and the archive SHA-256
-was `547da2bc408c45248be435811bad83a036acb118aa9bafbf87bd80ac33b00125`.
-This is a fingerprint of that local file, not a comparison with an
-independently obtained publisher checksum or proof of a bootable image.
-The operator reports having backups of settings and channels and a USB image
-from the normal Wrynose branch. Their precise coverage, independent storage,
-readability and the USB image's provenance have not been verified. A normal
-installation image is not evidence of a complete backup of every slot.
-
-On the operator-identified USB volume, a read-only inspection found the
-`vuplus/duo4kse` rootfs, kernel and initrd files and `reboot.update`; no
-`mkpart.update` or `force.update` was present at inspection time. Reading the
-entire rootfs bzip2 stream and its tar headers succeeded. Its metadata reports
-`wrynose`, `develop` and `vuduo4kse`; the rootfs archive SHA-256 was
-`21d3b4b6f3614515934ae647cec079e457bb0fc05c1063af078df34e17c598fa`.
-These checks do not prove the image's provenance, bootability, preservation of
-slots or safety for flashing; the absence of a marker does not establish flash
-behavior. The operator also identifies this volume as containing the settings
-and channel backup. Keeping the image and only backup on one volume would
-leave a shared failure risk. The checked top-level `backup` and `imagebackups`
-directories contained no entries. The operator then identified a backup
-archive at the volume root; its existence and size were checked, but its
-contents, integrity and coverage were not. No USB files were modified.
-The operator also reported a same-named archive of the same size under
-`/media/hdd/backup` on the receiver, with that directory on `/dev/sda1`.
-Windows reports the development computer's F: as a removable drive. Matching
-SHA-256 checksums were subsequently reported for both copies after operator
-approval. This supports byte identity, not integrity of the original backup,
-successful restoration, coverage or independent physical storage. No backup
-contents were displayed or transferred.
-The F: copy was then read without extraction: its gzip stream and tar headers
-were readable, and regular files for settings, a channel database and bouquet
-lists were present at standard paths. This does not establish their semantic
-correctness, completeness, compatibility or successful restoration. Windows
-reports F: on a USB bus, and the operator confirms it and the device mounted
-at the receiver's `/media/hdd` are physically distinct. This does not establish
-their long-term durability or eliminate other shared risks.
-With explicit operator approval, a local temporary test copied 218 selected
-regular settings, channel database and bouquet files from the F: archive and
-compared each copy with its archive data. The temporary directory was removed
-afterward. No file was applied to a receiver or its contents displayed. This
-checks byte-for-byte copying of the selected files only, not the remaining
-backup, file ownership and permissions, semantic correctness or a real restore.
-
-The operator identified a separate Edision OS mio 4k plus running a recent
-Wrynose develop image as a possible restore-test receiver, and reported that
-it is dedicated to testing with USB flashing as a recovery route. It is not
-the Vu+ target: the local machine definitions specify different chipsets,
-storage layouts and EGL providers. Results on it would not prove Vu+ boot,
-graphics release or hardware recovery. Its USB recovery has not been tested
-for this scenario, and the availability and validity of its own backups
-remain to be established.
-
-The local OpenPLi settings restore implementation extracts the selected
-archive into `/` and stops Enigma2; one path also writes video settings.
-Its default backup selection includes network configuration, so a wholesale
-cross-model restore may affect more than channels and may disrupt access.
-The installed implementation and archive's full contents have not been
-verified to match those local sources. Do not run that restore, copy files,
-stop Enigma2, flash or reboot either receiver without an agreed test scope,
-target-specific rollback plan and explicit approval for those actions.
-
-For the Edision test, the operator selected channels and bouquets only and
-reported an external backup of that receiver's own settings and channels and
-a model-specific USB recovery image. Those artifacts and their restoration
-have not yet been verified. A candidate plan must identify and verify the
-target, establish a rollback for every changed channel file, leave unrelated
-settings and network files untouched, and verify both imported lists and the
-rollback. The local Enigma2 source contains a services/bouquets reload menu
-action, but its availability and behavior on the installed Edision image have
-not been checked. Reloading alone does not make file replacement atomic or
-prove that a channel can be tuned. No receiver-side restoration test has been
-authorized or performed. In the operator's read-only identification attempt, the
-purported Edision returned `dm8000` from `/proc/stb/info/model` and `armv7l`
-from `uname -m`. The operator indicated `/usr/lib/enigma.info` as the model
-metadata source and reported its `machinebuild` as `osmio4kplus`. These
-observations alone do not authenticate the target.
-
-A read-only local check of the Vu+ archive identified `lamedb`, two bouquet
-indexes and 213 user-bouquet files. The 213 distinct bouquet references
-recognized by the check all had corresponding files in the archive; no
-`alternatives.*` files were found. This limited reference check does not
-validate every service, tuner configuration, URL or the target's compatibility.
-No channel names or file contents were displayed, and nothing was copied to
-the Edision receiver.
-
-The operator identified an Edision backup dated 2026-11-29 on a removable
-computer drive. Its gzip stream and tar headers read successfully, and it
-contains regular settings, channel database and bouquet files at standard
-paths. It has not been restored or compared with the current receiver state;
-the operator reports no channel or bouquet changes since it was created.
-Before an import, a target-specific rollback must account for the original bytes,
-metadata and existence of every affected file, including files added by the
-test, and for potential writes by the running GUI. A backup archive being
-readable is not proof that the rollback will work.
-In a subsequent read-only comparison, the current Edision `lamedb` and
-`bouquets.tv` hashes differed from that archive while `bouquets.radio` matched;
-the current `bouquets.tv` mode was also different. The cause was not
-established. The older archive must therefore not be treated as an exact
-rollback of the receiver's current state. No channel files were modified.
-The operator then created a new Edision backup on the removable computer
-drive. Its gzip stream and tar headers read successfully, and its three
-corresponding files matched the preceding receiver hashes and modes. The
-archive also contains 224 regular user-bouquet files. A subsequent comparison
-of 228 selected regular channel files matched an aggregate of names, contents
-and modes between the archive and the receiver. This sequential check does
-not prove an atomic snapshot, check ownership or ACLs, validate unselected
-files or demonstrate an actual rollback.
-
-For the tentative Edision test the operator selected one bouquet rather than
-the entire Vu+ list, with manual network transfer using WinSCP over FTP.
-FTP is unencrypted and a bouquet can contain private information; no
-transfer has been performed. A candidate design would
-use a previously absent test filename, retain the Edision service database,
-and add only a reference in the corresponding bouquet index. A successful
-test would check that the imported list appears, and, where a compatible
-tuner and service are available, that a service can actually be tuned.
-The rollback must remove the test file and restore the original index without
-overwriting intervening changes, then reload and check the original list.
-The exact file, transfer method, installed reload mechanism, metadata handling,
-concurrent writers and rollback mechanics are not yet established. In
-particular, a hash check followed by a write is not an atomic comparison and
-cannot by itself rule out a concurrent update. No live import or rollback has
-been approved or run.
-
-A limited offline search of the two backup archives found 61 small TV bouquet
-candidates containing only recognized simple DVB service references and no
-recognized URL or nested-bouquet markers; 60 had all parsed service identifiers
-present in the Edision backup's v4 service database. This is a conservative
-pattern check, not proof that the files contain no private information, that
-the receiver can tune those services, or that its live database is unchanged.
-With explicit operator approval, one candidate containing a single recognized
-DVB reference was copied byte-for-byte to a temporary file on the development
-computer for private review. With separate operator approval, it was then
-transferred by the operator over FTP to `/tmp/userbouquet.egltest.tv` on the
-Edision; the operator-reported checksum matched. The file initially had mode
-`0644`; with separate approval the operator changed it to `0600`. The local
-temporary file was removed after its checksum was verified. Removal of the
-remote temporary file remains unconfirmed. Its service identifier occurs
-in the Edision backup, not necessarily in the current live database. No
-configuration or bouquet index was changed.
-On the running Edision, the operator reported seeing a services/bouquets
-reload option in the channel-list menu. It was not invoked or tested, and
-the inspected source file was not available at the checked installation
-path. Its exact behavior and effect on in-memory edits remain unknown.
-In the local Enigma2 source, `reloadBouquets()` can rewrite bouquet indexes
-and either attach or rename unlinked bouquet files, depending on configuration;
-service-list reload can also update an older LCN database. Thus rollback may
-need more than the proposed test file and TV index. A limited textual check
-of the recent Edision backup found no directly unlinked TV or radio bouquets
-and no `lcndb` member. That is not proof of the current live state, the
-installed binary's behavior or absence of other side effects. Do not execute
-the reload as a supposedly read-only check.
-The operator subsequently reported `/etc/enigma2/lcndb` absent and an
-`osmio4kplus` metadata value. The running image's inittab respawns
-`/usr/bin/enigma2.sh`; a process listing returned no matching line, which does
-not prove that Enigma2 is stopped. No attempt was made to stop the GUI or
-change its startup.
-The local channel-selection implementation also reloads bouquets while
-creating one through the GUI, so the GUI alone does not eliminate the reload
-side effects. Recreating a service in the GUI would be a semantic test, not
-a byte-for-byte restoration of the staged archive file. Neither method has
-been validated against the installed image or approved for modifying its
-channel configuration.
-The local DAB scan code calls `eDVBDB.addOrUpdateBouquet`, and the SWIG
-interface includes its declaration; availability in the installed Osmio
-image has not been checked. The local implementation flushes the index and
-bouquet separately, and the bouquet writer serializes lines with CRLF.
-The staged test file was checked locally and contains two LF endings and no
-CR; that writer therefore cannot preserve its bytes exactly. In-process
-editing is not evidence of an atomic import or rollback.
-
-One test-only runlevel model invokes the actual boot policy, omits simulated
-S70 display actions even on refusal, and then records simulated S95, networking,
-Dropbear and inetd events before three protected GUI attempts. An armed,
-invalid, missing or busy guard blocks all three attempts; a ready guard permits
-one simulated GUI and blocks the next two. The model also forces only the S70
-policy invocation to fail while the GUI's own policy remains available: the
-later GUI starts, showing that merely continuing without retaining the earlier
-failure is insufficient. These are ordered event markers, not real services,
-SysV scripts or display operations. They do not prove bounded filesystem I/O,
-SSH availability, S65 safety or a safe handoff after an S70 failure.
-A second test-only model reads the CI kernel's real boot ID, records pending
-before its simulated S70 policy check and requires an exact current-boot
-confirmation before calling the experimental GUI startup. Missing or older
-confirmation, interruption after recording pending, and a failed policy block
-the GUI while simulated service events continue; success permits one GUI and
-the actual armed guard blocks the next attempt. As a counterexample, if an
-earlier S70 already confirmed this same boot and a repeated S70 dies before
-replacing that confirmation with pending, the model starts the GUI despite the
-failed repeat. This sequential fixture is not installed, does not execute SysV
-or actual services, and does not provide atomic updates, safe concurrency,
-durable failure recording or a solution for early termination.
-
-**Receiver trial decision: not ready.** Development and CI can continue
-without installing these prototypes. Before proposing any receiver trial,
-the following remain explicit acceptance conditions:
-
-1. Cover S70, every GUI respawn and every other display-affecting entry,
-   including the unresolved S65 Vu+ components. Selection loss, helper failure,
-   interruption, repeat attempts and concurrent requests must not permit an
-   unprotected graphics start. Existing confirmation models do not meet this.
-2. Provide an independently verified, non-graphical recovery path without
-   depending on an indefinitely blocked `rcS` completing. Current SSH and
-   Telnet access during normal operation is not evidence of failure recovery.
-3. Establish trusted state identity, permissions and durability across the
-   actual storage and lifecycle, including interrupted writes, reboot, image
-   updates and rollback. Missing or uncertain state must not recreate READY.
-4. Account for surviving or escaped graphics users and establish display
-   hardware release independently. Process exit, an empty modeled group,
-   subreaper adoption, reboot or a status code alone is not sufficient.
-5. Validate any candidate in isolated tests and CI before seeking explicit
-   approval for separately planned hardware work. Until the recovery criteria
-   are met, do not install, activate or automatically fall back to framebuffer
-   on the receiver.
-
-Further investigation must account for the identified S65 components and
-other possible display users; confirmed behavior must remain separate from
-unknown vendor-binary behavior.
-Updates, reflashing or restoring an older image can remove or revert guard state;
-they must not silently recreate a READY state or bypass recovery.
-Reaping the direct child or receiving a supervisor status does not establish
-that other display users have stopped or that the hardware released the screen.
-Until those conditions can be verified, recovery must remain blocked pending an
-explicit, independently verified recovery procedure. This guard is a design
-only: no provision, enforcement or recovery mechanism has been integrated.
-An isolated prototype can explicitly provision and arm a private persistent
-state file while holding a nonblocking exclusive lock. It refuses missing,
-invalid or replaced state files, reports write/sync errors and has no disarm method.
-The prototype requires a trusted parent path and exclusive, explicit
-provisioning; all participants must preserve the directory and state file, check
-the state and hold the advisory lock across the protected graphics transition.
-It is not installed or called by the
-launcher, does not identify surviving children or verify screen ownership, and
-does not provide recovery or establish reboot durability on the receiver.
-Source inspection identifies a separate directory-identity limitation: the
-prototype checks the state name relative to an already open directory descriptor,
-but does not compare that directory with the path on subsequent checks. If a
-write-capable actor renames the entire directory and explicitly provisions a
-new READY guard at its former path, a later caller would open a different state
-file and lock. The original owner could still hold its old lock. This scenario
-violates the prototype's trusted-parent and directory-preservation assumptions;
-it does not imply that ordinary launches automatically reprovision state. A
-Linux CI test holds the original armed lock, confirms a wrapped simulated
-command is blocked before replacement and while the path is missing, then
-explicitly provisions a replacement and observes that the simulated command
-starts while the original lock remains held. Both state files end armed. The
-test does not execute graphics, change the receiver or reproduce an update or
-rollback. A path check alone would leave a check-to-use race; safe state
-identity across replacement, updates and rollback remains an integration
-requirement.
-An isolated test models a separate authoritative anchor with the same guard
-and wrapper: a replacement primary directory cannot start the simulated command
-while the anchor is locked or after that anchor remains armed. Replacing and
-explicitly reprovisioning the anchor itself permits the command, even while
-the old anchor is locked. This model assumes every starter checks the same
-anchor and does not establish a protected location, atomic provisioning,
-reboot durability or safety on the receiver.
-The prototype also has a read-only diagnostic:
-`python3 tools/egl_trial_guard.py <guard-directory>`. It reports READY, ARMED or an unknown state on error or
-lock contention. It exits with 0 for READY, 1 for ARMED and 2 for an inspection
-error. It opens the file with the same permissions and lock as the prototype,
-but never modifies or clears it. Its result is only a snapshot, not permission
-to start graphics or evidence that the display is released.
-The experimental bootlogo integration uses a separate `BOOT1` transition
-before running the initial logo. It returns to READY only after that bootlogo
-command succeeds; interruption or failure leaves subsequent guarded graphics
-blocked. It never clears ARMED after an EGL trial. This new transition has not
-been tested on Linux or on the receiver, and does not prove display release.
-An independent experimental wrapper, `tools/egl_trial_guarded_launch.py`, is
-for simulated commands only. It arms the existing guard before launching and
-holds its lock while waiting for the direct child; it never provisions or
-clears the guard. It reports an error if inspection, arming or process startup
-fails with exit status 125, and returns the child's exit status (128 plus the
-signal if signalled). A child can also exit with 125. Its status is not
-evidence that graphics are safe. It does not forward signals,
-stop surviving children, verify screen release or handle SysV recovery. Neither
-the wrapper nor the guard is installed or integrated with the real launcher.
-For simulation the wrapper sets `E2EGL_GUARDED_SINGLE_PASS=1`; the launcher
-honours it by skipping the launcher's backdrop and pre-start hooks, refusing
-framebuffer startup without a prepared trial, and refusing a second loop
-iteration. A
-guarded session also refuses exit code 44's MICOM upgrade actions before
-`fbclear` or `showiframe` can run. Other post-exit actions and external display
-users remain outside the scope of this experimental protection. A
-subsequent guarded invocation still encounters the armed state. The flag is
-not proof that the wrapper is present and does not protect arbitrary commands;
-normal launcher behaviour is unchanged when it is absent. This is not a
-hardware-ready integration or a recovery procedure.
-Another process test interrupts the owner after a partial state write or after
-arming. In both cases a simulated restart is blocked before starting graphics.
-This tests process termination, not power-loss or storage durability.
-Two independent simulated launchers also compete from READY: only one arms the
-guard and starts, while the other is blocked; after release the guard stays armed.
-This tests cooperative processes on the host, not actual SysV startup or Vu+.
-An isolated process test arms the guard before starting a simulated child, kills
-its simulated launcher and confirms the child remains responsive. Independent
-simulated respawns then refuse to start framebuffer, including after the child
-announces its exit; the guard remains armed. This is not a test of the actual
-launcher, SysV init or physical framebuffer recovery.
-Other tests run actual launcher functions and the supervisor under the
-independent experimental wrapper, then kill the supervisor before or after
-approval while a simulated child remains alive. The launcher requests a restart,
-but another wrapper invocation blocks it. However, a separate simulated test
-confirms that an internal restart within the already wrapped launcher bypasses
-the wrapper if the single-pass flag is removed: simulated framebuffer starts
-while the orphan remains responsive. Tests using the actual guarded loop
-entry block that internal restart before and after approval. Additional tests
-kill the wrapper first, confirm that the guard remains armed and blocks another
-wrapper, then kill the surviving supervisor. The orphaned simulated launcher
-still refuses an internal restart while its simulated child remains responsive.
-These tests do not establish recovery or protect non-cooperating display users.
-Further simulations start a fresh unguarded launcher after the wrapper and
-supervisor die, before and after approval. Although the guard remains armed and
-the orphaned child responds, the actual backdrop block and launcher functions
-start simulated backdrop and framebuffer processes. This models a bypass of the
-wrapper, not an actual SysV respawn: the full launcher and receiver are not run.
-A separate test-only init simulation always invokes the protected wrapper and
-retries twice after it is killed. Both retries encounter the armed guard before
-the actual backdrop block or simulated GUI can start again, while the first
-simulated GUI is still responsive. A missing wrapper also fails rather than
-falling back to the unguarded launcher. The retry loop is bounded only for the
-test; it neither changes SysV nor establishes how a real system should report
-or rate-limit repeated failures.
-A further negative simulation runs a separate, unguarded boot graphics command
-with an already armed guard. Its simulated child remains responsive even though
-the protected GUI entry is blocked: protecting that entry alone cannot control
-an earlier or independent display user.
-In the separately inspected OpenPLi build source, the
-[bootlogo recipe](https://github.com/norhap/openpli-oe-core/blob/2875f36520013385b0e2be522e6405d89daacd03/meta-openpli/recipes-openpli/bootlogo/openpli-bootlogo.bb)
-registers an S-runlevel boot script which invokes `showiframe`. Its
-[generic implementation](https://github.com/norhap/openpli-oe-core/blob/2875f36520013385b0e2be522e6405d89daacd03/meta-openpli/recipes-multimedia/showiframe/showiframe/showiframe.c)
-opens the DVB video device and forks, so the caller's exit does not establish
-that the child has finished. The image's actual installed provider, startup
-order, other display users and hardware effects still need verification on the
-receiver. This simulation does not run that boot script or access video devices.
-On the operator's reported Vu+ Duo 4K SE, `/etc/rcS.d/S70bootlogo` points to
-`/etc/init.d/bootlogo`. The installed script's SHA-256 matches the supplied
-Wrynose bootlogo script; it can change console and video settings before
-launching `showiframe` in the background and can also invoke `displayvfd` for
-the front panel. The receiver reports `showiframe` package version `1.4-r4`; this alone
-does not prove that its binary matches the generic source above, or that its
-video and front-panel operations share the EGL display resources.
-The installed S65 Vu+ platform script precedes that bootlogo. If `/dev/brcm0`
-is absent it loads modules and starts `dvb_server` and `init_client` in the
-background; it then waits for `/dev/fb0`. Device initialization is not proof
-that a process drew to the screen or released it, and the behavior of those
-components remains unverified. Disabling S65 blindly could also prevent
-graphics device initialization.
 
 The inspected build metadata at OpenPLi revision
 `2875f36520013385b0e2be522e6405d89daacd03` selects the Vu+ platform utility
@@ -1482,353 +835,6 @@ The effect of those arguments inside the closed library is unknown. The
 example's sequence must not be copied as evidence of correct dimensions,
 graceful shutdown or framebuffer recovery. No example was run on hardware.
 
-For a future integrated design, the boot path must fail closed before its
-display-affecting actions as well as before the GUI, including when the guard
-or its persistent storage is missing, invalid or busy. Every other display
-entry point must be accounted for; an advisory lock cannot constrain
-non-cooperating programs. The current wrapper cannot simply wrap each boot
-action independently: it arms the latch for every command and has no way to
-clear it, so even a normal bootlogo would block the following GUI.
-Recovery requires a non-graphical management path and independent evidence
-that all relevant users have stopped and the hardware has released the display.
-Until such evidence and a durable recovery transition are defined and tested,
-an armed or uncertain state must remain blocked; neither process exit nor reboot
-alone is treated here as proof of hardware recovery.
-The intended policy preserves the initial bootlogo when startup is independently
-known safe, but blocks display-affecting actions, including a later bootlogo,
-after an unconfirmed release until external recovery. The existing
-`OMIT_BOOTLOGO` prototype does not implement that policy.
-Test-only boot checks show that holding the guard and requiring READY before
-simulated console, video and bootlogo actions blocks them when the guard is
-armed, invalid, missing or busy. However, another simulation shows why this is
-not yet a safe handoff: a boot command can fork a responsive child and exit;
-after the check releases its lock, the experimental EGL wrapper can arm the
-guard and start while that child is still active. These tests do not execute
-S65 or S70, establish physical display ownership, or implement a boot gate.
-Another test-only boot model explicitly selects a trial policy that skips the
-simulated S70 display actions but retains simulated S65, checks the policy
-prototype and then starts the GUI through the existing wrapper. An armed,
-missing, invalid or busy guard blocks the simulated GUI, including on a second
-trial-policy boot. A missing policy tool or unexpected decision also blocks it.
-A separately
-selected normal policy retains the simulated bootlogo and GUI. The test supplies
-the policy on each run: it does not implement or prove trustworthy policy
-selection across reboot, execute the real scripts, or establish that S65 and
-other display users are safe.
-A negative selection simulation shows that if disappearance of a trial marker
-selects an unguarded normal path, simulated boot graphics and GUI can start
-despite the guard remaining ARMED. In the same model, a separately fixed
-experimental selection blocks graphics with an armed or missing guard even
-when the marker is absent. This does not implement that fixed selection or
-prove that it survives reboot, updates or restoration of an older image.
-For a future experimental image, a candidate fixed selection must cover both
-independent boot entries, without selecting normal mode when a marker is lost:
-
-* The S70 bootlogo entry itself must check the experimental policy before any
-  console, video or bootlogo action. A missing helper or failed check must not
-  invoke the original bootlogo as a fallback.
-* The init entry for every GUI respawn must invoke the protected experimental
-  startup, not the unguarded launcher. It must not fall back if that entry or
-  its helpers are unavailable. A failed S70 check must also prevent the GUI
-  entry from starting graphics for that boot; a per-boot success indication
-  would need to be initialized, bound to the current boot and checked safely.
-* Package installation and updates would have to preserve both entries and
-  their dependencies together, while a separately built normal image retains
-  its existing behavior. An armed, absent, invalid or uncertain guard must not
-  be automatically recreated as READY during installation, update or recovery.
-
-The inspected build source supplies an `inittab` that respawns
-`/usr/bin/enigma2.sh`, and the separately supplied Vu+ bootlogo recipe registers
-S70. The operator's read-only output from the Vu+ also shows that respawn entry:
-its `/etc/init.d/rcS` executes `/etc/init.d/rc S`, whose startup loop does not
-explicitly check each script's exit status before continuing. The runner sources
-`/etc/default/rcS`; selected settings were subsequently reported above, but
-its full contents were not inspected. A failing S70 alone is
-therefore not a demonstrated barrier to a later GUI respawn; the GUI entry must
-independently enforce the per-boot outcome. A test-only model supplies boot IDs
-and lets a simulated S70 record success only after the actual policy prototype
-returns `OMIT_BOOTLOGO`. Its separate simulated GUI entry refuses missing,
-pending or previous-boot confirmation before invoking the experimental startup.
-The test also keeps the GUI blocked after an S70 policy failure even when a
-later policy check succeeds, and rejects another S70 attempt in that boot; after
-a valid confirmation on a different boot, the existing guard still blocks a
-second GUI. A separate negative process test pauses a simulated GUI entry
-after it reads a valid confirmation; a simulated repeated S70 attempt then
-sets it to pending. A fresh entry is blocked, but the paused entry continues
-through the actual experimental startup and launches its simulated GUI.
-The existing guard does not recheck that confirmation, so the sequential model
-does not protect this check-to-start race. Another test-only model puts both
-confirmation access and guard arming under the same advisory guard lock. A
-cooperating S70 attempt cannot change the confirmation while the GUI entry holds
-the lock; if it changes the confirmation first, the GUI is blocked. This model
-does not use the actual experimental startup or wrapper: those acquire the
-guard themselves and cannot simply be called while it is already held.
-It also exposes an unresolved failure: an S70 attempt rejected because the
-lock is busy cannot record its failure, and the already checked GUI proceeds.
-A later attempt can invalidate the confirmation after the simulated GUI exits;
-the model does not test how an active GUI would be stopped. Thus this locking
-experiment alone does not satisfy the proposed fail-closed requirement. The
-boot IDs and confirmation file are test fixtures,
-not a safe implementation: identity, storage, permissions, atomicity, ordering
-and concurrent or interrupted checks are not established. This candidate does
-not yet define a safe update transaction or per-boot indication.
-The verified Vu+ kernel source provides `/proc/sys/kernel/random/boot_id`:
-`linux/kernel/sysctl.c` registers the random sysctls and
-`linux/drivers/char/random.c` lazily generates and retains a UUID for that
-kernel instance. The separately inspected build defconfig enables `CONFIG_SYSCTL`,
-`CONFIG_PROC_FS` and `CONFIG_PROC_SYSCTL`, but does not establish the running
-configuration. On the receiver, the operator reported two successful reads with
-valid UUID format and identical values, without sharing the identifier. This
-is evidence for the current boot only: early-boot availability, change across
-reboots, uniqueness, trustworthy storage and behavior after restoring images
-have not been verified. A boot ID can help reject stale confirmation; it does
-not serialize a check with launch, preserve an S70 failure, authenticate state,
-or resolve the races and surviving graphics processes described here.
-A separate test-only coordinator orders simulated S70 and GUI requests over a
-local socket. A failure processed before authorization blocks the GUI; a
-failure processed afterward blocks another request but the first simulated GUI
-still responds. The test arms the actual guard before spawning the simulated
-GUI and keeps its lock while the coordinator lives. It also checks loss of the
-channel before authorization, loss of a reply after requesting startup, and
-coordinator death with a surviving GUI. A restarted coordinator starts pending
-and cannot start another GUI through the still-armed guard. Requests and boot
-success are supplied by the test, not the actual S70 or SysV; messages can be
-lost before the coordinator observes them. This is not a production protocol,
-does not prove timely fault delivery or stopping a surviving GUI, and does not
-establish physical display recovery. A further two-channel simulation tests a
-nonblocking check for pending S70 faults immediately before GUI startup. A
-fault queued before that check is processed and blocks startup, but a fault
-queued after the check can remain unacknowledged until after the simulated GUI
-starts. The coordinator then blocks a further request while the first GUI
-continues responding. These controlled interleavings do not test real S70 or
-prove that a final channel check closes the race.
-A separate test represents a post-approval fault by sending the existing
-manual cancellation signal to the actual trial supervisor under the guard
-wrapper. The direct simulated GUI stops, including when it ignores SIGTERM and
-the supervisor escalates to SIGKILL, but its simulated display descendant
-continues responding. The guard stays armed and blocks another wrapped start.
-The test does not connect S70 or the coordinator to cancellation, stop all
-descendants, prove hardware release or enable automatic framebuffer recovery.
-A further process test runs the real guard wrapper in an isolated session and
-sends SIGTERM to its verified test process group. A cooperating simulated
-descendant remaining in that group receives the signal and exits; another
-descendant first creates a new session and continues responding afterward.
-The guard stays armed and blocks another wrapped start in both cases. This
-does not establish that real display processes remain in a group, that signals
-stop all users, or that hardware resources have been released.
-The operator's read-only Vu+ Duo 4K SE snapshot reports kernel `4.1.45-1.17`,
-lists `cgroup` but not `cgroup2` in `/proc/filesystems`, and shows no controller
-rows in `/proc/cgroups`, no cgroup mounts in `/proc/self/mountinfo`, and an
-empty `/proc/1/cgroup`. The queried cgroup v2 files were absent, and the running
-kernel configuration was unavailable through the checked paths. The separately
-inspected build-source defconfig enables `CONFIG_CGROUPS` but disables
-`CONFIG_CGROUP_FREEZER`; it does not prove the running configuration. This
-snapshot does not provide an existing cgroup containment mechanism for the
-trial. It does not rule out other kernel capabilities or a separately designed
-configuration, and no cgroup was mounted, created or tested on the receiver.
-
-The Duo 4K SE build recipe points to the Vu+ `stblinux-4.1-1.17` source
-[archive](https://downloads.openpli.org/archive/vuplus/stblinux-4.1-1.17.tar.bz2)
-(SHA-256 `18ecc79522f6b975c96cca7975eb31db93d2e8cfea6755451bba0a1a28feb0bd`).
-Inspection of that verified archive gives the following source-level evidence,
-not proof that the installed kernel was built from it or behaves identically:
-
-- `linux/kernel/cgroup.c` (`parse_cgroupfs_options` and `cgroup_mount`) accepts
-  an explicitly empty, named legacy hierarchy: `none` selects no controllers
-  and `name=` supplies the required name. Thus an empty `/proc/cgroups` does
-  not by itself rule out such a hierarchy. Successful mounting on the receiver
-  and its operational prerequisites remain untested.
-- `linux/Documentation/cgroups/cgroups.txt` sections 1.3 and 2.2 describe
-  inherited membership at fork and migration using `tasks` or `cgroup.procs`;
-  `linux/kernel/fork.c` and `cgroup_post_fork` in `cgroup.c` implement the fork
-  integration. Starting a launcher inside the group before it creates graphics
-  descendants could track descendants that call `setsid()`, provided they
-  remain in that cgroup. Group membership is distinct from a process group.
-- The same documentation and `__cgroup_procs_write` in `cgroup.c` show that
-  migration is possible with appropriate filesystem and task permissions. A
-  privileged participant able to write to another cgroup can move out;
-  membership alone is not a security boundary. Attaching an already running
-  process is also not a substitute for placing it before descendants start.
-- The legacy core files listed in `cgroup_legacy_base_files` include `tasks`,
-  `cgroup.procs`, `notify_on_release` and `release_agent`, but no atomic
-  `cgroup.kill` operation. Enumerating PIDs and signalling them separately
-  requires its own race-safe design, including concurrent forks, PID reuse,
-  possible child cgroups and migration. A release notification can follow
-  migration as well as exit and is not proof that graphics users died.
-- The inspected build defconfig disables `CONFIG_CGROUP_FREEZER`, while
-  `linux/init/Kconfig` describes it as a separate controller for freezing
-  tasks. Neither that source defconfig nor the source alone establishes the
-  installed configuration. A freezer, even if available, would not by itself
-  prove process termination or release of display hardware.
-
-Therefore a named hierarchy is worth investigating as process accounting, not
-yet as a complete containment or recovery solution. Any future experiment must
-first establish target support and permissions, handle launch and cleanup races,
-and protect all graphics entry points. It must not automatically disarm the
-guard or restart framebuffer merely because the group appears empty.
-An additional test models membership in memory, using real harmless subprocesses
-but no cgroup mount. It takes a cleanup snapshot before adding a modeled late
-member, or after removing a modeled migrated process. It checks that signaling
-only the snapshot leaves a responding process, even when modeled membership is
-empty, and that the actual armed guard blocks a wrapped retry. The processes
-are independent test children: fork inheritance, cgroup migration, kernel
-enumeration and PID reuse are not exercised. This controlled model demonstrates
-neither a kernel behavior test nor a safe cleanup algorithm.
-Another test models PID reuse with a synthetic process registry and a mocked
-signal operation: an unchanged identity reaches the intended target, and a
-replacement after the original exits and is reaped but before the identity
-check is rejected. If replacement instead
-occurs after the check but before the simulated signal, the signal reaches the
-unrelated replacement. The actual guard stays armed and blocks wrapped retries
-in all three cases. No operating-system PID is reused or signaled by that
-model; it shows the check-to-signal race, not a measured kernel occurrence or
-a safe method for signaling processes.
-
-The verified Vu+ kernel source provides `PR_SET_CHILD_SUBREAPER` in
-`linux/kernel/sys.c` and reparenting to a living ancestor subreaper in
-`linux/kernel/exit.c`; `linux/kernel/fork.c` propagates the ancestor indication
-to newly created descendants. The subreaper must be established before
-launching descendants. The setting itself is not inherited as a subreaper
-attribute ([manual](https://man7.org/linux/man-pages/man2/PR_SET_CHILD_SUBREAPER.2const.html)).
-A Linux test starts a separate subreaper, creates an intermediate process and
-a descendant that calls `setsid()`, then lets the intermediate exit. The
-descendant remains alive, reports that the subreaper adopted it, and exits
-cooperatively before the subreaper reaps it. This is a test of the CI host
-kernel, not the receiver or the actual trial supervisor. Adoption does not
-automatically stop descendants, discover every graphics user, prevent escape
-from a cgroup, solve cleanup races or prove display release. The current trial
-supervisor still stops and waits for its direct child only.
-Another Linux test runs a test-only subreaper under the actual guard wrapper.
-After a `setsid()` descendant is adopted, the test asks the subreaper to kill
-itself with SIGKILL. The descendant reports a different parent and continues
-responding, while the actual guard remains armed and blocks a wrapped retry.
-The descendant is then stopped cooperatively. This does not modify the real
-trial supervisor or establish safety on the receiver.
-
-The verified Vu+ source also contains `PR_SET_PDEATHSIG` in `linux/kernel/sys.c`;
-`linux/kernel/fork.c` clears the setting in newly forked children. A Linux test
-uses a cooperative, `setsid()` child of a test-only parent under the guard
-wrapper. When the child installs a SIGTERM parent-death handler before the
-parent is killed, it receives the signal and exits. When installation is
-delayed until after the parent dies, the child sees a different parent, gets
-no past signal and remains responsive. The actual guard remains armed and
-blocks a wrapped retry in both cases. This tests the CI host, not the receiver,
-and does not implement a production watchdog. The
-[interface](https://man7.org/linux/man-pages/man2/PR_SET_PDEATHSIG.2const.html)
-requires cooperation, is cleared for new forked children and under certain
-credential changes, and has thread-parent and signal-handling caveats. A
-parent check can help detect an early death but does not stop noncooperating
-descendants or prove graphics hardware release.
-
-The source's ARM syscall header does not expose `pidfd_open` or
-`pidfd_send_signal`, and a textual search of kernel, include and ARM C/header
-sources found no `pidfd` references. These upstream interfaces appeared in Linux
-[5.3](https://man7.org/linux/man-pages/man2/pidfd_open.2.html) and
-[5.1](https://man7.org/linux/man-pages/man2/pidfd_send_signal.2.html)
-respectively. This is source-level evidence, not a runtime test of the
-installed kernel or proof about undisclosed vendor changes. Do not rely on
-pidfds for this receiver without independently verifying the running kernel.
-Replacing
-or rolling back the init configuration, boot scripts, selection and guard can
-bypass all checks; preventing that requires an independently enforced
-mechanism or operational restriction, which has not been established. S65,
-other display users, storage identity and non-graphical recovery also remain
-unverified. Nothing in this proposal is installed or sufficient to enable EGL.
-The existing one-shot request in `/run` must not be used as that safety
-policy. A negative simulation uses the actual launcher functions: once they
-consume the request, an incorrectly designed bootlogo decision based only on
-its presence permits simulated boot graphics, even while the persistent guard
-is armed and blocks the next wrapped GUI. This models a second boot decision,
-not an actual reboot or the installed boot script. The real launcher also runs
-its backdrop block before consuming the request when not in guarded single-pass
-mode; this remains a separate display entry point to protect.
-An independent prototype, `tools/egl_trial_boot_policy.py <guard-directory>`,
-is for simulation only and is not installed. For either valid guard state it
-prints `OMIT_BOOTLOGO` and exits 0, without changing the state or consulting
-the one-shot request. Missing, invalid or busy guards produce an error and
-status 125 without a decision. A future experimental boot entry would have to
-be selected independently of the request and fail closed on any error or missing
-policy tool; normal boot remains a separate, unchanged path. The output is
-never permission to start graphics, and this prototype does not enforce the
-decision, establish persistent policy selection or validate receiver storage.
-`tools/egl_trial_experimental_start.py` is another non-installed,
-simulation-only prototype. It requires the exact `OMIT_BOOTLOGO` decision from
-the adjacent policy tool before starting a simulated command through the
-adjacent guarded wrapper. A policy error, missing policy or unexpected decision
-blocks the command; a missing wrapper also cannot fall back to an unguarded
-command. The wrapper rechecks and arms the guard rather than treating the
-policy snapshot as permission. Separate process invocations test that an armed
-guard remains blocking without the one-shot request. The caller must select this
-entry every time; no SysV entry, boot script, update mechanism or receiver is
-changed, and persistence or exclusive display ownership is not established.
-A process test kills that entry while its wrapper and simulated GUI survive: a
-new entry is blocked by the busy guard. After the wrapper is also killed, the
-simulated GUI continues responding and another entry is blocked by the armed
-state. This does not stop surviving children, exercise real SysV respawn or
-prove that a physical display was released.
-The wrapper alone
-is therefore not a safe integration. The wrapper arms the guard even if the
-guarded launcher refuses to start without a prepared trial. The crash leaves
-the supervisor's cancellation FIFO behind and, before approval, its approval FIFO
-too, so the launcher cannot remove its temporary session directory. The wrapper
-is test-only; the actual launcher is not integrated with the persistent guard and the tests do not
-exercise SysV or Vu+.
-A separate test invokes that wrapper with the launcher's actual backdrop block and
-Enigma start function with simulated executables. READY permits the Enigma start
-while guarded single-pass mode skips the backdrop.
-An armed, invalid, missing or locked guard blocks the launcher before either runs. This
-does not execute the full launcher or guard other display users.
-Before manual approval, queued child events take priority over approval, even
-when heartbeats precede a revocation. A continuous event stream may delay approval
-until the original confirmation deadline. Separate channels cannot establish a
-strict ordering for events arriving concurrently.
-The supervisor also has an experimental, opt-in `--heartbeat-timeout` option;
-the normal launcher does not enable it. A child opting in may send event `0x04`
-after readiness acknowledgment, including while waiting for manual approval.
-Only after confirmation does the monotonic deadline start; each heartbeat
-renews it, while readiness events do not. A missing heartbeat stops the child
-and returns status 124, including during an announced shutdown. The sender
-must keep heartbeats timely until clean-close and account for queued events;
-after clean-close no further events are allowed and the deadline still applies.
-The experimental channel can send a heartbeat after acknowledgement; calls
-must be serialized with the render observers and channel closure. X11 tests
-send heartbeats from a test main-loop timer, both through an orderly stop and
-through a simulated main-loop stall followed by a simulated framebuffer start.
-An experimental nonblocking render-progress probe holds at most one queued
-callback, reports queue contention and reports each completion only once.
-The render controller must remain alive while polling; a queued callback keeps
-its own state even if the probe is destroyed. X11 test-only scenarios send a
-heartbeat after each completion and cover a responsive renderer and a blocked
-render thread while the main loop continues; timeout leads to a simulated
-framebuffer start. The probe is not connected to the main renderer. A completed
-probe may already be stale when observed and does not prove a frame was drawn.
-Additional X11 tests fill the graphics queue to capacity while the test main
-loop remains active. They check that a brief blockage resumes heartbeats and
-that a persistent blockage reaches the supervisor's deadline and simulated
-framebuffer start. The timings are solely test fixtures.
-The tests use test-only intervals; none is recommended for the receiver. A
-heartbeat or completed probe demonstrates only the progress it observes, not
-display visibility, physical recovery or system health. The heartbeat
-is not connected to the main renderer or enabled by the normal launcher.
-The caller must stop the trial even if
-sending an event fails. The main
-renderer sends readiness only in the experimental entry, which does not consume
-the supervisor's approval or enable teletext.
-Neither readiness nor approval proves that the screen can be recovered. An
-eventual SSH approval must only be sent after the operator has checked the
-actual display. Launcher tests simulate unapproved, revoked, post-approval fatal
-and status-125 trials followed by a normal framebuffer start; they do not prove
-physical display recovery. One X11 integration test combines the launcher,
-supervisor and blocked-cleanup trial before a simulated framebuffer start.
-Another injects a presentation failure into the X11 trial while the child
-ignores SIGTERM; the supervisor reports escalation to SIGKILL before the
-simulated framebuffer start. An additional scenario blocks the main thread
-before the render thread reports a presentation failure through both the local
-signal and supervisor channel. The supervisor still forces termination and
-the launcher starts simulated framebuffer; the local signal is not consumed.
-These are not hardware recovery tests, and a failure before the render thread
-can report it is not detected by this scenario.
-
 ## First-boot front-panel progress
 
 When no previous startup profile is available, the front-panel progress
@@ -1852,6 +858,21 @@ An explicitly supplied `SOUP_FORCE_HTTP1` environment variable is still
 respected when the option is disabled; remove that external override too
 to restore normal negotiation. In libsoup, even a value of `0` enables the
 override because the variable's presence is what matters.
+
+## Changing the skin without restarting the GUI
+
+Skin Selection offers to apply the selected skin immediately when it uses the
+same resolution as the current one. The InfoBar, channel list, volume bar and
+the other permanent windows are rebuilt with the new skin; the current service
+and recordings are not interrupted. The approach follows openATV's.
+
+Restarting the GUI is still required for a skin with another resolution, for
+display (LCD) skins, while picture in picture is active, or when Skin Selection
+is opened from anything other than the InfoBar or its menus. If applying the
+skin fails, the GUI is restarted with the saved selection.
+
+Plugins which keep a window open permanently are rebuilt too. They can override
+`Screen.skinChanged()` when they need to update something else.
 
 ## Reloading satellites
 

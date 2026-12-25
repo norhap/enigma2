@@ -2,17 +2,21 @@
 import mmap
 import re
 
-from enigma import ePicLoad
+from enigma import ePicLoad, eTimer, getDesktop
 from os import listdir
 from os.path import dirname, exists, isdir, join
+from traceback import print_exc
 
-from skin import DEFAULT_SKIN, DEFAULT_DISPLAY_SKIN, EMERGENCY_NAME, EMERGENCY_SKIN, currentDisplaySkin, currentPrimarySkin, domScreens
+import skin
+from skin import DEFAULT_SKIN, DEFAULT_DISPLAY_SKIN, EMERGENCY_NAME, EMERGENCY_SKIN, domScreens
 from Components.ActionMap import HelpableNumberActionMap
-from Components.config import config
+from Components.config import config, configfile
 from Components.Pixmap import Pixmap
 from Components.Sources.List import List
 from Components.Sources.StaticText import StaticText
 from Screens.HelpMenu import HelpableScreen
+from Screens.InfoBar import InfoBar
+from Screens.Menu import Menu
 from Screens.MessageBox import MessageBox
 from Screens.Screen import Screen
 from Screens.Standby import TryQuitMainloop, QUIT_RESTART
@@ -59,7 +63,7 @@ class SkinSelector(Screen, HelpableScreen):
 		Screen.setTitle(self, screenTitle)
 		self.dataDirRoot = resolveFilename(SCOPE_SKINS)
 		self.config = config.skin.primary_skin
-		self.current = currentPrimarySkin
+		self.current = skin.currentPrimarySkin  # This changes at runtime, always read it from the module.
 		self.xmlList = ["skin.xml"]
 		self.onChangedEntry = []
 		self["skins"] = List(enableWrapAround=True)
@@ -88,6 +92,8 @@ class SkinSelector(Screen, HelpableScreen):
 		}, -1, description=_("Skin Selection Actions"))
 		self.picload = ePicLoad()
 		self.picload.PictureData.get().append(self.showPic)
+		self.applyTimer = eTimer()
+		self.applyTimer.callback.append(self.applyWithoutRestart)
 		self.onLayoutFinish.append(self.layoutFinished)
 
 	def showPic(self, picInfo=""):
@@ -207,6 +213,9 @@ class SkinSelector(Screen, HelpableScreen):
 				self.cancel()
 			else:
 				print("[SkinSelector] Selected skin: '%s' (Trying to restart again!)" % join(self.dataDirRoot, path))
+				if self.canApplyWithoutRestart(path):
+					self.askHowToApply(label)
+					return
 				restartBox = self.session.openWithCallback(self.restartGUI, MessageBox, _("To apply the selected '%s' skin the GUI needs to restart.\nWould you like to restart the GUI now?") % label, MessageBox.TYPE_YESNO)
 				restartBox.setTitle(_("SkinSelector: Restart GUI"))
 		elif path == self.current:
@@ -216,8 +225,56 @@ class SkinSelector(Screen, HelpableScreen):
 			self.cancel()
 		else:
 			print("[SkinSelector] Selected skin: '%s'" % join(self.dataDirRoot, path))
+			if self.canApplyWithoutRestart(path):
+				self.askHowToApply(label)
+				return
 			restartBox = self.session.openWithCallback(self.restartGUI, MessageBox, _("To save and apply the selected '%s' skin the GUI needs to restart.\nWould you like to save the selection and restart the GUI now?") % label, MessageBox.TYPE_YESNO)
 			restartBox.setTitle(_("SkinSelector: Restart GUI"))
+
+	def canApplyWithoutRestart(self, path):
+		if self.config is not config.skin.primary_skin or hasattr(self.session, "pip"):
+			return False
+		# Only the InfoBar and the menus being closed may be waiting below this screen.
+		dialogs = [dialog[0] for dialog in self.session.dialog_stack]
+		if not dialogs or dialogs[0] is not InfoBar.instance or not all(isinstance(dialog, Menu) for dialog in dialogs[1:]):
+			return False
+		dom = fileReadXML(join(self.dataDirRoot, path))
+		resolution = None if dom is None else dom.find("output/resolution")
+		if resolution is None:
+			return False
+		size = getDesktop(skin.GUI_SKIN_ID).size()
+		return (resolution.get("xres"), resolution.get("yres")) == (str(size.width()), str(size.height()))
+
+	def askHowToApply(self, label):
+		choices = [(_("Apply now without restarting"), "apply"), (_("Save and restart the GUI"), "restart")]
+		applyBox = self.session.openWithCallback(self.applyAnswer, MessageBox, _("The '%s' skin can be applied without restarting the GUI.\nHow would you like to apply it?") % label, MessageBox.TYPE_YESNO, list=choices)
+		applyBox.setTitle(_("Skin Selection"))
+
+	def applyAnswer(self, answer):
+		if answer == "apply":
+			self["actions"].setEnabled(False)
+			self["description"].setText(_("Please wait..."))
+			self.applyTimer.start(100, True)  # Let the message be painted, loading a skin blocks the GUI for a moment.
+		else:
+			self.restartGUI(answer == "restart")
+
+	def applyWithoutRestart(self):
+		path = self.currentSelectedSkin[4]
+		self.config.value = path
+		self.config.save()
+		configfile.save()
+		try:
+			skin.reloadSkins()
+			if skin.currentPrimarySkin != path:
+				raise ValueError(f"skin '{path}' could not be loaded")
+			self.session.reloadDialogs(exclude=[self] + [dialog[0] for dialog in self.session.dialog_stack[1:]])
+		except Exception:
+			print("[SkinSelector] Unable to apply the skin without restarting, the GUI will be restarted!")
+			print_exc()
+			self["actions"].setEnabled(True)
+			self.session.open(TryQuitMainloop, QUIT_RESTART)
+			return
+		self.close(True)  # The remaining menus still use the previous skin.
 
 	def restartGUI(self, answer):
 		if answer:
@@ -266,7 +323,7 @@ class LcdSkinSelector(SkinSelector):
 		self.skinName = ["LcdSkinSelector", "SkinSelector"]
 		self.dataDirRoot = resolveFilename(SCOPE_LCDSKIN)
 		self.config = config.skin.display_skin
-		self.current = currentDisplaySkin
+		self.current = skin.currentDisplaySkin
 		self.xmlList = ["skin_display.xml", "skin_display_picon.xml", "skin_display_grautec.xml"]
 
 
