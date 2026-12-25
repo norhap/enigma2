@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <future>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -46,6 +47,39 @@ public:
 		++calls;
 	}
 };
+
+class TextOffsetDC : public gDC
+{
+public:
+	void exec(const gOpcode *opcode) override
+	{
+		assert(opcode->opcode == gOpcode::renderText);
+		*opcode->parm.renderText->offset = 51;
+		free(opcode->parm.renderText->text);
+		delete opcode->parm.renderText;
+	}
+};
+
+void testTextOffsetLifetime(gRC &rc)
+{
+	ePtr<TextOffsetDC> dc = new TextOffsetDC;
+	std::promise<void> release;
+	std::future<void> released = release.get_future();
+	while (!rc.tryInvokeAsync([&]() { released.wait(); }))
+		std::this_thread::yield();
+
+	std::weak_ptr<int> pending;
+	{
+		std::shared_ptr<int> offset = std::make_shared<int>(0);
+		pending = offset;
+		gPainter painter(dc);
+		painter.renderText(eRect(0, 0, 10, 10), "text", 0, gRGB(), 0, -1, offset);
+	}
+	assert(!pending.expired());
+	release.set_value();
+	rc.invoke([]() {});
+	assert(pending.expired());
+}
 }
 
 void testRenderThread(const char *executable)
@@ -102,6 +136,7 @@ void testRenderThread(const char *executable)
 	flush.dc = dc.grabRef();
 	rc->submit(flush);
 	rc->invoke([&]() { assert(dc->calls == 1); });
+	testTextOffsetLifetime(*rc);
 
 	std::atomic<int> count{0};
 	std::vector<std::thread> threads;

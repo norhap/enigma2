@@ -607,6 +607,11 @@ void gPainter::setFont(gFont *font)
 
 void gPainter::renderText(const eRect &pos, const std::string &string, int flags, gRGB bordercolor, int border, int markedpos, int *offset, int tabwidth)
 {
+	renderText(pos, string, flags, bordercolor, border, markedpos, std::shared_ptr<int>(std::shared_ptr<int>(), offset), tabwidth);
+}
+
+void gPainter::renderText(const eRect &pos, const std::string &string, int flags, gRGB bordercolor, int border, int markedpos, const std::shared_ptr<int> &offset, int tabwidth)
+{
 	if (string.empty())
 		return;
 	if (m_dc->islocked())
@@ -621,7 +626,8 @@ void gPainter::renderText(const eRect &pos, const std::string &string, int flags
 	o.parm.renderText->border = border;
 	o.parm.renderText->bordercolor = bordercolor;
 	o.parm.renderText->markedpos = markedpos;
-	o.parm.renderText->offset = offset;
+	o.parm.renderText->offset = offset.get();
+	o.parm.renderText->offsetOwner = offset;
 	o.parm.renderText->tabwidth = tabwidth;
 	if (markedpos >= 0)
 		o.parm.renderText->scrollpos = eSimpleConfig::getInt("config.usage.cursorscroll");

@@ -13,6 +13,7 @@
 
 #include <pthread.h>
 #include <functional>
+#include <memory>
 #include <stack>
 #include <list>
 #include <vector>
@@ -113,6 +114,8 @@ struct gOpcode
 			int scrollpos;
 			int *offset;
 			int tabwidth;
+			// Keeps offset valid until the render thread has finished with it.
+			std::shared_ptr<int> offsetOwner;
 		} *renderText;
 
 		struct prenderPara
@@ -334,6 +337,9 @@ public:
 		RT_SCROLL = 1024
 	};
 	void renderText(const eRect &position, const std::string &string, int flags = 0, gRGB bordercolor = gRGB(), int border = 0, int markedpos = -1, int *offset = 0, int tabwidth = -1);
+	// The render thread reads and writes offset later. Use this overload when
+	// the caller can be destroyed before the queued command has run.
+	void renderText(const eRect &position, const std::string &string, int flags, gRGB bordercolor, int border, int markedpos, const std::shared_ptr<int> &offset, int tabwidth = -1);
 
 	void renderPara(eTextPara *para, ePoint offset = ePoint(0, 0));
 
