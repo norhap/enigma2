@@ -3,9 +3,11 @@
 #undef EPG_DEBUG
 
 #include <lib/service/event.h>
+#include <algorithm>
 #include <fcntl.h>
 #include <ctime>
 #include <fstream>
+#include <limits>
 #include <regex>
 #include <iterator>
 #include <sys/vfs.h> // for statfs
@@ -1662,6 +1664,7 @@ RESULT eEPGCache::startTimeQuery(const eServiceReference &service, time_t begin,
 	m_timeQueryBegin = begin;
 	m_timeQueryMinutes = minutes;
 	m_timeQueryCount = 0;
+	m_timeQueryEventIds.clear();
 
 	eventCache::iterator It = eventDB.find(*m_timeQueryRef);
 	if ( It != eventDB.end() && !It->second.byTime.empty() )
@@ -1693,41 +1696,48 @@ RESULT eEPGCache::startTimeQuery(const eServiceReference &service, time_t begin,
 	return -1;
 }
 
+static bool previousEventRunsAt(const timeMap &timemap, const timeMap::const_iterator &next, time_t when)
+{
+	if (next == timemap.end() || next == timemap.begin() || next->first == when)
+		return false;
+	const auto previous = std::prev(next);
+	return when < previous->first + previous->second->getDuration();
+}
+
+timeMap::iterator eEPGCache::nextTimeQueryEvent(timeMap &timemap, const timeMap::iterator &timemap_end)
+{
+	auto it = m_timeQueryCount ? timemap.upper_bound(m_timeQueryLast) : timemap.lower_bound(m_timeQueryBegin);
+	if (!m_timeQueryCount && previousEventRunsAt(timemap, it, m_timeQueryBegin))
+		--it;
+
+	const time_t query_end = m_timeQueryMinutes == -1 ? std::numeric_limits<time_t>::max() : m_timeQueryBegin + m_timeQueryMinutes * 60;
+	for (; it != timemap.end() && it->first < query_end; ++it)
+	{
+		const uint16_t id = it->second->getEventID();
+		const auto pos = std::lower_bound(m_timeQueryEventIds.begin(), m_timeQueryEventIds.end(), id);
+		if (pos == m_timeQueryEventIds.end() || *pos != id)
+		{
+			m_timeQueryEventIds.insert(pos, id);
+			m_timeQueryLast = it->first;
+			return it;
+		}
+	}
+	return timemap_end;
+}
+
 RESULT eEPGCache::getNextTimeEntry(Event *&result)
 {
 	singleLock s(cache_lock);
 	eventCache::iterator It = eventDB.find(*m_timeQueryRef);
 	if ( It != eventDB.end() && !It->second.byTime.empty() )
 	{
-		timeMap::iterator timemap_it = It->second.byTime.lower_bound(m_timeQueryBegin);
-		if ( timemap_it != It->second.byTime.end() )
-		{
-			if ( timemap_it->first != m_timeQueryBegin && timemap_it != It->second.byTime.begin() )
-			{
-				timeMap::iterator x = timemap_it;
-				--x;
-				if ( x != It->second.byTime.end() )
-				{
-					time_t start_time = x->first;
-					if ( m_timeQueryBegin > start_time && m_timeQueryBegin < (start_time+x->second->getDuration()))
-						timemap_it = x;
-				}
-			}
-		}
-
 		timeMap::iterator timemap_end;
 		if (m_timeQueryMinutes != -1)
 			timemap_end = It->second.byTime.lower_bound(m_timeQueryBegin + m_timeQueryMinutes * 60);
 		else
 			timemap_end = It->second.byTime.end();
 
-		for (int i = 0; i < m_timeQueryCount; i++)
-		{
-			if ( timemap_it == timemap_end )
-				return -1;
-			else
-				timemap_it++;
-		}
+		timeMap::iterator timemap_it = nextTimeQueryEvent(It->second.byTime, timemap_end);
 		if ( timemap_it != timemap_end )
 		{
 			result = new Event((uint8_t*)timemap_it->second->get());
@@ -1744,35 +1754,13 @@ RESULT eEPGCache::getNextTimeEntry(ePtr<eServiceEvent> &result)
 	eventCache::iterator It = eventDB.find(*m_timeQueryRef);
 	if ( It != eventDB.end() && !It->second.byTime.empty() )
 	{
-		timeMap::iterator timemap_it = It->second.byTime.lower_bound(m_timeQueryBegin);
-		if ( timemap_it != It->second.byTime.end() )
-		{
-			if ( timemap_it->first != m_timeQueryBegin && timemap_it != It->second.byTime.begin() )
-			{
-				timeMap::iterator x = timemap_it;
-				--x;
-				if ( x != It->second.byTime.end() )
-				{
-					time_t start_time = x->first;
-					if ( m_timeQueryBegin > start_time && m_timeQueryBegin < (start_time+x->second->getDuration()))
-						timemap_it = x;
-				}
-			}
-		}
-
 		timeMap::iterator timemap_end;
 		if (m_timeQueryMinutes != -1)
 			timemap_end = It->second.byTime.lower_bound(m_timeQueryBegin + m_timeQueryMinutes * 60);
 		else
 			timemap_end = It->second.byTime.end();
 
-		for (int i = 0; i < m_timeQueryCount; i++)
-		{
-			if ( timemap_it == timemap_end )
-				return -1;
-			else
-				timemap_it++;
-		}
+		timeMap::iterator timemap_it = nextTimeQueryEvent(It->second.byTime, timemap_end);
 		if ( timemap_it != timemap_end )
 		{
 			Event ev((uint8_t*)timemap_it->second->get());
@@ -2980,7 +2968,7 @@ PyObject *eEPGCache::search(ePyObject arg)
 		return NULL;
 	}
 
-	if (!descr.empty())
+	if (!descr.empty() && maxmatches > 0)
 	{
 		int maxcount=maxmatches;
 		eServiceReferenceDVB ref(refstr?(const eServiceReferenceDVB&)handleGroup(eServiceReference(refstr)):eServiceReferenceDVB(""));
@@ -2988,8 +2976,9 @@ PyObject *eEPGCache::search(ePyObject arg)
 		// in this case we start searching with the base service
 		bool first = ref.valid() ? true : false;
 		singleLock s(cache_lock);
+		std::unordered_multiset<uint32_t> descrset(descr.begin(), descr.end());
 		eventCache::iterator cit(ref.valid() ? eventDB.find(ref) : eventDB.begin());
-		while(cit != eventDB.end() && maxcount)
+		while(cit != eventDB.end() && maxcount > 0)
 		{
 			if ( ref.valid() && !first && cit->first == ref )
 			{
@@ -2999,7 +2988,7 @@ PyObject *eEPGCache::search(ePyObject arg)
 			}
 			timeMap &evmap = cit->second.byTime;
 			// check all events
-			for (timeMap::iterator evit(evmap.begin()); evit != evmap.end() && maxcount; ++evit)
+			for (timeMap::iterator evit(evmap.begin()); evit != evmap.end() && maxcount > 0; ++evit)
 			{
 				if (querytype == 0)
 				{
@@ -3011,20 +3000,12 @@ PyObject *eEPGCache::search(ePyObject arg)
 				unsigned int cnt = 0;
 				for (uint8_t i = 0; i < evit->second->n_crc; ++i)
 				{
-					uint32_t crc32 = evit->second->crc_list[i];
-					for (std::deque<uint32_t>::const_iterator it = descr.begin();
-						it != descr.end(); ++it)
+					const size_t matches = descrset.count(evit->second->crc_list[i]);
+					if (matches)
 					{
-						if (*it == crc32)  // found...
-						{
-							++cnt;
-							if (querytype)
-							{
-								/* we need only one match, when we're not looking for similar broadcasting events */
-								i = evit->second->n_crc;
-								break;
-							}
-						}
+						cnt += matches;
+						if (querytype)
+							break;
 					}
 				}
 				if ( (querytype == 0 && cnt == descr.size()) ||
@@ -3033,7 +3014,7 @@ PyObject *eEPGCache::search(ePyObject arg)
 					const uniqueEPGKey &service = cit->first;
 					std::vector<eServiceReference> refs;
 					eDVBDB::getInstance()->searchAllReferences(refs, service.tsid, service.onid, service.sid);
-					for (unsigned int i = 0; i < refs.size(); i++)
+					for (unsigned int i = 0; i < refs.size() && maxcount > 0; i++)
 					{
 						eServiceReference ref = refs[i];
 						if (ref.valid())
