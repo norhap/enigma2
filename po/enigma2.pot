@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Norhap Enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-25 04:17+0100\n"
+"POT-Creation-Date: 2026-12-26 18:21+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -6334,6 +6334,9 @@ msgstr ""
 msgid "educational/science/factual topics (general)"
 msgstr ""
 
+msgid "EGL version: %s"
+msgstr ""
+
 msgid "Egypt"
 msgstr ""
 
@@ -8125,6 +8128,9 @@ msgstr ""
 msgid "Gioco"
 msgstr ""
 
+msgid "GLES version: %s"
+msgstr ""
+
 msgid "Go down the list"
 msgstr ""
 
@@ -8225,6 +8231,18 @@ msgid "Graphical Multi EPG"
 msgstr ""
 
 msgid "Graphics and display"
+msgstr ""
+
+msgid "Graphics backend: %s"
+msgstr ""
+
+msgid "Graphics renderer: %s"
+msgstr ""
+
+msgid "Graphics surface: %s"
+msgstr ""
+
+msgid "Graphics vendor: %s"
 msgstr ""
 
 msgid "GraphMultiEpg Settings"

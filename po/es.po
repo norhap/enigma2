@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-25 04:17+0100\n"
+"POT-Creation-Date: 2026-12-26 18:21+0100\n"
 "PO-Revision-Date: 2024-10-30 17:31+0100\n"
 "Last-Translator: Kuatto\n"
 "Language-Team: Álvaro <mi casa>\n"
@@ -6334,6 +6334,9 @@ msgstr "Educativo"
 msgid "educational/science/factual topics (general)"
 msgstr "educación/ciencia/temas de actualidad (general)"
 
+msgid "EGL version: %s"
+msgstr "Versión de EGL: %s"
+
 msgid "Egypt"
 msgstr "Egipto"
 
@@ -8125,6 +8128,9 @@ msgstr "Giga"
 msgid "Gioco"
 msgstr "Juegos"
 
+msgid "GLES version: %s"
+msgstr "Versión de GLES: %s"
+
 msgid "Go down the list"
 msgstr "Ve abajo de la lista"
 
@@ -8238,12 +8244,6 @@ msgstr "Superficie gráfica: %s"
 
 msgid "Graphics vendor: %s"
 msgstr "Fabricante gráfico: %s"
-
-msgid "EGL version: %s"
-msgstr "Versión de EGL: %s"
-
-msgid "GLES version: %s"
-msgstr "Versión de GLES: %s"
 
 msgid "GraphMultiEpg Settings"
 msgstr "Ajustes de MultiEPG Gráfico"
