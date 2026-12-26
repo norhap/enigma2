@@ -4,7 +4,18 @@
 #include <lib/gdi/egl/gegl_renderer.h>
 #include <lib/gdi/egl/inative_window_provider.h>
 #include <chrono>
+#include <string>
 #include <thread>
+
+struct gEGLGraphicsInfo
+{
+	std::string eglVersion;
+	std::string glesVersion;
+	std::string vendor;
+	std::string renderer;
+	int surfaceWidth = 0;
+	int surfaceHeight = 0;
+};
 
 // Experimental presentation, not the Enigma2 main DC. The caller must
 // exclusively own the EGL display and serialize access to gles::version.
@@ -40,6 +51,8 @@ public:
 	// Provider must outlive the presenter until stop succeeds, including after
 	// partial startup or a failed stop.
 	bool startWindow(INativeWindowProvider &provider, int width, int height);
+	// Query only on the owning render thread while the presenter is active.
+	bool getGraphicsInfo(gEGLGraphicsInfo &info);
 	// Failed draws are not swapped; the caller can retry or stop.
 	bool present(const gUnmanagedSurface &surface);
 	// Overwrite the selected pixels on GLES and copy them back before returning.

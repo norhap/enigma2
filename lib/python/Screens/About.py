@@ -1,4 +1,9 @@
 from enigma import eConsoleAppContainer, eDVBResourceManager, eGetEnigmaDebugLvl, eLabel, eTimer, getDesktop, getE2Rev, getEnigmaBranch, ePoint, eSize
+try:
+	from enigma import getGraphicsInfo
+except ImportError:
+	getGraphicsInfo = None
+	print("[About] Graphics information unavailable: enigma does not expose getGraphicsInfo; update the native Enigma2 and Python bindings together.")
 from os import listdir, remove
 from os.path import getmtime, isfile, join
 from glob import glob
@@ -264,6 +269,24 @@ def formatLine(style, left, right=None):
 	return "%s%s%s:%s|%s%s%s%s" % (leftIndent, leftStartColor, left, leftEndColor, rightIndent, rightStartColor, right, rightEndColor)
 
 
+def graphicsInformation(info):
+	if info.get("backend") != "e2egl":
+		return ""
+	lines = [_("Graphics backend: %s") % "e2egl / GLES"]
+	for key, label in (
+		("egl_version", _("EGL version: %s")),
+		("gles_version", _("GLES version: %s")),
+		("vendor", _("Graphics vendor: %s")),
+		("renderer", _("Graphics renderer: %s"))
+	):
+		if info.get(key):
+			lines.append(label % info[key])
+	width, height = info.get("surface_width"), info.get("surface_height")
+	if width and height:
+		lines.append(_("Graphics surface: %s") % ("%sx%s" % (width, height)))
+	return "\n".join(lines) + "\n"
+
+
 class About(Screen):
 	def __init__(self, session):
 		Screen.__init__(self, session)
@@ -337,6 +360,8 @@ class About(Screen):
 			AboutText += _("Type Display: ") + BoxInfo.getItem("displaytype") + "\n"
 		else:
 			AboutText += _("No Display") + "\n"
+		if getGraphicsInfo is not None:
+			AboutText += graphicsInformation(getGraphicsInfo())
 		sections.append((_("Graphics and display"), AboutText))
 		servicemp3 = "ServiceMP3"
 		servicehisilicon = "ServiceHisilicon"

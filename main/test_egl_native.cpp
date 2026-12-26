@@ -3107,6 +3107,8 @@ void testEglNative(gRC &rc, bool testWrapper)
 	rc.invoke([&]() {
 		assert(dc->startWindow(dcWindow, dcFallback));
 		assert(!dc->isPresentingEGL());
+		gEGLGraphicsInfo graphics;
+		assert(!dc->getGraphicsInfo(graphics));
 	});
 	{
 		gPainter painter(dc);
@@ -3114,6 +3116,9 @@ void testEglNative(gRC &rc, bool testWrapper)
 	}
 	rc.invoke([&]() {
 		assert(dc->isPresentingEGL());
+		gEGLGraphicsInfo graphics;
+		assert(dc->getGraphicsInfo(graphics));
+		assert(!graphics.glesVersion.empty() && !graphics.renderer.empty());
 		assert(readiness.size() == 3 && readiness[2]);
 		expectReadinessByte(0x01);
 		dcWindow.onSuspend = [&]() {
@@ -3159,6 +3164,8 @@ void testEglNative(gRC &rc, bool testWrapper)
 		failDcFallback = false;
 		assert(dc->retryFallback() && !dc->islocked());
 		assert(dc->usingFallback() && dc->lastPresentSucceeded() && !dc->isPresentingEGL());
+		gEGLGraphicsInfo graphics;
+		assert(!dc->getGraphicsInfo(graphics));
 		assert(readiness.size() == 4);
 		expectNoReadinessByte();
 		assert(dcFallbackCalls == 2 && fallbackPixels[1 * 16 + 1] == 0xff0000ff);

@@ -64,3 +64,13 @@ python -B -m unittest discover -s tests -p test_addons.py -v
 They exercise the addon methods with GUI stubs and check connections, menu
 selection, pagination, button layouts and service callback cleanup. They do
 not replace testing the complete skins and native GUI on a receiver.
+
+About graphics information regression tests run without the receiver:
+
+python -B -m unittest discover -s tests -p test_about_graphics.py -v
+
+They check that graphics details appear only for an active e2egl backend,
+including the values and missing fields. Native presenter tests also check
+the EGL/GLES query and its availability before presentation and on fallback.
+Rebuild Enigma2 and verify the information on a GLES-enabled receiver and
+its absence when using the normal framebuffer.

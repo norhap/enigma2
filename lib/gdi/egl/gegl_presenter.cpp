@@ -84,6 +84,32 @@ bool gEGLPresenter::prepareSceneOperation(const char *operation)
 	return true;
 }
 
+bool gEGLPresenter::getGraphicsInfo(gEGLGraphicsInfo &info)
+{
+	if (!prepareSceneOperation("getGraphicsInfo"))
+		return false;
+	const EGLDisplay display = eglGetCurrentDisplay();
+	const EGLSurface surface = eglGetCurrentSurface(EGL_DRAW);
+	const char *eglVersion = eglQueryString(display, EGL_VERSION);
+	const GLubyte *glesVersion = glGetString(GL_VERSION);
+	const GLubyte *vendor = glGetString(GL_VENDOR);
+	const GLubyte *renderer = glGetString(GL_RENDERER);
+	EGLint width = 0, height = 0;
+	if (!eglVersion || !glesVersion || !vendor || !renderer ||
+		!eglQuerySurface(display, surface, EGL_WIDTH, &width) ||
+		!eglQuerySurface(display, surface, EGL_HEIGHT, &height)) {
+		eWarning("[gEGLPresenter] unable to query EGL/GLES graphics information");
+		return false;
+	}
+	info.eglVersion = eglVersion;
+	info.glesVersion = reinterpret_cast<const char *>(glesVersion);
+	info.vendor = reinterpret_cast<const char *>(vendor);
+	info.renderer = reinterpret_cast<const char *>(renderer);
+	info.surfaceWidth = width;
+	info.surfaceHeight = height;
+	return true;
+}
+
 bool gEGLPresenter::preparePresentation(const char *operation)
 {
 	if (!prepareSceneOperation(operation))

@@ -31,6 +31,9 @@ public:
 	// after failed startup or cleanup. Success may mean fallback was selected.
 	bool startWindow(INativeWindowProvider &provider, int width, int height,
 		const gUnmanagedSurface &surface, std::function<bool(const gUnmanagedSurface &)> fallback);
+	bool getGraphicsInfo(gEGLGraphicsInfo &info) {
+		return m_state == State::egl && m_presenter.getGraphicsInfo(info);
+	}
 	bool present(const gUnmanagedSurface &surface, const std::function<void()> &onEglFailure = {},
 		bool fallbackAfterEglFailure = true);
 	// The CPU surface must be current before presenting a retained scene, so

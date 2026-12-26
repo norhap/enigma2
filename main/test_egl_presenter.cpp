@@ -228,8 +228,14 @@ void testEglPresenter(gRC &rc)
 	assert(!presenter.startPbuffer(EGL_DEFAULT_DISPLAY, 0, 16));
 
 	rc.invoke([&]() {
+		gEGLGraphicsInfo graphics;
+		assert(!presenter.getGraphicsInfo(graphics));
 		assert(gles::version == 0);
 		assert(presenter.startPbuffer(EGL_DEFAULT_DISPLAY, 16, 16));
+		assert(presenter.getGraphicsInfo(graphics));
+		assert(!graphics.eglVersion.empty() && !graphics.glesVersion.empty());
+		assert(!graphics.vendor.empty() && !graphics.renderer.empty());
+		assert(graphics.surfaceWidth == 16 && graphics.surfaceHeight == 16);
 		assert(gles::version == 2);
 		assert(!presenter.startPbuffer(EGL_DEFAULT_DISPLAY, 16, 16));
 		assert(presenter.present(surface));

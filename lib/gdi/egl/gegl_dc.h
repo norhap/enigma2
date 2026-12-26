@@ -175,6 +175,10 @@ public:
 	bool usingFallback() const { return m_presentationState.load() == PresentationState::fallback; }
 	// True only after a successful EGL presentation, not startup or fallback.
 	bool isPresentingEGL() const { return m_presentationState.load() == PresentationState::egl; }
+	// Render thread only; do not report an inactive or fallback presenter as GLES.
+	bool getGraphicsInfo(gEGLGraphicsInfo &info) {
+		return isPresentingEGL() && m_presenter.getGraphicsInfo(info);
+	}
 	int islocked() const override { return m_drawingGeneration.load() & 1; }
 	std::uint64_t drawingGeneration() const { return m_drawingGeneration.load(); }
 	void execPainter(const gOpcode *opcode, std::uint64_t generation);

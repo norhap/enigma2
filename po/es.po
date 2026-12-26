@@ -8227,6 +8227,24 @@ msgstr "Multi EPG Gráfico"
 msgid "Graphics and display"
 msgstr "Gráficos y pantalla"
 
+msgid "Graphics backend: %s"
+msgstr "Motor gráfico: %s"
+
+msgid "Graphics renderer: %s"
+msgstr "Renderizador gráfico: %s"
+
+msgid "Graphics surface: %s"
+msgstr "Superficie gráfica: %s"
+
+msgid "Graphics vendor: %s"
+msgstr "Fabricante gráfico: %s"
+
+msgid "EGL version: %s"
+msgstr "Versión de EGL: %s"
+
+msgid "GLES version: %s"
+msgstr "Versión de GLES: %s"
+
 msgid "GraphMultiEpg Settings"
 msgstr "Ajustes de MultiEPG Gráfico"
 

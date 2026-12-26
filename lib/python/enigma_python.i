@@ -60,6 +60,9 @@ is usually caused by not marking PSignals as immutable.
 #include <lib/gdi/gfbdc.h>
 #include <lib/gdi/grc.h>
 #include <lib/gdi/gmaindc.h>
+#ifdef ENABLE_GLES_SHADERS
+#include <lib/gdi/egl/gegl_dc.h>
+#endif
 #include <lib/gui/ewidget.h>
 #include <lib/gui/elabel.h>
 #include <lib/gui/einput.h>
@@ -593,6 +596,44 @@ PyObject *getDeviceDB()
 		PutToDict(result, key.c_str(), value.c_str());
 	}
     return result;
+}
+%}
+
+PyObject *getGraphicsInfo();
+%{
+PyObject *getGraphicsInfo()
+{
+	ePyObject result = PyDict_New();
+#ifdef ENABLE_GLES_SHADERS
+	ePtr<gMainDC> main;
+	gRC *rc = gRC::getInstance();
+	if (!rc || gMainDC::getInstance(main) != 0)
+		return result;
+	gEGLDC *dc = findEGLDC(main.operator->());
+	if (!dc)
+		return result;
+	gEGLGraphicsInfo info;
+	bool active = false;
+	bool queried = false;
+	Py_BEGIN_ALLOW_THREADS
+	rc->invoke([&]() {
+		active = dc->isPresentingEGL();
+		if (active)
+			queried = dc->getGraphicsInfo(info);
+	});
+	Py_END_ALLOW_THREADS
+	if (active)
+		PutToDict(result, "backend", "e2egl");
+	if (queried) {
+		PutToDict(result, "egl_version", info.eglVersion.c_str());
+		PutToDict(result, "gles_version", info.glesVersion.c_str());
+		PutToDict(result, "vendor", info.vendor.c_str());
+		PutToDict(result, "renderer", info.renderer.c_str());
+		PutToDict(result, "surface_width", static_cast<long>(info.surfaceWidth));
+		PutToDict(result, "surface_height", static_cast<long>(info.surfaceHeight));
+	}
+#endif
+	return result;
 }
 %}
 
