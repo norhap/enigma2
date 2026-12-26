@@ -2,7 +2,6 @@
 #define __lib_gui_elabel_h
 
 #include <memory>
-
 #include <lib/gui/ewidget.h>
 
 struct eScrollConfig {
@@ -84,7 +83,7 @@ protected:
 	std::string m_text;
 	int event(int event, void* data = 0, void* data2 = 0);
 	int m_pos;
-	std::shared_ptr<int> m_text_offset = std::make_shared<int>(0);
+	std::shared_ptr<int> m_text_offset = std::make_shared<int>(0); // Shared with the render thread.
 	std::shared_ptr<int> m_text_shaddowoffset = std::make_shared<int>(0);
 	std::string getClassName() const override { return std::string("eLabel"); }
 
