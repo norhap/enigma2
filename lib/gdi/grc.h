@@ -16,7 +16,6 @@
 #include <memory>
 #include <stack>
 #include <list>
-#include <memory>
 #include <vector>
 
 #include <string>
@@ -113,7 +112,7 @@ struct gOpcode
 			gRGB bordercolor;
 			int markedpos;
 			int scrollpos;
-			std::shared_ptr<int> offset; // The widget can be deleted before the text is drawn.
+			int *offset;
 			int tabwidth;
 			// Keeps offset valid until the render thread has finished with it.
 			std::shared_ptr<int> offsetOwner;
@@ -337,9 +336,9 @@ public:
 		RT_UNDERLINE = 512,
 		RT_SCROLL = 1024
 	};
-	// The render thread reads and writes offset later. Use shared_ptr when
-	// the caller can be destroyed before the queued command has run.
-	void renderText(const eRect &position, const std::string &string, int flags = 0, gRGB bordercolor = gRGB(), int border = 0, int markedpos = -1, const std::shared_ptr<int> &offset = nullptr, int tabwidth = -1);
+	void renderText(const eRect &position, const std::string &string, int flags = 0, gRGB bordercolor = gRGB(), int border = 0, int markedpos = -1, int *offset = 0, int tabwidth = -1);
+	// Use shared ownership when the caller can be destroyed before rendering.
+	void renderText(const eRect &position, const std::string &string, int flags, gRGB bordercolor, int border, int markedpos, const std::shared_ptr<int> &offset, int tabwidth = -1);
 
 	void renderPara(eTextPara *para, ePoint offset = ePoint(0, 0));
 

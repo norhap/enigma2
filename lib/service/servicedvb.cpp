@@ -1926,6 +1926,11 @@ RESULT eDVBServicePlay::stop()
 		saveCuesheet();
 	}
 
+	m_video_event_connection = 0;
+	if (m_cue)
+		m_cue->setDecodingDemux(0, 0);
+	m_decoder = 0;
+
 	return 0;
 }
 

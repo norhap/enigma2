@@ -80,6 +80,16 @@ void testTextOffsetLifetime(gRC &rc)
 	rc.invoke([]() {});
 	assert(pending.expired());
 }
+
+void testBorrowedTextOffset(gRC &rc)
+{
+	ePtr<TextOffsetDC> dc = new TextOffsetDC;
+	int offset = 0;
+	gPainter painter(dc);
+	painter.renderText(eRect(0, 0, 10, 10), "text", 0, gRGB(), 0, -1, &offset);
+	rc.invoke([]() {});
+	assert(offset == 51);
+}
 }
 
 void testRenderThread(const char *executable)
@@ -137,6 +147,7 @@ void testRenderThread(const char *executable)
 	rc->submit(flush);
 	rc->invoke([&]() { assert(dc->calls == 1); });
 	testTextOffsetLifetime(*rc);
+	testBorrowedTextOffset(*rc);
 
 	std::atomic<int> count{0};
 	std::vector<std::thread> threads;

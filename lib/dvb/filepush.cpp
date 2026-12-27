@@ -296,7 +296,8 @@ void eFilePushThread::thread()
 				m_run_state = 1;
 		}
 
-	} while (m_stop == 0);
+	// A pause immediately after resume must still be acknowledged by the worker.
+	} while (m_stop != 1);
 	eDebug("[eFilePushThread] STOP");
 }
 

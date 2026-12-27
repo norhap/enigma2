@@ -51,7 +51,7 @@ private:
 	int prio_class;
 	int prio;
 	iFilePushScatterGather *m_sg;
-	int m_stop;
+	std::atomic<int> m_stop;
 	int m_fd_dest;
 	int m_send_pvr_commit;
 	int m_stream_mode;

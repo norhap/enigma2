@@ -605,7 +605,7 @@ void gPainter::setFont(gFont *font)
 	submit(o);
 }
 
-void gPainter::renderText(const eRect &pos, const std::string &string, int flags, gRGB bordercolor, int border, int markedpos, const std::shared_ptr<int> &offset, int tabwidth)
+void gPainter::renderText(const eRect &pos, const std::string &string, int flags, gRGB bordercolor, int border, int markedpos, int *offset, int tabwidth)
 {
 	renderText(pos, string, flags, bordercolor, border, markedpos, std::shared_ptr<int>(std::shared_ptr<int>(), offset), tabwidth);
 }
