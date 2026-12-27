@@ -10,7 +10,7 @@ from Components.config import ConfigDictionarySet, NoSave, config, configfile
 from Components.NimManager import nimmanager  # This import, although not defined, is necessary for the search and scan menu  # noqa: F401
 from Components.Pixmap import Pixmap
 from Components.PluginComponent import plugins
-from Components.SystemInfo import SystemInfo
+from Components.SystemInfo import BoxInfo, SystemInfo
 from Components.Sources.List import List
 from Components.Sources.StaticText import StaticText
 from Plugins.Plugin import PluginDescriptor
@@ -126,7 +126,7 @@ class MenuFade:
 		self.onClose.append(self.cancelMenuFade)
 
 	def menuFadeEnabled(self):
-		return bool(SystemInfo.get("CanChangeOsdAlpha") and config.usage.menu_fade.value and not self.menuFadeFailed)
+		return bool(SystemInfo.get("CanChangeOsdAlpha") and config.usage.menu_fade.value and not self.menuFadeFailed and not BoxInfo.getItem("e2egl"))
 
 	def pauseInfoBarDimming(self):
 		self.menuFadeInfoBars = []

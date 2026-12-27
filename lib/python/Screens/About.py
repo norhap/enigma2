@@ -1,9 +1,5 @@
 from enigma import eConsoleAppContainer, eDVBResourceManager, eGetEnigmaDebugLvl, eLabel, eTimer, getDesktop, getE2Rev, getEnigmaBranch, ePoint, eSize
-try:
-	from enigma import getGraphicsInfo
-except ImportError:
-	getGraphicsInfo = None
-	print("[About] Graphics information unavailable: enigma does not expose getGraphicsInfo; update the native Enigma2 and Python bindings together.")
+
 from os import listdir, remove
 from os.path import getmtime, isfile, join
 from glob import glob
@@ -360,7 +356,8 @@ class About(Screen):
 			AboutText += _("Type Display: ") + BoxInfo.getItem("displaytype") + "\n"
 		else:
 			AboutText += _("No Display") + "\n"
-		if getGraphicsInfo is not None:
+		if BoxInfo.getItem("e2egl"):
+			from enigma import getGraphicsInfo
 			AboutText += graphicsInformation(getGraphicsInfo())
 		sections.append((_("Graphics and display"), AboutText))
 		servicemp3 = "ServiceMP3"
