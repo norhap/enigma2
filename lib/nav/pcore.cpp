@@ -36,7 +36,8 @@ RESULT pNavigation::playServiceWithoutDecoding(const eServiceReference &service)
 
 RESULT pNavigation::playAuxiliaryFile(const eServiceReference &service)
 {
-	if (!m_core->isRunningWithoutDecoding() || m_auxiliary_service || service.type != eServiceReference::idServiceMP3
+	if (!m_core->isRunningWithoutDecoding() || m_auxiliary_service
+		|| (service.type != eServiceReference::idServiceMP3 && service.type != eServiceReference::idDVB)
 		|| service.path.empty() || service.path[0] != '/')
 		return -1;
 
@@ -47,7 +48,10 @@ RESULT pNavigation::playAuxiliaryFile(const eServiceReference &service)
 
 	ePtr<iServiceHandler> service_center;
 	eServiceCenter::getInstance(service_center);
-	if (!service_center || service_center->play(service, m_auxiliary_service) || !m_auxiliary_service)
+	eServiceReference auxiliary_reference(service);
+	if (auxiliary_reference.type == eServiceReference::idDVB)
+		auxiliary_reference.flags |= eServiceReference::isAuxiliaryGrowingFile;
+	if (!service_center || service_center->play(auxiliary_reference, m_auxiliary_service) || !m_auxiliary_service)
 	{
 		m_auxiliary_service = 0;
 		return -1;

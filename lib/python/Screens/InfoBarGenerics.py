@@ -2424,6 +2424,16 @@ class InfoBarTimeshift():
 			self.ts_start_delay_timer.start(int(config.usage.timeshift_start_delay.value) * 1000, True)
 
 	def checkTimeshiftRunning(self, returnFunction, timeout=-1):
+		handler = getattr(self.session, "ipToSAT", None)
+		iptosat_timeshift = getattr(handler, "timeshift", None)
+		if iptosat_timeshift is not None and iptosat_timeshift.active():
+			confirm_stop = getattr(iptosat_timeshift, "confirm_stop", None)
+			if confirm_stop is None:
+				self.session.open(MessageBox, _("Update IPToSAT before stopping timeshift."), type=MessageBox.TYPE_ERROR)
+				returnFunction(False)
+			else:
+				confirm_stop(returnFunction, timeout=timeout)
+			return
 		if self.timeshiftEnabled() and config.usage.check_timeshift.value and self.timeshift_was_activated:
 			message = _("Stop timeshift?")
 			if not self.save_timeshift_file:

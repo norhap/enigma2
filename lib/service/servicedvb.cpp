@@ -1429,7 +1429,7 @@ RESULT eServiceFactoryDVB::lookupService(ePtr<eDVBService> &service, const eServ
 	if (!ref.path.empty() && !ref.isStreamRelay) // playback
 	{
 		eDVBMetaParser parser;
-		int ret=parser.parseFile(ref.path);
+		int ret = (ref.flags & eServiceReference::isAuxiliaryGrowingFile) ? -1 : parser.parseFile(ref.path);
 		service = new eDVBService;
 		std::string sref = ref.toString();
 		if (sref.find("%3a//") != std::string::npos && ret) {
@@ -1506,7 +1506,7 @@ eDVBServicePlay::eDVBServicePlay(const eServiceReference &ref, eDVBService *serv
 
 eDVBServicePlay::~eDVBServicePlay()
 {
-	if (m_is_pvr)
+	if (m_is_pvr && !(m_reference.flags & eServiceReference::isAuxiliaryGrowingFile))
 	{
 		eDVBMetaParser meta;
 		int ret=meta.parseFile(m_reference.path);
@@ -1818,7 +1818,8 @@ RESULT eDVBServicePlay::start()
 	if (m_is_pvr)
 	{
 		eDVBMetaParser meta;
-		if (!meta.parseFile(m_reference.path))
+		// The recorder's metadata can describe the IPTV source rather than the TS program.
+		if (!(m_reference.flags & eServiceReference::isAuxiliaryGrowingFile) && !meta.parseFile(m_reference.path))
 		{
 			service = meta.m_ref;
 			service.path = m_reference.path;

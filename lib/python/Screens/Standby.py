@@ -121,7 +121,12 @@ def isInfoBarInstance():
 
 def checkTimeshiftRunning():
 	infobar_instance = isInfoBarInstance()
-	return config.usage.check_timeshift.value and infobar_instance and infobar_instance.timeshiftEnabled() and infobar_instance.timeshift_was_activated
+	if not config.usage.check_timeshift.value or not infobar_instance:
+		return False
+	handler = getattr(infobar_instance.session, "ipToSAT", None)
+	iptosat_timeshift = getattr(handler, "timeshift", None)
+	return ((infobar_instance.timeshiftEnabled() and infobar_instance.timeshift_was_activated)
+		or (iptosat_timeshift is not None and iptosat_timeshift.active()))
 
 
 class StandbyScreen(Screen):
