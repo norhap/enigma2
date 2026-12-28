@@ -31,11 +31,16 @@ public:
 
     PSignal1<void, int> m_event;
     PSignal2<void, ePtr<iRecordableService>&, int> m_record_event;
+    PSignal1<void, int> m_auxiliary_event;
 
     pNavigation(int decoder = 0);
+    virtual ~pNavigation();
 
     RESULT playService(const eServiceReference &service);
 	RESULT playServiceWithoutDecoding(const eServiceReference &service);
+	RESULT playAuxiliaryFile(const eServiceReference &service);
+	RESULT stopAuxiliaryFile();
+	SWIG_VOID(RESULT) getAuxiliaryService(ePtr<iPlayableService> &SWIG_OUTPUT);
 	RESULT setPiPService(const eServiceReference &service);
     RESULT stopService();
 	RESULT clearPiPService();
@@ -44,6 +49,7 @@ public:
 
     SWIG_VOID(RESULT) recordService(const eServiceReference &ref, ePtr<iRecordableService> &SWIG_OUTPUT, bool simulate=false, RecordType type=isUnknownRecording);
     RESULT stopRecordService(ePtr<iRecordableService> &service);
+	RESULT stopRecordServiceConfirmed(ePtr<iRecordableService> &service);
     void getRecordings(std::vector<ePtr<iRecordableService> > &recordings, bool simulate=false, RecordType type=isAnyRecording);
     void getRecordingsServicesOnly(std::vector<eServiceReference> &services, pNavigation::RecordType type=isAnyRecording);
     void getRecordingsTypesOnly(std::vector<pNavigation::RecordType> &services, pNavigation::RecordType type=isAnyRecording);
@@ -54,6 +60,9 @@ public:
 private:
     ePtr<eNavigation> m_core;
     ePtr<eConnection> m_nav_event_connection, m_nav_record_event_connection;
+	ePtr<iPlayableService> m_auxiliary_service;
+	ePtr<eConnection> m_auxiliary_event_connection;
+	void auxiliaryEvent(iPlayableService *service, int event);
     void navRecordEvent(ePtr<iRecordableService>, int event);
 };
 
@@ -68,6 +77,7 @@ class eNavigation: public iObject, public sigc::trackable
 	ePtr<iPlayableService> m_runningService;
 	eServiceReference m_runningServiceRef;
 	eServiceReference m_runningPiPServiceRef;
+	bool m_runningWithoutDecoding = false;
 	/* [norhap] TeardownManager */
 	eServiceReference m_pendingServiceRef;
 	bool m_pendingWithoutDecoding = false;
@@ -78,6 +88,7 @@ class eNavigation: public iObject, public sigc::trackable
 	void retryPendingService();
 	RESULT deferService(const eServiceReference &service, bool withoutDecoding);
 	RESULT playService(const eServiceReference &service, bool withoutDecoding);
+	RESULT stopRecordService(ePtr<iRecordableService> &service, bool requireSuccessfulStop);
 	/* [norhap] TeardownManager */
 	sigc::signal<void(int)> m_event;
 	ePtr<eConnection> m_service_event_conn;
@@ -104,11 +115,13 @@ public:
 	RESULT getCurrentService(ePtr<iPlayableService> &service);
 	RESULT getCurrentServiceReference(eServiceReference &service);
 	RESULT getCurrentPiPServiceReference(eServiceReference &service);
+	bool isRunningWithoutDecoding() const;
 	RESULT stopService(void);
 	RESULT clearPiPService(void);
 
 	RESULT recordService(const eServiceReference &ref, ePtr<iRecordableService> &service, bool simulate, pNavigation::RecordType type);
 	RESULT stopRecordService(ePtr<iRecordableService> &service);
+	RESULT stopRecordServiceConfirmed(ePtr<iRecordableService> &service);
 	void getRecordings(std::vector<ePtr<iRecordableService> > &recordings, bool simulate, pNavigation::RecordType type);
 	void getRecordingsServicesOnly(std::vector<eServiceReference> &services, pNavigation::RecordType type);
 	void getRecordingsTypesOnly(std::vector<pNavigation::RecordType> &services, pNavigation::RecordType type);

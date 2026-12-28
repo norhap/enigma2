@@ -838,6 +838,13 @@
 		</device>
 	</map>
 
+	<map context="IPToSATTimeshiftActions">
+		<key id="KEY_PAUSE" mapto="pause" flags="m" />
+		<key id="KEY_PLAY" mapto="play" flags="m" />
+		<key id="KEY_PLAYPAUSE" mapto="toggle" flags="m" />
+		<key id="KEY_TIME" mapto="toggle" flags="m" />
+	</map>
+
 	<map context="InfobarTimeshiftActions">
 		<key id="KEY_PLAY" mapto="timeshiftStart" flags="m" />
 		<key id="KEY_PLAYPAUSE" mapto="timeshiftStart" flags="m" />

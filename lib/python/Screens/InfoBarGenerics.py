@@ -1874,6 +1874,10 @@ class InfoBarSeek:
 		seekable = self.getSeek()
 		if seekable is None:
 			return
+		handler = getattr(self.session, "ipToSAT", None)
+		if handler is not None and hasattr(handler, "allowGrowingRecordingSeek"):
+			if not handler.allowGrowingRecordingSeek(pts, seekable):
+				return
 		prevstate = self.seekstate
 
 		if self.seekstate == self.SEEK_STATE_EOF:
@@ -1922,6 +1926,11 @@ class InfoBarSeek:
 			self.setSeekState(self.makeStateSlowMotion(speed))
 
 	def seekBack(self):
+		handler = getattr(self.session, "ipToSAT", None)
+		if handler is not None and hasattr(handler, "growingRecordingStatus"):
+			if handler.growingRecordingStatus() is not None:
+				self.doSeekRelative(-int(config.seek.selfdefined_13.value) * 90000)
+				return 1
 		seek = self.getSeek()
 		if seek and not (seek.isCurrentlySeekable() & 2):
 			if not self.fast_winding_hint_message_showed and (seek.isCurrentlySeekable() & 1):

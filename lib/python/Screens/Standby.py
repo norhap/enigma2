@@ -378,7 +378,9 @@ def getReasons(session, retvalue=QUIT_SHUTDOWN):
 			reasons.append("%s: %s (%d%%)" % (job.getStatustext(), job.name, int(100 * job.progress / float(job.end))))
 		else:
 			reasons.append((ngettext("%d job is running in the background!", "%d jobs are running in the background!", jobs) % jobs))
-	if checkTimeshiftRunning():
+	handler = getattr(session, "ipToSAT", None)
+	iptosat_timeshift = getattr(handler, "timeshift", None)
+	if checkTimeshiftRunning() or (iptosat_timeshift is not None and iptosat_timeshift.active()):
 		reasons.append(_("You seem to be in timeshift!"))
 	if [stream for stream in eStreamServer.getInstance().getConnectedClients() if stream[0] != '127.0.0.1'] or StreamServiceList:
 		reasons.append(_("Client is streaming from this box!"))

@@ -559,6 +559,13 @@ class Navigation:
 				print("[Navigation] record returned non-zero")
 		return service
 
+	def recordTimeshiftService(self, ref):
+		if (ref is None or ref.type != eServiceReference.idServiceMP3
+				or not ref.getPath().startswith(("http://", "https://")) or self.pnav is None):
+			print("[Navigation] invalid IPToSAT timeshift recording reference")
+			return None
+		return self.pnav.recordService(ref, False, pNavigation.isUnknownRecording)
+
 	def restartService(self):
 		self.playService(self.currentlyPlayingServiceOrGroup, forceRestart=True)
 

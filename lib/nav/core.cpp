@@ -17,6 +17,8 @@ void eNavigation::serviceEvent(iPlayableService *service, int event)
 		eDebug("[eNavigation] event %d for other service", event);
 		return;
 	}
+	if (event == iPlayableService::evEnd)
+		m_runningWithoutDecoding = false;
 	m_event(event);
 }
 
@@ -93,7 +95,10 @@ RESULT eNavigation::playService(const eServiceReference &service, bool withoutDe
 		if (!withoutDecoding)
 			m_runningService->setTarget(m_decoder);
 		m_runningService->connectEvent(sigc::mem_fun(*this, &eNavigation::serviceEvent), m_service_event_conn);
-		res = m_runningService->start();
+		ePtr<iPlayableService> startingService = m_runningService;
+		res = startingService->start();
+		if (m_runningService.getPtrString() == startingService.getPtrString())
+			m_runningWithoutDecoding = !res && withoutDecoding;
 	}
 	m_runningServiceRef = service;
 	return res;
@@ -170,6 +175,11 @@ RESULT eNavigation::getCurrentService(ePtr<iPlayableService> &service)
 	return 0;
 }
 
+bool eNavigation::isRunningWithoutDecoding() const
+{
+	return m_runningWithoutDecoding && m_runningService && !m_pendingServiceRef.valid();
+}
+
 RESULT eNavigation::getCurrentServiceReference(eServiceReference &service)
 {
 	service = m_runningServiceRef;
@@ -186,6 +196,7 @@ RESULT eNavigation::stopService(void)
 {
 	bool hadPendingService = m_pendingServiceRef.valid();
 	clearPendingService();
+	m_runningWithoutDecoding = false;
 	/* check if there is a running service... */
 	if (!m_runningService)
 	{
@@ -248,7 +259,23 @@ RESULT eNavigation::recordService(const eServiceReference &ref, ePtr<iRecordable
 
 RESULT eNavigation::stopRecordService(ePtr<iRecordableService> &service)
 {
-	service->stop();
+	return stopRecordService(service, false);
+}
+
+RESULT eNavigation::stopRecordServiceConfirmed(ePtr<iRecordableService> &service)
+{
+	auto it = m_recordings_services.find(service);
+	if (it == m_recordings_services.end() || it->second.type != eServiceReference::idServiceMP3
+		|| (it->second.path.compare(0, 7, "http://") && it->second.path.compare(0, 8, "https://")))
+		return -1;
+	return stopRecordService(service, true);
+}
+
+RESULT eNavigation::stopRecordService(ePtr<iRecordableService> &service, bool requireSuccessfulStop)
+{
+	RESULT result = service->stop();
+	if (requireSuccessfulStop && result)
+		return result;
 	std::set<ePtr<iRecordableService>>::iterator it =
 		m_simulate_recordings.find(service);
 	if (it != m_simulate_recordings.end())

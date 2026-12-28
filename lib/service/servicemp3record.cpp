@@ -134,9 +134,17 @@ RESULT eServiceMP3Record::stop()
 	}
 	if (!m_simulate)
 		eDebug("[eMP3ServiceRecord] stop recording");
-	if (m_state == stateRecording)
+	if (m_recording_pipeline && m_state != stateIdle)
 	{
-		gst_element_set_state(m_recording_pipeline, GST_STATE_NULL);
+		GstState state = GST_STATE_VOID_PENDING;
+		GstStateChangeReturn result = gst_element_set_state(m_recording_pipeline, GST_STATE_NULL);
+		if (result != GST_STATE_CHANGE_SUCCESS ||
+			gst_element_get_state(m_recording_pipeline, &state, nullptr, 0) != GST_STATE_CHANGE_SUCCESS ||
+			state != GST_STATE_NULL)
+		{
+			eWarning("[eMP3ServiceRecord] recording pipeline did not stop");
+			return -1;
+		}
 		m_state = statePrepared;
 	} else if (!m_simulate)
 		eDebug("[eMP3ServiceRecord] stop was not recording");
@@ -185,7 +193,7 @@ int eServiceMP3Record::doPrepare()
 		if (m_dvbi)
 			return prepareDVBIPipeline(stream_uri);
 
-		eDebug("[eMP3ServiceRecord] doPrepare uri=%s", stream_uri.c_str());
+		eDebug("[eMP3ServiceRecord] preparing recording stream");
 		uri = g_strdup_printf ("%s", stream_uri.c_str());
 
 		m_recording_pipeline = gst_pipeline_new ("recording-pipeline");
@@ -612,7 +620,7 @@ void eServiceMP3Record::gstBusCall(GstMessage *msg)
 						if (!m_dvbi && !strcmp(eventname, "redirect"))
 						{
 							const char *uri = gst_structure_get_string(msgstruct, "new-location");
-							eDebug("[eServiceMP3Record] gstBusCall redirect to %s", uri);
+							eDebug("[eServiceMP3Record] gstBusCall redirect");
 							gst_element_set_state (m_recording_pipeline, GST_STATE_NULL);
 							g_object_set(G_OBJECT (m_source), "uri", uri, NULL);
 							gst_element_set_state (m_recording_pipeline, GST_STATE_PLAYING);
@@ -743,7 +751,7 @@ void eServiceMP3Record::handleUridecNotifySource(GObject *object, GParamSpec *un
 				if (!name.empty() && !value.empty())
 				{
 					GValue header;
-					eDebug("[eServiceMP3Record] handleUridecNotifySource setting extra-header '%s:%s'", name.c_str(), value.c_str());
+					eDebug("[eServiceMP3Record] handleUridecNotifySource setting extra-header");
 					memset(&header, 0, sizeof(GValue));
 					g_value_init(&header, G_TYPE_STRING);
 					g_value_set_string(&header, value.c_str());
@@ -751,7 +759,7 @@ void eServiceMP3Record::handleUridecNotifySource(GObject *object, GParamSpec *un
 				}
 				else
 				{
-					eDebug("[eServiceMP3Record] handleUridecNotifySource invalid header format %s", _this->m_extra_headers.c_str());
+					eDebug("[eServiceMP3Record] handleUridecNotifySource invalid header format");
 					break;
 				}
 			}

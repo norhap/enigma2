@@ -207,6 +207,7 @@ typedef long time_t;
 %immutable eCableScan::scanCompleted;
 %immutable pNavigation::m_event;
 %immutable pNavigation::m_record_event;
+%immutable pNavigation::m_auxiliary_event;
 %immutable eListbox::selectionChanged;
 %immutable eDVBCI_UI::ciStateChanged;
 %immutable eSocket_UI::socketStateChanged;

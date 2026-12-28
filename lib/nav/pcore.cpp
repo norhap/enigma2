@@ -17,14 +17,71 @@ pNavigation::pNavigation(int decoder)
 	m_core->connectRecordEvent(sigc::mem_fun(*this, &pNavigation::navRecordEvent), m_nav_record_event_connection);
 }
 
+pNavigation::~pNavigation()
+{
+	stopAuxiliaryFile();
+}
+
 RESULT pNavigation::playService(const eServiceReference &service)
 {
+	stopAuxiliaryFile();
 	return m_core->playService(service);
 }
 
 RESULT pNavigation::playServiceWithoutDecoding(const eServiceReference &service)
 {
+	stopAuxiliaryFile();
 	return m_core->playServiceWithoutDecoding(service);
+}
+
+RESULT pNavigation::playAuxiliaryFile(const eServiceReference &service)
+{
+	if (!m_core->isRunningWithoutDecoding() || m_auxiliary_service || service.type != eServiceReference::idServiceMP3
+		|| service.path.empty() || service.path[0] != '/')
+		return -1;
+
+	ePtr<iPlayableService> current;
+	m_core->getCurrentService(current);
+	if (!current)
+		return -1;
+
+	ePtr<iServiceHandler> service_center;
+	eServiceCenter::getInstance(service_center);
+	if (!service_center || service_center->play(service, m_auxiliary_service) || !m_auxiliary_service)
+	{
+		m_auxiliary_service = 0;
+		return -1;
+	}
+
+	ePtr<iPlayableService> auxiliary = m_auxiliary_service;
+	if (auxiliary->connectEvent(sigc::mem_fun(*this, &pNavigation::auxiliaryEvent), m_auxiliary_event_connection))
+	{
+		m_auxiliary_service = 0;
+		return -1;
+	}
+	RESULT result = auxiliary->start();
+	if (result || m_auxiliary_service.getPtrString() != auxiliary.getPtrString())
+	{
+		stopAuxiliaryFile();
+		return -1;
+	}
+	return 0;
+}
+
+RESULT pNavigation::stopAuxiliaryFile()
+{
+	if (!m_auxiliary_service)
+		return 0;
+	ePtr<iPlayableService> auxiliary = m_auxiliary_service;
+	m_auxiliary_service = 0;
+	m_auxiliary_event_connection = 0;
+	return auxiliary->stop();
+}
+
+RESULT pNavigation::getAuxiliaryService(ePtr<iPlayableService> &service)
+{
+	service = m_auxiliary_service;
+	return service ? 0 : -1;
 }
 
 RESULT pNavigation::setPiPService(const eServiceReference &service)
@@ -44,6 +101,7 @@ RESULT pNavigation::pause(int p)
 
 RESULT pNavigation::stopService()
 {
+	stopAuxiliaryFile();
 	return m_core->stopService();
 }
 
@@ -60,6 +118,11 @@ RESULT pNavigation::recordService(const eServiceReference &ref, ePtr<iRecordable
 RESULT pNavigation::stopRecordService(ePtr<iRecordableService> &service)
 {
 	return m_core->stopRecordService(service);
+}
+
+RESULT pNavigation::stopRecordServiceConfirmed(ePtr<iRecordableService> &service)
+{
+	return m_core->stopRecordServiceConfirmed(service);
 }
 
 void pNavigation::getRecordings(std::vector<ePtr<iRecordableService> > &recordings, bool simulate, RecordType type)
@@ -89,8 +152,15 @@ std::map<ePtr<iRecordableService>, eServiceReference, std::less<iRecordableServi
 
 void pNavigation::navEvent(int event)
 {
-		/* just relay the events here. */
+	if (event == iPlayableService::evEnd)
+		stopAuxiliaryFile();
 	m_event(event);
+}
+
+void pNavigation::auxiliaryEvent(iPlayableService *service, int event)
+{
+	if (service == m_auxiliary_service)
+		m_auxiliary_event(event);
 }
 
 void pNavigation::navRecordEvent(ePtr<iRecordableService> service, int event)
