@@ -29,6 +29,7 @@ from Tools.StbHardware import getFPWasTimerWakeup
 class Navigation:
 	playServiceExtensions = []
 	recordServiceExtensions = []
+	supportsServiceDataPlayback = True
 
 	def __init__(self, nextRecordTimerAfterEventActionAuto=False, nextPowerManagerAfterEventActionAuto=False):
 		if NavigationInstance.instance is not None:
@@ -270,13 +271,16 @@ class Navigation:
 		if self.retryServicePlayTimer and self.retryServicePlayTimer.isActive():
 			self.retryServicePlayTimer.stop()
 
-	def playService(self, ref, checkParentalControl=True, forceRestart=False, adjust=True, ignoreStreamRelay=False, event=None, dvbiTarget=None, dvbiFallback=True, streamRetry=False):
+	def playService(self, ref, checkParentalControl=True, forceRestart=False, adjust=True, ignoreStreamRelay=False, event=None, dvbiTarget=None, dvbiFallback=True, streamRetry=False, onlyServiceData=False):
 		if exists("/proc/stb/lcd/symbol_signal") and hasattr(config.lcd, "mode"):
 			with open("/proc/stb/lcd/symbol_signal", "w") as f:
 				f.write("1" if ref and "0:0:0:0:0:0:0:0:0" not in ref.toString() and config.lcd.mode.value else "0")
 		if ref is None:
 			self.stopService()
 			return 0
+		if onlyServiceData and (ref.type != eServiceReference.idDVB or ref.getPath() or ref.flags & eServiceReference.isGroup):
+			print("[Navigation] service-data playback requires a live DVB service")
+			return 1
 		session = None
 		startPlayingServiceOrGroup = None
 		count = isinstance(adjust, list) and len(adjust) or 0
@@ -396,6 +400,13 @@ class Navigation:
 						playref, isAsyncPlay = ret
 					if isAsyncPlay or playref.toString() != originalPlayref:
 						break
+				if onlyServiceData and isAsyncPlay:
+					print("[Navigation] service-data playback cannot be deferred by an extension")
+					self.currentlyPlayingServiceReference = None
+					self.originalPlayingServiceReference = None
+					self.currentlyPlayingServiceOrGroup = None
+					self.skipServiceReferenceReset = False
+					return 1
 				if keepSDRReceiver and isAsyncPlay:
 					self.pnav.stopService()
 					self.skipServiceReferenceReset = False
@@ -445,12 +456,12 @@ class Navigation:
 					self.currentlyPlayingServiceOrGroup = None
 					print("[Navigation] Streamrelay was active -> delay the zap till tuner is freed")
 					self.retryServicePlayTimer = eTimer()
-					self.retryServicePlayTimer.callback.append(boundFunction(self.playService, ref, checkParentalControl, forceRestart, adjust))
+					self.retryServicePlayTimer.callback.append(boundFunction(self.playService, ref, checkParentalControl, forceRestart, adjust, onlyServiceData=onlyServiceData))
 					delay = 2000 if self.firstStart else config.misc.softcam_streamrelay_delay.value
 					self.firstStart = False
 					self.retryServicePlayTimer.start(delay, True)
 					return 0
-				elif not isAsyncPlay and self.pnav.playService(playref):
+				elif not isAsyncPlay and (self.pnav.playServiceWithoutDecoding(playref) if onlyServiceData else self.pnav.playService(playref)):
 					if self.dvbiFailureService is not None:
 						# A synchronous native tune failure already queued recovery.
 						# Keep its references alive for the deferred identity check.
@@ -460,6 +471,11 @@ class Navigation:
 					self.currentlyPlayingServiceReference = None
 					self.originalPlayingServiceReference = None
 					self.currentlyPlayingServiceOrGroup = None
+					if onlyServiceData:
+						self.skipServiceReferenceReset = False
+						if setPriorityFrontend:
+							setPreferredTuner(int(config.usage.frontend_priority.value))
+						return 1
 					if oldref and ("://" in oldref.getPath() or streamrelay.checkService(oldref)):
 						print("[Navigation] Streaming was active -> try again")  # use timer to give the streamserver the time to deallocate the tuner
 						self.retryServicePlayTimer = eTimer()

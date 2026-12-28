@@ -1936,7 +1936,7 @@ RESULT eDVBServicePlay::stop()
 
 RESULT eDVBServicePlay::setTarget(int target, bool noaudio = false)
 {
-	m_is_primary = !target;
+	m_is_primary = target == targetNoDecoder || !target;
 	m_decoder_index = target;
 	m_noaudio = noaudio;
 	return 0;
@@ -2243,6 +2243,11 @@ RESULT eDVBServicePlay::subServices(ePtr<iSubserviceList> &ptr)
 RESULT eDVBServicePlay::timeshift(ePtr<iTimeshiftService> &ptr)
 {
 	ptr = nullptr;
+	if (m_decoder_index == targetNoDecoder)
+	{
+		eDebug("[eDVBServicePlay] timeshift unavailable during external playback");
+		return -1;
+	}
 	/* eDebug("[eDVBServicePlay] timeshift"); */
 	if (m_timeshift_enabled || !m_is_pvr)
 	{
@@ -3554,6 +3559,9 @@ void eDVBServicePlay::switchToTimeshift()
 
 void eDVBServicePlay::updateDecoder(bool sendSeekableStateChanged)
 {
+	if (m_decoder_index == targetNoDecoder)
+		return;
+
 	int vpid = -1, vpidtype = -1, pcrpid = -1, tpid = -1, achannel = -1, ac3_delay=-1, pcm_delay=-1;
 	bool mustPlay = false;
 

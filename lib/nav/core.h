@@ -35,6 +35,7 @@ public:
     pNavigation(int decoder = 0);
 
     RESULT playService(const eServiceReference &service);
+	RESULT playServiceWithoutDecoding(const eServiceReference &service);
 	RESULT setPiPService(const eServiceReference &service);
     RESULT stopService();
 	RESULT clearPiPService();
@@ -69,12 +70,14 @@ class eNavigation: public iObject, public sigc::trackable
 	eServiceReference m_runningPiPServiceRef;
 	/* [norhap] TeardownManager */
 	eServiceReference m_pendingServiceRef;
+	bool m_pendingWithoutDecoding = false;
 	ePtr<eTimer> m_pendingServiceTimer;
 	unsigned int m_pendingTeardownPolls = 0;
 	bool m_pendingTeardownNotified = false;
 	void clearPendingService();
 	void retryPendingService();
-	RESULT deferService(const eServiceReference &service);
+	RESULT deferService(const eServiceReference &service, bool withoutDecoding);
+	RESULT playService(const eServiceReference &service, bool withoutDecoding);
 	/* [norhap] TeardownManager */
 	sigc::signal<void(int)> m_event;
 	ePtr<eConnection> m_service_event_conn;
@@ -93,6 +96,7 @@ class eNavigation: public iObject, public sigc::trackable
 public:
 
 	RESULT playService(const eServiceReference &service);
+	RESULT playServiceWithoutDecoding(const eServiceReference &service);
 	RESULT setPiPService(const eServiceReference &service);
 	RESULT connectEvent(const sigc::slot<void(int)> &event, ePtr<eConnection> &connection);
 	RESULT connectRecordEvent(const sigc::slot<void(ePtr<iRecordableService>,int)> &event, ePtr<eConnection> &connection);

@@ -973,6 +973,7 @@ class iPlayableService_ENUMS
 	~iPlayableService_ENUMS();
 #endif
 public:
+	enum { targetNoDecoder = -1 };
 	enum {
 			/* these first two events are magical, and should only
 			   be generated if you know what you're doing. */

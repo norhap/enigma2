@@ -22,6 +22,11 @@ RESULT pNavigation::playService(const eServiceReference &service)
 	return m_core->playService(service);
 }
 
+RESULT pNavigation::playServiceWithoutDecoding(const eServiceReference &service)
+{
+	return m_core->playServiceWithoutDecoding(service);
+}
+
 RESULT pNavigation::setPiPService(const eServiceReference &service)
 {
 	return m_core->setPiPService(service);

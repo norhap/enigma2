@@ -32,10 +32,25 @@ void eNavigation::recordEvent(iRecordableService *service, int event)
 
 RESULT eNavigation::playService(const eServiceReference &service)
 {
+	return playService(service, false);
+}
+
+RESULT eNavigation::playServiceWithoutDecoding(const eServiceReference &service)
+{
+	if (service.type != eServiceReference::idDVB || !service.path.empty())
+	{
+		eWarning("[eNavigation] external playback requires a live DVB service");
+		return -1;
+	}
+	return playService(service, true);
+}
+
+RESULT eNavigation::playService(const eServiceReference &service, bool withoutDecoding)
+{
 	/* [norhap] TeardownManager */
 	clearPendingService();
 	if (eServiceMP3::hasPendingTeardown(service))
-		return deferService(service);
+		return deferService(service, withoutDecoding);
 	/* [norhap] TeardownManager */
 	RESULT res = -1;
 	ePtr<iPlayableService> nextDAB;
@@ -50,18 +65,18 @@ RESULT eNavigation::playService(const eServiceReference &service)
 	else
 	{
 #if defined(HAVE_FCC)
-		if (!m_fccmgr || m_fccmgr->tryFCCService(service, m_runningService) == -1)
+		if (!m_fccmgr || withoutDecoding || m_fccmgr->tryFCCService(service, m_runningService) == -1)
 		{
 			stopService();
 			if (eServiceMP3::hasPendingTeardown(service)) // [norhap] TeardownManager
-				return deferService(service);
+				return deferService(service, withoutDecoding);
 			ASSERT(m_servicehandler);
 			res = m_servicehandler->play(service, m_runningService);
 		}
 #else
 		stopService();
 		if (eServiceMP3::hasPendingTeardown(service)) // [norhap] TeardownManager
-			return deferService(service);
+			return deferService(service, withoutDecoding);
 		ASSERT(m_servicehandler);
 		res = m_servicehandler->play(service, m_runningService);
 #endif
@@ -69,7 +84,14 @@ RESULT eNavigation::playService(const eServiceReference &service)
 
 	if (m_runningService)
 	{
-		m_runningService->setTarget(m_decoder);
+		if (withoutDecoding && m_runningService->setTarget(iPlayableService::targetNoDecoder, true))
+		{
+			eWarning("[eNavigation] service cannot run without decoding");
+			m_runningService = 0;
+			return -1;
+		}
+		if (!withoutDecoding)
+			m_runningService->setTarget(m_decoder);
 		m_runningService->connectEvent(sigc::mem_fun(*this, &eNavigation::serviceEvent), m_service_event_conn);
 		res = m_runningService->start();
 	}
@@ -77,9 +99,10 @@ RESULT eNavigation::playService(const eServiceReference &service)
 	return res;
 }
 
-RESULT eNavigation::deferService(const eServiceReference &service)
+RESULT eNavigation::deferService(const eServiceReference &service, bool withoutDecoding)
 {
 	m_pendingServiceRef = service;
+	m_pendingWithoutDecoding = withoutDecoding;
 	m_runningServiceRef = service;
 	m_pendingServiceTimer->start(100, true);
 	eDebug("[eNavigation] playback deferred until GStreamer teardown completes");
@@ -90,6 +113,7 @@ void eNavigation::clearPendingService()
 {
 	m_pendingServiceTimer->stop();
 	m_pendingServiceRef = eServiceReference();
+	m_pendingWithoutDecoding = false;
 	m_pendingTeardownPolls = 0;
 	if (m_pendingTeardownNotified)
 	{
@@ -113,8 +137,9 @@ void eNavigation::retryPendingService()
 		return;
 	}
 	eServiceReference service = m_pendingServiceRef;
+	bool withoutDecoding = m_pendingWithoutDecoding;
 	clearPendingService();
-	if (playService(service))
+	if (playService(service, withoutDecoding))
 	{
 		eWarning("[eNavigation] deferred playback failed");
 		m_event(iPlayableService::evTuneFailed);
