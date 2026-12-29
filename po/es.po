@@ -5912,8 +5912,8 @@ msgstr "¿Quieres continuar esta reproducción?"
 msgid "Do you want to select a different skin?"
 msgstr "¿Quieres seleccionar un skin diferente?"
 
-msgid "Do you want to shut down %s?\n\nTo reactivate %s press GREEN button."
-msgstr "¿Quieres cerrar %s?\n\nPara reactivar %s pulse el botón VERDE."
+msgid "Do you want to stop %s?\n\nTo reactivate %s press GREEN button."
+msgstr "¿Quieres detener %s?\n\nPara reactivar %s pulse el botón VERDE."
 
 msgid "Do you want to stop %s and delete timer?"
 msgstr "¿Quieres detener %s y eliminar temporizador?"

@@ -73,6 +73,24 @@ class OSCamGlobals():
 			fmt=fmt, part=part, label=label, log=log)
 		return webifok, api, url, signstatus, result
 
+	def parseWebIFJSON(self, result, tag=getSysSoftcam()):
+		if not result:
+			return None
+		try:
+			response = loads(result)
+		except (ValueError, RecursionError):
+			return None
+		data = response.get(tag) if isinstance(response, dict) else None
+		if not isinstance(data, dict):
+			return None
+		status = data.get("status", {})
+		if not isinstance(status, dict) or not isinstance(data.get("sysinfo", {}), dict):
+			return None
+		for entries in (status.get("client", []), data.get("entitlements", [])):
+			if not isinstance(entries, list) or not all(isinstance(x, dict) for x in entries):
+				return None
+		return data
+
 	def confPath(self):
 		cam = "oscam" if getSysSoftcam() == "OSCam" else "ncam"
 		webif = ipv6compiled = False
@@ -197,7 +215,7 @@ class OSCamGlobals():
 			else:
 				errmsg = str(error)
 			print(f"[{MODULE_NAME}] ERROR in module 'callApi': Unexpected error accessing WebIF: {errmsg}")
-			return False, url, errmsg.encode(encoding="latin-1", errors="ignore")
+			return False, url, errmsg.encode("UTF-8", "ignore")
 
 	def parseTimestamp(self, value):
 		if not value:
@@ -221,7 +239,7 @@ class OSCamGlobals():
 
 	def updateLog(self):
 		webifok, api, url, signstatus, result = self.openWebIF(log=True)
-		ret, result = False, result.decode(encoding="latin-1", errors="ignore")
+		ret, result = False, result.decode("UTF-8", "ignore")
 		if webifok:
 			try:
 				xml = XML(result).find("log")
@@ -406,8 +424,11 @@ class OSCamInfo(Screen, OSCamGlobals):
 			self["extrainfos"].setText(f"{_("Error to read data from")} {getSysSoftcam().casefold()}.conf. {_("Press MENU and configue.")}")
 		na = _("n/a")
 		tag, camname = {"oscamapi": ("oscam", "OSCam"), "ncamapi": ("ncam", "NCam"), "": (na, na)}.get(api)
-		if webifok and result:
-			jsonData = loads(result).get(tag, {})
+		if webifok:
+			jsonData = self.parseWebIFJSON(result, tag)
+			if jsonData is None:
+				self["extrainfos"].setText(_("Invalid JSON response from WebIF. Status information may be out of date."))
+				return
 			sysinfo = jsonData.get("sysinfo", {})
 			# GENERAL INFOS (timing, memory usage)
 			stime_iso = jsonData.get("starttime", None)
@@ -529,9 +550,11 @@ class OSCamInfo(Screen, OSCamGlobals):
 		self.session.openWithCallback(self.menuCallback, OSCamInfoSetup)
 
 	def keyShutdown(self):
+		if not getSysSoftcam():
+			return
 		self["key_red"].setText("")
 		self["key_green"].setText(f"{_("Start")} {getSysSoftcam()}")
-		self.session.openWithCallback(boundFunction(self.msgboxCB, "shutdown"), MessageBox, _("Do you want to shut down %s?\n\nTo reactivate %s press GREEN button.") % (getSysSoftcam(), getSysSoftcam()), MessageBox.TYPE_YESNO, timeout=10, default=False)
+		self.session.openWithCallback(boundFunction(self.msgboxCB, "shutdown"), MessageBox, _("Do you want to stop %s?\n\nTo reactivate %s press GREEN button.") % (getSysSoftcam(), getSysSoftcam()), MessageBox.TYPE_YESNO, timeout=10, default=False)
 
 	def keyRestart(self):
 		global inactive_softcam
@@ -750,8 +773,9 @@ class OSCamEntitlements(Screen, OSCamGlobals):
 	def getJSONentitlements(self):
 		entitleslist = []
 		webifok, api, url, signstatus, result = self.openWebIF(part="entitlement", label=self.readeruser)  # read JSON-entitlements
-		if webifok and result:
-			entitlements = loads(result).get("oscam", {}).get("entitlements", [])
+		jsonData = self.parseWebIFJSON(result) if webifok else None
+		if jsonData is not None:
+			entitlements = jsonData.get("entitlements", [])
 			if entitlements:
 				bgcoloridx = 0
 				na = _("n/a")
@@ -772,8 +796,9 @@ class OSCamEntitlements(Screen, OSCamGlobals):
 	def getJSONstats(self):
 		entitleslist = []
 		webifok, api, url, signstatus, result = self.openWebIF()  # read JSON-status
-		if webifok and result:
-			self.clients = loads(result).get("oscam", {}).get("status", {}).get("client", [])
+		jsonData = self.parseWebIFJSON(result) if webifok else None
+		if jsonData is not None:
+			self.clients = jsonData.get("status", {}).get("client", [])
 			bgcoloridx = 0
 			na = _("n/a")
 			for client in self.clients:
@@ -789,7 +814,7 @@ class OSCamEntitlements(Screen, OSCamGlobals):
 						else:  # external reader
 							self.externalreader = True
 							entitleslist = self.getXMLentitlements()
-			return entitleslist
+		return entitleslist
 
 	def getXMLentitlements(self):
 		entitleslist = []
