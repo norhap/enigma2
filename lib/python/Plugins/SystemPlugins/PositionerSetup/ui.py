@@ -187,6 +187,9 @@ class PositionerSetup(Screen):
 		self.blue = Button("")
 		self["key_blue"] = self.blue
 
+		self["key_info"] = StaticText(_("INFO"))
+		self["key_menu"] = StaticText(_("MENU"))
+
 		self.list = []
 		self["list"] = ConfigList(self.list)
 
@@ -552,13 +555,13 @@ class PositionerSetup(Screen):
 			self.blue.setText(_("Limits on"))
 		elif entry == "storage":
 			self.red.setText("")
-			if not self.getUsals():
+			if self.getUsals() is False:
 				self.green.setText(_("Store position"))
 				self.yellow.setText(_("Goto position"))
 			else:
 				self.green.setText("")
 				self.yellow.setText("")
-			if self.advanced and not self.getUsals():
+			if self.advanced and self.getUsals() is False:
 				self.blue.setText(_("Allocate"))
 			else:
 				self.blue.setText("")
@@ -652,7 +655,7 @@ class PositionerSetup(Screen):
 			self.diseqccommand("moveWest", 0xFF)  # one step
 			self.statusMsg(_("Stepped west") + self.stepCourse(self.finesteps), timeout=self.STATUS_MSG_TIMEOUT)
 		elif entry == "storage":
-			if not self.getUsals():
+			if self.getUsals() is False:
 				menu = [(_("yes"), "yes"), (_("no"), "no")]
 				available_orbos = False
 				orbos = None
@@ -709,7 +712,7 @@ class PositionerSetup(Screen):
 			self.diseqccommand("moveEast", 0xFF)  # one step
 			self.statusMsg(_("Stepped east") + self.stepCourse(self.finesteps), timeout=self.STATUS_MSG_TIMEOUT)
 		elif entry == "storage":
-			if not self.getUsals():
+			if self.getUsals() is False:
 				self.printMsg(_("Goto index position"))
 				index = int(self.positioner_storage.value)
 				self.diseqccommand("moveTo", index)
@@ -756,7 +759,7 @@ class PositionerSetup(Screen):
 			# Start (re-)calculate
 			self.session.openWithCallback(self.recalcConfirmed, MessageBox, _("This will (re-)calculate all positions of your rotor and may remove previously memorised positions and fine-tuning!\nAre you sure?"), MessageBox.TYPE_YESNO, default=False, timeout=10)
 		elif entry == "storage":
-			if self.advanced and not self.getUsals():
+			if self.advanced and self.getUsals() is False:
 				self.printMsg(_("Allocate unused memory index"))
 				while True:
 					if not len(self.allocatedIndices):
@@ -1071,7 +1074,7 @@ class PositionerSetup(Screen):
 		def optimise(readings):
 			xi = list(readings.keys())
 			yi = [x_y[0] for x_y in readings.values()]
-			x0 = sum(map(mul, xi, yi)) // sum(yi)
+			x0 = sum(map(mul, xi, yi)) / sum(yi)
 			xm = xi[yi.index(max(yi))]
 			return (x0, xm)
 
