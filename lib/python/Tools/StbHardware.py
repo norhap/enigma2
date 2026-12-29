@@ -92,18 +92,27 @@ def setRTCtime(wutime):
 			print("[StbHardware] setRTCtime failed!")
 
 
+def readFPValue(filename):
+	for attempt in range(5):  # The Vu+ driver sometimes returns nothing or the value twice.
+		line = fileReadLine(filename, source=MODULE_NAME)
+		if line is None:
+			break
+		value = line.split("\n")[0]
+		if value.isdecimal():
+			return int(value)
+	return None
+
+
 def getFPWakeuptime():
-	ret = 0
-	try:
-		ret = int(open("/proc/stb/fp/wakeup_time", "r").read())
-	except OSError:
+	wakeup = readFPValue("/proc/stb/fp/wakeup_time")
+	if wakeup is None:
 		try:
-			fp = open("/dev/dbox/fp0")
-			ret = unpack('L', ioctl(fp.fileno(), 5, '	 '))[0]  # get wakeuptime
-			fp.close()
-		except OSError:
-			print("[StbHardware] getFPWakeupTime failed!")
-	return ret
+			with open("/dev/dbox/fp0") as fd:
+				wakeup = unpack('L', ioctl(fd.fileno(), 5, '    '))[0]  # Get wakeup time.
+		except OSError as err:
+			wakeup = 0
+			print("[StbHardware] Error %d: Unable to read '/dev/dbox/fp0', getFPWakeuptime failed!  (%s)" % (err.errno, err.strerror))
+	return int(wakeup)
 
 
 def getFPWasTimerWakeup(check=False):
@@ -117,9 +126,9 @@ def getFPWasTimerWakeup(check=False):
 		if check:
 			return wasTimerWakeup, isError
 		return wasTimerWakeup
-	wasTimerWakeup = fileReadLine("/proc/stb/fp/was_timer_wakeup", source=MODULE_NAME)
-	if wasTimerWakeup:
-		wasTimerWakeup = int(wasTimerWakeup) and True or False
+	wasTimerWakeup = readFPValue("/proc/stb/fp/was_timer_wakeup")
+	if wasTimerWakeup is not None:
+		wasTimerWakeup = wasTimerWakeup and True or False
 		if not fileWriteLine("/tmp/was_timer_wakeup.txt", str(wasTimerWakeup), source=MODULE_NAME):
 			try:
 				with open("/dev/dbox/fp0") as fd:
