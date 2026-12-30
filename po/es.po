@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-29 23:01+0100\n"
+"POT-Creation-Date: 2026-12-30 22:37+0100\n"
 "PO-Revision-Date: 2024-10-30 17:31+0100\n"
 "Last-Translator: Kuatto\n"
 "Language-Team: Álvaro <mi casa>\n"
@@ -5912,11 +5912,11 @@ msgstr "¿Quieres continuar esta reproducción?"
 msgid "Do you want to select a different skin?"
 msgstr "¿Quieres seleccionar un skin diferente?"
 
-msgid "Do you want to stop %s?\n\nTo reactivate %s press GREEN button."
-msgstr "¿Quieres detener %s?\n\nPara reactivar %s pulse el botón VERDE."
-
 msgid "Do you want to stop %s and delete timer?"
 msgstr "¿Quieres detener %s y eliminar temporizador?"
+
+msgid "Do you want to stop %s?\n\nTo reactivate %s press GREEN button."
+msgstr "¿Quieres detener %s?\n\nPara reactivar %s pulse el botón VERDE."
 
 msgid "Do you want to stop and delete this recording?"
 msgstr "¿Quieres detener y eliminar esta grabación?"
@@ -9358,6 +9358,9 @@ msgstr "Razón inválida"
 msgid "Invalid input.\n\nPlease enter a number.\n\n"
 msgstr "Entrada no válida.\n\nIntroduce un número.\n\n"
 
+msgid "Invalid JSON response from WebIF. Status information may be out of date."
+msgstr "Respuesta JSON no válida de la interfaz web (WebIF). Es posible que la información de estado no esté actualizada."
+
 msgid "Invalid selection.\n\nNumber must be between 1 and %d\n\n"
 msgstr "Selección no válida.\n\nEl número debe estar entre 1 y %d\n\n"
 
@@ -9432,6 +9435,9 @@ msgstr "Irlanda"
 
 msgid "Irish"
 msgstr "Irlandés"
+
+msgid "is currently stopped. Press GREEN button to start it."
+msgstr "está detenido actualmente. Pulse el botón VERDE para iniciarla."
 
 msgid "is different from the conffile in the new package"
 msgstr "es diferente del archivo de configuración en el nuevo paquete"
@@ -17131,9 +17137,6 @@ msgstr "Velocidad del ventilador"
 
 msgid "Start"
 msgstr "Iniciar"
-
-msgid "start"
-msgstr "iniciar"
 
 msgid "Start a new image in a different slot than the current one using the 'Recovery Mode' and perform an online flash with the updated image in the remaining slots."
 msgstr "Inicie una nueva imagen en un slot diferente a la actual usando \"Modo Recuperación\" y realice un flasheo en línea con la imagen actualizada en los slots restantes."

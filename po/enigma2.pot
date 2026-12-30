@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Norhap Enigma2\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-29 23:01+0100\n"
+"POT-Creation-Date: 2026-12-30 22:37+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -5912,10 +5912,10 @@ msgstr ""
 msgid "Do you want to select a different skin?"
 msgstr ""
 
-msgid "Do you want to shut down %s?\n\nTo reactivate %s press GREEN button."
+msgid "Do you want to stop %s and delete timer?"
 msgstr ""
 
-msgid "Do you want to stop %s and delete timer?"
+msgid "Do you want to stop %s?\n\nTo reactivate %s press GREEN button."
 msgstr ""
 
 msgid "Do you want to stop and delete this recording?"
@@ -9358,6 +9358,9 @@ msgstr ""
 msgid "Invalid input.\n\nPlease enter a number.\n\n"
 msgstr ""
 
+msgid "Invalid JSON response from WebIF. Status information may be out of date."
+msgstr ""
+
 msgid "Invalid selection.\n\nNumber must be between 1 and %d\n\n"
 msgstr ""
 
@@ -9431,6 +9434,9 @@ msgid "Ireland"
 msgstr ""
 
 msgid "Irish"
+msgstr ""
+
+msgid "is currently stopped. Press GREEN button to start it."
 msgstr ""
 
 msgid "is different from the conffile in the new package"
@@ -17130,9 +17136,6 @@ msgid "Standby speed"
 msgstr ""
 
 msgid "Start"
-msgstr ""
-
-msgid "start"
 msgstr ""
 
 msgid "Start a new image in a different slot than the current one using the 'Recovery Mode' and perform an online flash with the updated image in the remaining slots."

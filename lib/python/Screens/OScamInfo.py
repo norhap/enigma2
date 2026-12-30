@@ -1,6 +1,7 @@
 # PYTHON IMPORTS
 from datetime import datetime, timezone, timedelta
 from json import loads
+from os import listdir
 from os.path import exists
 from twisted.internet.reactor import callInThread
 from ssl import create_default_context, _create_unverified_context as SkipCertificateVerification
@@ -29,7 +30,7 @@ from Tools.BoundFunction import boundFunction
 from Components.Pixmap import Pixmap
 
 # GLOBALS
-inactive_softcam = None
+softcam = None
 MODULE_NAME = __name__.split(".")[-1]
 
 
@@ -73,7 +74,7 @@ class OSCamGlobals():
 			fmt=fmt, part=part, label=label, log=log)
 		return webifok, api, url, signstatus, result
 
-	def parseWebIFJSON(self, result, tag=getSysSoftcam()):
+	def parseWebIFJSON(self, result, tag=("oscam", "ncam")):
 		if not result:
 			return None
 		try:
@@ -325,11 +326,17 @@ class OSCamInfo(Screen, OSCamGlobals):
 		"""
 
 	def __init__(self, session):
-		global inactive_softcam
-		inactive_softcam = getSysSoftcam()
+		global softcam
+		softcam = getSysSoftcam()
+		if softcam is None:
+			for cam in listdir("/tmp"):
+				if "oscam" in cam:
+					softcam = "OSCam"
+				if "ncam" in cam:
+					softcam = "Ncam"
 		Screen.__init__(self, session)
 		self.skinName = "OSCamInfo"
-		self.setTitle("OSCam Info: " + _("Information") if getSysSoftcam() == "OSCam" else "NCam Info: " + _("Information"))
+		self.setTitle("OSCam Info: " + _("Information") if softcam == "OSCam" else "NCam Info: " + _("Information"))
 		self.rulist = []
 		self["camlogo"] = Pixmap()
 		self["buildinfos"] = StaticText()
@@ -344,8 +351,8 @@ class OSCamInfo(Screen, OSCamGlobals):
 		self["camname"] = StaticText()
 		self["virtuell"] = StaticText()
 		self["resident"] = StaticText()
-		self["key_red"] = StaticText(f"{_("Stop")} {getSysSoftcam()}")
-		self["key_green"] = StaticText(f"{_("Restart")} {getSysSoftcam()}")
+		self["key_red"] = StaticText(f"{_("Stop")} {softcam}")
+		self["key_green"] = StaticText(f"{_("Restart")} {softcam}")
 		self["key_yellow"] = StaticText(_("Show Capabilities"))
 		self["key_blue"] = StaticText(_("Show Log"))
 		self["key_OK"] = StaticText()
@@ -356,8 +363,8 @@ class OSCamInfo(Screen, OSCamGlobals):
 			"ok": (self.keyOk, _("Show details")),
 			"cancel": (self.exit, _("Close the screen")),
 			"menu": (self.keyMenu, _("Open Settings")),
-			"red": (self.keyShutdown, f"{_("Stop")} {getSysSoftcam()}"),
-			"green": (self.keyRestart, f"{_("Restart")} {getSysSoftcam()}"),
+			"red": (self.keyShutdown, f"{_("Stop")} {softcam}"),
+			"green": (self.keyRestart, f"{_("Restart")} {softcam}"),
 			"yellow": (self.keyInfo, _("Open Capability")),
 			"blue": (self.keyBlue, _("Open Log"))
 		}, prio=1, description=_("OSCamInfo Actions"))
@@ -368,7 +375,7 @@ class OSCamInfo(Screen, OSCamGlobals):
 
 	def _getSoftcam(self):
 		cam = str(ProcessList().named(getSysSoftcam().lower())).strip("[]")
-		return cam if cam else None
+		return cam if cam else False
 
 	def onLayoutFinished(self):
 		self.showHideKeyOk()
@@ -402,10 +409,12 @@ class OSCamInfo(Screen, OSCamGlobals):
 			BoxInfo.setItem("ReadOscamConf", True)
 			BoxInfo.setItem("ReadNcamConf", False)
 			self['camlogo'].instance.setPixmapFromFile("/usr/share/enigma2/skin_default/icons/OscamLogo.png")
-		else:
+		elif getSysSoftcam() == "NCam":
 			BoxInfo.setItem("ReadNcamConf", True)
 			BoxInfo.setItem("ReadOscamConf", False)
 			self['camlogo'].instance.setPixmapFromFile("/usr/share/enigma2/skin_default/icons/NCamLogo.png")
+		else:
+			self["key_red"].setText("")
 		try:
 			self['camlogo'].instance.setPixmap(ePicLoad().getData().__deref__())
 		except Exception:
@@ -551,15 +560,16 @@ class OSCamInfo(Screen, OSCamGlobals):
 
 	def keyShutdown(self):
 		if not getSysSoftcam():
+			callInThread(self._fetchOScamData)
 			return
 		self["key_red"].setText("")
-		self["key_green"].setText(f"{_("Start")} {getSysSoftcam()}")
+		self["key_green"].setText(f"{_("Start")} {softcam}")
 		self.session.openWithCallback(boundFunction(self.msgboxCB, "shutdown"), MessageBox, _("Do you want to stop %s?\n\nTo reactivate %s press GREEN button.") % (getSysSoftcam(), getSysSoftcam()), MessageBox.TYPE_YESNO, timeout=10, default=False)
 
 	def keyRestart(self):
-		global inactive_softcam
-		softcam = f"{_("start")} {inactive_softcam}" if not getSysSoftcam() else f"{_("restart")} {getSysSoftcam()}"
-		self.session.openWithCallback(boundFunction(self.msgboxCB, "restart"), MessageBox, _("Do you want to %s?\n\nThis will take about 5 seconds!") % softcam, MessageBox.TYPE_YESNO, timeout=10, default=False)
+		global softcam
+		inactive_softcam = f"{_("restart")} {softcam}"
+		self.session.openWithCallback(boundFunction(self.msgboxCB, "restart"), MessageBox, _("Do you want to %s?\n\nThis will take about 5 seconds!") % inactive_softcam, MessageBox.TYPE_YESNO, timeout=10, default=False)
 
 	def keyInfo(self):
 		self.loop.stop()
@@ -570,26 +580,28 @@ class OSCamInfo(Screen, OSCamGlobals):
 		self.session.openWithCallback(self.keyCallback, OSCamInfoLog)
 
 	def msgboxCB(self, action, answer):
-		global inactive_softcam
+		global softcam
 		if answer:
 			self.loop.stop()
-			# Execute shutdown/restart in background to avoid blocking
+			# Current status: stopped.
+			self["extrainfos"].setText(f"{softcam} {_("is currently stopped. Press GREEN button to start it.")}")
 
 			def doAction():
+				# Execute shutdown/restart in background to avoid blocking
 				from Components.Console import Console  # noqa: E402
 				webifok, api, url, signstatus, result = self.openWebIF(part=action)
 				if not webifok:
-					if inactive_softcam and not getSysSoftcam():
-						self["key_red"].setText(f"{_("Stop")} {str(inactive_softcam)}")
-						Console().ePopen("/etc/init.d/softcam." + str(inactive_softcam).casefold() + " start")
-					else:
-						self._showActionError(result)
+					self["key_red"].setText(f"{_("Stop")} {str(softcam)}")
+					Console().ePopen("/etc/init.d/softcam." + str(softcam).casefold() + " restart")
+					self._triggerDataUpdate()
+				elif not exists("/usr/bin/" + str(softcam).casefold()):
+					self._showActionError(result)
 			callInThread(doAction)
-		elif getSysSoftcam():
+		elif getSysSoftcam() is not None:
 			self["key_red"].setText("")
 			self["key_green"].setText("")
-			self["key_red"].setText(f"{_("Stop")} {getSysSoftcam()}")
-			self["key_green"].setText(f"{_("Restart")} {getSysSoftcam()}")
+			self["key_red"].setText(f"{_("Stop")} {softcam}")
+			self["key_green"].setText(f"{_("Restart")} {softcam}")
 
 	def _showActionError(self, result):
 		"""Show action error"""
