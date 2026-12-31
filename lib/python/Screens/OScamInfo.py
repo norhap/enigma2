@@ -74,7 +74,7 @@ class OSCamGlobals():
 			fmt=fmt, part=part, label=label, log=log)
 		return webifok, api, url, signstatus, result
 
-	def parseWebIFJSON(self, result, tag=("oscam", "ncam")):
+	def parseWebIFJSON(self, result, tag=getSysSoftcam().casefold()):
 		if not result:
 			return None
 		try:
@@ -591,10 +591,10 @@ class OSCamInfo(Screen, OSCamGlobals):
 				from Components.Console import Console  # noqa: E402
 				webifok, api, url, signstatus, result = self.openWebIF(part=action)
 				if not webifok:
-					self["key_red"].setText(f"{_("Stop")} {str(softcam)}")
-					Console().ePopen("/etc/init.d/softcam." + str(softcam).casefold() + " restart")
+					self["key_red"].setText(f"{_("Stop")} {softcam}")
+					Console().ePopen("/etc/init.d/softcam." + softcam.casefold() + " restart")
 					self._triggerDataUpdate()
-				elif not exists("/usr/bin/" + str(softcam).casefold()):
+				elif not softcam:
 					self._showActionError(result)
 			callInThread(doAction)
 		elif getSysSoftcam() is not None:
