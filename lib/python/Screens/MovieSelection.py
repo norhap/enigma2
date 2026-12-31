@@ -1166,8 +1166,9 @@ class MovieSelection(Screen, HelpableScreen, SelectionEventInfo, InfoBarBase, Pr
 		config.usage.on_movie_eof.value = self.settings["movieoff"]
 		# save movieeof values for using by hotkeys
 		config.usage.on_movie_eof.save()
-		# save moviesort values using list sort type
+		# Save the current list settings.
 		config.movielist.moviesort.save()
+		config.movielist.description.save()
 
 	def loadLocalSettings(self):
 		'Load settings, called when entering a directory'
@@ -1216,6 +1217,9 @@ class MovieSelection(Screen, HelpableScreen, SelectionEventInfo, InfoBarBase, Pr
 			needUpdate = True
 		config.movielist.moviesort.value = self.settings["moviesort"]
 		config.movielist.description.value = self.settings["description"]
+		if config.movielist.settings_per_directory.value:
+			config.movielist.moviesort.save()
+			config.movielist.description.save()
 		return needUpdate
 
 	def sortBy(self, newType):
@@ -1245,6 +1249,8 @@ class MovieSelection(Screen, HelpableScreen, SelectionEventInfo, InfoBarBase, Pr
 				config.usage.trashsort_deltime.value = "show record time"
 			elif newType == MovieList.TRASHSORT_SHOWDELETE:
 				config.usage.trashsort_deltime.value = "show delete time"
+		if MovieList.InTrashFolder or newType >= MovieList.TRASHSORT_SHOWRECORD:
+			config.usage.trashsort_deltime.save()
 		self.reloadList()
 
 	def showDescription(self, newType):
@@ -2470,11 +2476,12 @@ class MovieSelectionSetup(Setup):
 		Setup.__init__(self, session, setup="MovieSelection")  # must be at this level for cfg to be a MovieSelection object.
 
 	def keySave(self):
-		self.saveAll()
 		if self.cfg.description.value:
 			config.movielist.description.value = MovieList.SHOW_DESCRIPTION
 		else:
 			config.movielist.description.value = MovieList.HIDE_DESCRIPTION
+		config.movielist.description.save()
+		self.saveAll()
 		self.close()
 
 
