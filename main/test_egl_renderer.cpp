@@ -223,6 +223,53 @@ void testRetainedRect(gEGLRenderer &renderer)
 	assert(renderer.destroyScene());
 }
 
+void checkNear(int x, int y, int red, int green, int blue, int tolerance)
+{
+	uint8_t pixel[4] = {};
+	glReadPixels(x, 15 - y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+	assert(glGetError() == GL_NO_ERROR);
+	auto near = [tolerance](int actual, int expected) {
+		return actual - expected <= tolerance && expected - actual <= tolerance;
+	};
+	assert(near(pixel[0], red) && near(pixel[1], green) && near(pixel[2], blue));
+}
+
+void testRoundedRect(gEGLRenderer &renderer)
+{
+	assert(renderer.destroyScene());
+	GLboolean blendEnabled = glIsEnabled(GL_BLEND);
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+	glClear(GL_COLOR_BUFFER_BIT);
+
+	gRGB color(255, 255, 255, 0);
+	std::vector<gRGB> tooMany(17, color);
+	assert(!renderer.drawRoundedRect(eRect(8, 8, 0, 4), 0.0f, &color, 1, true));
+	assert(!renderer.drawRoundedRect(eRect(8, 8, 4, 4), 0.0f, nullptr, 1, true));
+	assert(!renderer.drawRoundedRect(eRect(8, 8, 4, 4), 0.0f, &color, 0, true));
+	assert(!renderer.drawRoundedRect(eRect(8, 8, 4, 4), 0.0f, tooMany.data(), 17, true));
+	assert(!renderer.drawRoundedRect(eRect(8, 8, 4, 4), -1.0f, &color, 1, true));
+
+	// Vertical gradient: pixel centres sample the colour at 1/8 and 7/8 of the rectangle height.
+	gRGB gradient[2] = {gRGB(255, 0, 0, 0), gRGB(0, 0, 255, 0)};
+	assert(renderer.drawRoundedRect(eRect(8, 8, 4, 4), 0.0f, gradient, 2, true));
+	checkNear(10, 8, 223, 0, 32, 2);
+	checkNear(10, 11, 32, 0, 223, 2);
+
+	// A radius of 2 rounds the corner: the interior stays solid, the corner is partly covered.
+	glClear(GL_COLOR_BUFFER_BIT);
+	gRGB solid(0, 255, 0, 0);
+	assert(renderer.drawRoundedRect(eRect(8, 8, 4, 4), 2.0f, &solid, 1, true));
+	checkPixel(10, 10, 0, 255, 0, 255);
+	uint8_t corner[4] = {};
+	glReadPixels(8, 15 - 8, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, corner);
+	assert(glGetError() == GL_NO_ERROR);
+	assert(corner[3] > 0 && corner[3] < 255);
+
+	if (!blendEnabled)
+		glDisable(GL_BLEND);
+}
+
 void testGlyphLut(gEGLRenderer &renderer)
 {
 	// Same coverage rule as eTextPara::blit: level = byte >> 4, level 0 draws nothing.
@@ -696,6 +743,7 @@ void testEglRenderer()
 	testSceneFrameCapture(renderer);
 	testRetainedSceneCopy(renderer);
 	testRetainedRect(renderer);
+	testRoundedRect(renderer);
 	testSceneReset(renderer);
 	testGlyphLut(renderer);
 
