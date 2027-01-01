@@ -81,6 +81,8 @@ gdi_libenigma_gdi_a_SOURCES += \
 	gdi/egl/shader/gshader.h \
 	gdi/egl/shader/gtext_shader.cpp \
 	gdi/egl/shader/gtext_shader.h \
+	gdi/egl/shader/gadvanced_shader.cpp \
+	gdi/egl/shader/gadvanced_shader.h \
 	gdi/egl/shader/gglyph_lut_shader.cpp \
 	gdi/egl/shader/gglyph_lut_shader.h \
 	gdi/egl/shader/gtexture_shader.cpp \

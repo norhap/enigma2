@@ -5,6 +5,7 @@
 #include <lib/gdi/egl/shader/gtexture_shader.h>
 #include <lib/gdi/egl/shader/gtext_shader.h>
 #include <lib/gdi/egl/shader/gglyph_lut_shader.h>
+#include <lib/gdi/egl/shader/gadvanced_shader.h>
 #include <lib/gdi/erect.h>
 #include <lib/gdi/gfont_atlas.h>
 #include <thread>
@@ -29,6 +30,8 @@ class gEGLRenderer
 	bool m_textReady = false;
 	gGlyphLutShader m_glyphLut;
 	bool m_glyphLutReady = false;
+	gAdvancedShader m_advancedShader;
+	bool m_advancedReady = false;
 	EGLContext m_context = EGL_NO_CONTEXT;
 	std::thread::id m_owner;
 	GLuint m_sceneTexture = 0;
@@ -88,6 +91,9 @@ public:
 	// The caller controls blending and clipping.
 	bool drawRetainedRect(GLuint texture, int textureWidth, int textureHeight, const eRect &dest,
 		const eRect &source, float alpha);
+	// Fill a rounded rectangle on the screen with a linear gradient of 1 to 16 evenly
+	// spaced colours, using the gPixmap alpha convention. The caller controls blending.
+	bool drawRoundedRect(const eRect &dest, float radius, const gRGB *colors, int count, bool vertical);
 	bool destroyScene();
 	// Upload the start and end of a transition once each. Both must be 32-bit
 	// but may differ in size; each one fills the destination rectangle.

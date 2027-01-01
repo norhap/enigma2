@@ -114,9 +114,14 @@ bool gEGLRenderer::init(int width, int height)
 	m_glyphLutReady = m_textReady && m_glyphLut.init();
 	if (!m_textReady)
 		eWarning("[gEGLRenderer] GPU glyph path unavailable, text stays on the CPU");
+	m_advancedReady = m_advancedShader.init();
+	if (!m_advancedReady)
+		eWarning("[gEGLRenderer] rounded rectangle shader unavailable");
 	m_shader.setResolution(width, height);
 	if (m_textReady)
 		m_textShader.setResolution(width, height);
+	if (m_advancedReady)
+		m_advancedShader.setResolution(width, height);
 	GLint framebuffer = 0;
 	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
 	m_boundFramebuffer = static_cast<GLuint>(framebuffer);
@@ -128,6 +133,8 @@ bool gEGLRenderer::init(int width, int height)
 		m_textShader.release();
 		m_glyphAtlas.release();
 		m_textReady = false;
+		m_advancedShader.release();
+		m_advancedReady = false;
 		m_shader.release();
 		return false;
 	}
@@ -734,6 +741,18 @@ bool gEGLRenderer::drawRetainedRect(GLuint texture, int textureWidth, int textur
 		gTextureShader::alphaTestOff, false);
 }
 
+bool gEGLRenderer::drawRoundedRect(const eRect &dest, float radius, const gRGB *colors, int count, bool vertical)
+{
+	if (!currentContext("drawRoundedRect") || !m_advancedReady || dest.empty() || !colors ||
+		count < 1 || count > 16 || !std::isfinite(radius) || radius < 0.0f) {
+		eWarning("[gEGLRenderer] cannot draw the rounded rectangle");
+		return false;
+	}
+	bindScreen();
+	return m_advancedShader.drawRoundedRect(static_cast<float>(dest.left()), static_cast<float>(dest.top()),
+		static_cast<float>(dest.width()), static_cast<float>(dest.height()), radius, colors, count, vertical);
+}
+
 bool gEGLRenderer::destroyScene()
 {
 	if (!currentContext("destroyScene"))
@@ -869,6 +888,8 @@ bool gEGLRenderer::release()
 	m_textShader.release();
 	m_glyphAtlas.release();
 	m_textReady = false;
+	m_advancedShader.release();
+	m_advancedReady = false;
 	m_shader.release();
 	const GLenum error = glGetError();
 	if (error != GL_NO_ERROR)
@@ -892,6 +913,8 @@ bool gEGLRenderer::contextLost()
 	m_glyphTexture = 0;
 	m_uploadedAtlas = nullptr;
 	m_textReady = false;
+	m_advancedShader.release(false);
+	m_advancedReady = false;
 	m_shader.release(false);
 	m_previousFrame = m_nextFrame = 0;
 	m_sceneFramebuffer = m_sceneTexture = 0;
