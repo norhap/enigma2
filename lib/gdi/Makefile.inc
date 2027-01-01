@@ -57,6 +57,8 @@ gdi_libenigma_gdi_a_SOURCES += \
 	gdi/egl/gegl_presenter.h \
 	gdi/egl/gegl_fallback_presenter.cpp \
 	gdi/egl/gegl_fallback_presenter.h \
+	gdi/egl/ganimationstyles.cpp \
+	gdi/egl/ganimationstyles.h \
 	gdi/egl/gegl_dc.cpp \
 	gdi/egl/gegl_dc.h \
 	gdi/egl/gegl_trial_channel.cpp \
