@@ -7,6 +7,7 @@
 #include <GLES2/gl2ext.h>
 #endif
 #include <cstdint>
+#include <lib/gdi/egl/shader/guniform_cache.h>
 
 class gTextureShader {
 public:
@@ -56,6 +57,8 @@ private:
 	GLint m_edges_tr_location;
 	GLint m_edges_bl_location;
 	GLint m_edges_br_location;
+
+	gUniformCache m_uniforms;
 
 	GLuint compileShader(GLenum type, const char* source);
 	bool checkError(const char* stage);

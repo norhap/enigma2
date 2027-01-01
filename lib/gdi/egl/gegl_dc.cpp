@@ -313,6 +313,9 @@ void gEGLDC::scheduleWindowFade()
 {
 	if (!m_windowFadeEnabled || m_windowFadePending || !m_surfacePresented || m_presenter.usingFallback())
 		return;
+	// The fade snapshot is taken from the CPU surface, so pending GPU blits must be read back first.
+	if (!syncTextureBatch())
+		return;
 	if (m_presenter.captureFrame(*m_surface))
 		m_windowFadePending = true;
 	else
@@ -863,7 +866,10 @@ void gEGLDC::exec(const gOpcode *opcode)
 		return;
 	}
 	const bool presentRetainedScene = m_textureBatchPending && opcode->opcode == gOpcode::flush;
-	if (!syncTextureBatch()) {
+	// A retained flush presents the GPU scene, so the CPU readback can stay pending until something
+	// reads the CPU surface. The fallback presenter reads the CPU surface, so it always syncs first.
+	const bool deferReadback = presentRetainedScene && !m_presenter.usingFallback();
+	if (!deferReadback && !syncTextureBatch()) {
 		discardOpcode(opcode);
 		return;
 	}
@@ -925,10 +931,15 @@ void gEGLDC::exec(const gOpcode *opcode)
 	gDC::exec(opcode);
 	if (flush) {
 		const bool spinnerFlush = std::exchange(m_spinnerFlush, false);
+		// The window fade is drawn from the CPU surface, so it needs the deferred readback.
+		if (!spinnerFlush && m_windowFadePending && !syncTextureBatch())
+			return;
 		bool success = !spinnerFlush && presentWindowFade();
 		if (!success) {
 			m_presentationState.store(PresentationState::unavailable);
 			const auto onFailure = [this]() {
+				// The fallback presenter draws the CPU surface after this callback.
+				syncTextureBatch();
 				reportReadiness(false);
 				if (m_suspendOnPresentationFailure)
 					m_presentationFailureSuspended = true;

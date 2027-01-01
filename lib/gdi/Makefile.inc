@@ -78,7 +78,8 @@ gdi_libenigma_gdi_a_SOURCES += \
 	gdi/egl/shader/gtext_shader.cpp \
 	gdi/egl/shader/gtext_shader.h \
 	gdi/egl/shader/gtexture_shader.cpp \
-	gdi/egl/shader/gtexture_shader.h
+	gdi/egl/shader/gtexture_shader.h \
+	gdi/egl/shader/guniform_cache.h
 endif
 
 if ENABLE_VUPLUS_EGL_PROVIDER

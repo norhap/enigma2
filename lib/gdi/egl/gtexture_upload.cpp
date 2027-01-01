@@ -10,6 +10,24 @@
 #include <memory>
 #include <new>
 
+#ifndef GL_BGRA_EXT
+#define GL_BGRA_EXT 0x80E1
+#endif
+
+namespace {
+
+// The extension is a device property, so it is queried once on the first upload.
+bool hasBgraTextureFormat()
+{
+	static const bool supported = []() {
+		const char *extensions = reinterpret_cast<const char *>(glGetString(GL_EXTENSIONS));
+		return extensions && std::strstr(extensions, "GL_EXT_texture_format_BGRA8888") != nullptr;
+	}();
+	return supported;
+}
+
+}
+
 GLuint uploadSurfaceTexture(const gUnmanagedSurface &surface)
 {
 	const int bytesPerPixel = surface.bpp == 32 ? 4 : surface.bpp == 16 ? 2 : surface.bpp == 8 ? 1 : 0;
@@ -51,7 +69,12 @@ GLuint uploadSurfaceTexture(const gUnmanagedSurface &surface)
 	GLint internalFormat = GL_RGBA;
 	GLint alignment = 4;
 
-	if (surface.bpp == 32) {
+	if (surface.bpp == 32 && hasBgraTextureFormat()) {
+		// 32-bit surfaces store B, G, R, A in memory, so rows can be copied without a per-pixel swizzle.
+		for (size_t y = 0; y < height; ++y)
+			std::memcpy(bytes.get() + y * width * 4, source + y * surface.stride, width * 4);
+		internalFormat = format = GL_BGRA_EXT;
+	} else if (surface.bpp == 32) {
 		for (size_t y = 0; y < height; ++y) {
 			const uint8_t *row = source + y * surface.stride;
 			uint8_t *dst = bytes.get() + y * width * 4;

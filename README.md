@@ -64,9 +64,11 @@ blits use a bounded, content-checked cache to
 avoid repeated uploads. It is off by default and cannot be combined with `E2EGL_EXACT_BLEND=1`.
 It still requires `E2EGL_TEXTURE_SCENE=1` and has not been validated on the
 receiver. Neither option changes the framebuffer renderer.
-Texture blits are drawn to a retained GLES scene, with changed regions synchronized
-to CPU before software drawing, a render-thread callback, presentation,
-resize or shutdown. Nearby dirty rectangles can share one readback when the
+Texture blits are drawn to a retained GLES scene. Changed regions are read back to
+the CPU surface lazily: a retained frame presentation keeps them on the GPU, and
+they are synchronized before software drawing, a window fade snapshot, a
+render-thread callback, external access, the EGL fallback presenter, resize or
+shutdown. Nearby dirty rectangles can share one readback when the
 extra area is at most 25% of the dirty bytes and 1 MiB; only dirty pixels are
 copied into the CPU surface. State-only commands can run between texture blits without
 ending the batch. Window notifications also leave the

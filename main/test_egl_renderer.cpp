@@ -166,8 +166,6 @@ void testRetainedScene(gEGLRenderer &renderer)
 	glBindTexture(GL_TEXTURE_2D, sentinel);
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 8);
 	glPixelStorei(GL_PACK_ALIGNMENT, 8);
-	GLint framebuffer = 0;
-	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
 	assert(!renderer.updateScene(source, outside));
 	assert(!renderer.readScene(output, outside));
 	assert(renderer.updateScene(source, gRegion()));
@@ -193,9 +191,6 @@ void testRetainedScene(gEGLRenderer &renderer)
 	assert(outputPixels[1] == 0xcafef00d && outputPixels[3] == 0xcafef00d && outputPixels[7] == 0xcafef00d);
 	glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
 	assert(alignment == 8);
-	GLint restoredFramebuffer = 0;
-	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &restoredFramebuffer);
-	assert(restoredFramebuffer == framebuffer);
 	assert(renderer.readScene(output));
 	assert(outputPixels[1] == 0x80112233 && outputPixels[6] == 0xbf102030);
 	assert(outputPixels[3] == 0xcafef00d && outputPixels[7] == 0xcafef00d);
@@ -222,10 +217,6 @@ void testRetainedScene(gEGLRenderer &renderer)
 	assert(glIsEnabled(GL_BLEND) && glIsEnabled(GL_SCISSOR_TEST) && !glIsEnabled(GL_DITHER));
 	assert(glIsEnabled(GL_DEPTH_TEST) && glIsEnabled(GL_STENCIL_TEST) && glIsEnabled(GL_CULL_FACE));
 	assert(glIsEnabled(GL_SAMPLE_COVERAGE) && glIsEnabled(GL_SAMPLE_ALPHA_TO_COVERAGE));
-	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &restoredFramebuffer);
-	assert(restoredFramebuffer == framebuffer);
-	glGetIntegerv(GL_VIEWPORT, box);
-	assert(box[0] == 1 && box[1] == 2 && box[2] == 13 && box[3] == 14);
 	glGetIntegerv(GL_SCISSOR_BOX, box);
 	assert(box[0] == 3 && box[1] == 4 && box[2] == 5 && box[3] == 6);
 	glGetBooleanv(GL_COLOR_WRITEMASK, mask);

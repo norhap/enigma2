@@ -1431,8 +1431,10 @@ void testFullScreenTextureOverwrite(gRC &rc)
 		gOpcode flush = {};
 		flush.opcode = gOpcode::flush;
 		dc->exec(&flush);
-		assert(pixels[0] == 0xfffedcba && pixels[255] == 0xfffedcba);
 		assert(dc->textureBlitCount() == 3 && dc->isPresentingEGL());
+		// A retained flush leaves the CPU readback pending, so sync before reading the CPU surface.
+		assert(dc->syncForExternalAccess());
+		assert(pixels[0] == 0xfffedcba && pixels[255] == 0xfffedcba);
 
 		pixels[255] = 0xffabcdef;
 		std::fill(sourcePixels, sourcePixels + 16 * 16, 0xff123456);
@@ -1924,6 +1926,7 @@ void testIndexedTextureBlits(gRC &rc, bool exactBlend)
 		gOpcode flush = {};
 		flush.opcode = gOpcode::flush;
 		dc->exec(&flush);
+		assert(dc->syncForExternalAccess());
 		for (int i = 0; i < 16 * 16; ++i)
 			assert(pixels[i] == reference[i]);
 
