@@ -476,9 +476,18 @@ gRegion gRegion::operator&(const gRegion &r2) const
 
 gRegion gRegion::operator&(const eRect &clip) const
 {
-	gRegion res;
-	res.intersect(*this, clip);
-	return res;
+	// Avoid building a temporary one-element region for the common paint clip.
+	// Empty inputs have distinct extents (including invalid rectangles).
+	if (rects.size() != 1 || rects.front().empty() || clip.empty())
+	{
+		gRegion res;
+		res.intersect(*this, clip);
+		return res;
+	}
+	if (rects.front() == clip)
+		return *this;
+	const eRect result = rects.front() & clip;
+	return result.empty() ? gRegion() : gRegion(result);
 }
 
 gRegion gRegion::operator-(const gRegion &r2) const
