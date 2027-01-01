@@ -383,6 +383,92 @@ void testWindowEffect(gEGLRenderer &renderer)
 		glDisable(GL_BLEND);
 }
 
+// Reads any texture size, in the same RGBA layout as readBoundFramebuffer.
+static std::vector<uint8_t> readTextureSized(GLuint texture, int width, int height)
+{
+	GLint previous = 0;
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previous);
+	GLuint framebuffer = 0;
+	glGenFramebuffers(1, &framebuffer);
+	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+	assert(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+	std::vector<uint8_t> pixels(static_cast<size_t>(width) * height * 4);
+	glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+	assert(glGetError() == GL_NO_ERROR);
+	glBindFramebuffer(GL_FRAMEBUFFER, previous);
+	glDeleteFramebuffers(1, &framebuffer);
+	return pixels;
+}
+
+void testCompactWindowEffect(gEGLRenderer &renderer)
+{
+	assert(renderer.destroyScene());
+	GLboolean blendEnabled = glIsEnabled(GL_BLEND);
+
+	// Pixel i of the 4x4 scene is (i + 1) in every colour channel, so each copied pixel
+	// identifies its source position.
+	std::array<uint32_t, 16> pixels;
+	for (int i = 0; i < 16; ++i)
+		pixels[i] = 0xff000000 | ((i + 1) * 0x010101);
+	gUnmanagedSurface scene(4, 4, 32);
+	scene.stride = 4 * sizeof(uint32_t);
+	scene.data = pixels.data();
+	assert(renderer.createScene(scene));
+	assert(renderer.resetScene(scene));
+
+	GLuint whole = 0;
+	assert(renderer.captureSceneCopy(whole));
+	const auto wholeRgba = readTextureSized(whole, 4, 4);
+
+	// The window is the 2x2 rectangle at (1,1). Its texture must equal that block of the
+	// full copy, which fixes the row order of the partial capture.
+	std::vector<uint8_t> expected;
+	for (int row = 1; row < 3; ++row)
+		for (int column = 1; column < 3; ++column)
+			for (int channel = 0; channel < 4; ++channel)
+				expected.push_back(wholeRgba[(row * 4 + column) * 4 + channel]);
+
+	GLuint window = 0;
+	assert(!captureCompactWindow(renderer, eRect(1, 1, 2, 2), 2, window));
+	assert(window == 0);
+	assert(!captureCompactWindow(renderer, eRect(3, 3, 2, 2), 17, window));
+	assert(window == 0);
+	assert(captureCompactWindow(renderer, eRect(1, 1, 2, 2), 17, window));
+	assert(window != 0);
+	assert(readTextureSized(window, 2, 2) == expected);
+
+	assert(renderer.destroyScene());
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+	glClear(GL_COLOR_BUFFER_BIT);
+	assert(!composeCompactWindowEffect(renderer, 0, eRect(1, 1, 2, 2), 1.0f, 4, 4, 17));
+	assert(!composeCompactWindowEffect(renderer, window, eRect(1, 1, 2, 2), 1.0f, 4, 4, 2));
+
+	// Preset 17 only fades, so at progress 0 the window is invisible and at progress 1 its
+	// pixels cover the captured rectangle exactly.
+	assert(composeCompactWindowEffect(renderer, window, eRect(1, 1, 2, 2), 0.0f, 4, 4, 17));
+	checkPixel(1, 1, 0, 0, 0, 0xff);
+	glClear(GL_COLOR_BUFFER_BIT);
+	assert(composeCompactWindowEffect(renderer, window, eRect(1, 1, 2, 2), 1.0f, 4, 4, 17));
+	for (int row = 0; row < 2; ++row)
+		for (int column = 0; column < 2; ++column) {
+			const size_t offset = static_cast<size_t>(row * 2 + column) * 4;
+			checkPixel(1 + column, 1 + row, expected[offset], expected[offset + 1], expected[offset + 2],
+				expected[offset + 3]);
+		}
+	checkPixel(0, 0, 0, 0, 0, 0xff);
+	checkPixel(3, 3, 0, 0, 0, 0xff);
+
+	renderer.releaseSceneCopy(window);
+	renderer.releaseSceneCopy(whole);
+	assert(window == 0 && whole == 0);
+	if (blendEnabled)
+		glEnable(GL_BLEND);
+	else
+		glDisable(GL_BLEND);
+}
+
 void testGlyphLut(gEGLRenderer &renderer)
 {
 	// Same coverage rule as eTextPara::blit: level = byte >> 4, level 0 draws nothing.
@@ -859,6 +945,7 @@ void testEglRenderer()
 	testRoundedRect(renderer);
 	testSelectionBar(renderer);
 	testWindowEffect(renderer);
+	testCompactWindowEffect(renderer);
 	testSceneReset(renderer);
 	testGlyphLut(renderer);
 

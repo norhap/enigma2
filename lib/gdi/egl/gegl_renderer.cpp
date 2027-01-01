@@ -781,10 +781,10 @@ bool gEGLRenderer::captureFrame(const gUnmanagedSurface &surface)
 	return m_previousFrame != 0;
 }
 
-bool gEGLRenderer::copySceneTexture(GLuint &texture)
+bool gEGLRenderer::copySceneRegion(int x, int y, int width, int height, GLuint &texture)
 {
 	texture = 0;
-	if (!currentContext("copySceneTexture") || !m_sceneValid)
+	if (!currentContext("copySceneRegion") || !m_sceneValid)
 		return false;
 	bindFramebuffer(m_sceneFramebuffer);
 	GLuint copy = 0;
@@ -794,7 +794,7 @@ bool gEGLRenderer::copySceneTexture(GLuint &texture)
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-	glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, m_sceneWidth, m_sceneHeight, 0);
+	glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, x, y, width, height, 0);
 	glBindTexture(GL_TEXTURE_2D, 0);
 	const GLenum error = glGetError();
 	if (!copy || error != GL_NO_ERROR) {
@@ -804,9 +804,23 @@ bool gEGLRenderer::copySceneTexture(GLuint &texture)
 		return false;
 	}
 	recordEGLTraffic(eglTrafficStats().sceneCopyBytes, eglTrafficStats().sceneCopyOps,
-		static_cast<uint64_t>(m_sceneWidth) * m_sceneHeight * 4);
+		static_cast<uint64_t>(width) * height * 4);
 	texture = copy;
 	return true;
+}
+
+bool gEGLRenderer::copySceneTexture(GLuint &texture)
+{
+	return copySceneRegion(0, 0, m_sceneWidth, m_sceneHeight, texture);
+}
+
+bool gEGLRenderer::captureSceneRect(const eRect &rect, GLuint &texture)
+{
+	texture = 0;
+	if (!m_sceneValid || rect.empty() || rect.left() < 0 || rect.top() < 0 ||
+		rect.right() > m_sceneWidth || rect.bottom() > m_sceneHeight)
+		return false;
+	return copySceneRegion(rect.left(), rect.top(), rect.width(), rect.height(), texture);
 }
 
 bool gEGLRenderer::captureSceneFrame(const gUnmanagedSurface &surface)
