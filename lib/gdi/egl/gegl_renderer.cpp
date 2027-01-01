@@ -554,6 +554,8 @@ bool gEGLRenderer::drawGlyph(const gUnmanagedSurface &glyph, int x, int y, const
 		eWarning("[gEGLRenderer] glyph draw failed, text stays on the CPU: 0x%x", error);
 		return false;
 	}
+	recordEGLTraffic(eglTrafficStats().glyphDrawBytes, eglTrafficStats().glyphDrawOps,
+		static_cast<uint64_t>(glyph.x) * static_cast<uint64_t>(glyph.y));
 	return true;
 }
 
