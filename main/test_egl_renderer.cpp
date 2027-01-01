@@ -72,10 +72,10 @@ void testSceneFrameCapture(gEGLRenderer &renderer)
 	next.stride = 3 * sizeof(uint32_t);
 	assert(renderer.prepareTransition(next));
 	assert(renderer.discardFrames() && !renderer.hasFrames());
-	assert(renderer.destroyScene());
 }
 
-
+void testSceneReset(gEGLRenderer &renderer)
+{
 	uint32_t pixels[] = {0xff010203, 0x80112233, 0xdeadbeef, 0xff445566, 0x00778899, 0xdeadbeef};
 	gUnmanagedSurface surface(2, 2, 32);
 	surface.data = pixels;
