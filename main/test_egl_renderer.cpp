@@ -126,6 +126,45 @@ void testSceneReset(gEGLRenderer &renderer)
 	assert(renderer.destroyScene());
 }
 
+void testGlyphLut(gEGLRenderer &renderer)
+{
+	// Same coverage rule as eTextPara::blit: level = byte >> 4, level 0 draws nothing.
+	uint32_t lut[16];
+	for (int i = 0; i < 16; ++i)
+		lut[i] = 0xff000000 | (i * 0x010101);
+	uint32_t pixels[] = {0xff010203, 0xff010203, 0xff010203};
+	gUnmanagedSurface scene(3, 1, 32);
+	scene.data = pixels;
+	scene.stride = 3 * sizeof(uint32_t);
+	assert(renderer.createScene(scene));
+	assert(renderer.resetScene(scene));
+
+	uint8_t coverage[] = {0x00, 0x5f, 0xf0};
+	gUnmanagedSurface glyph(3, 1, 8);
+	glyph.data = coverage;
+	glyph.stride = 3;
+	uint32_t output[3] = {};
+	gUnmanagedSurface result(3, 1, 32);
+	result.data = output;
+	result.stride = 3 * sizeof(uint32_t);
+
+	// The clip limits the draw to the middle pixel.
+	assert(renderer.drawGlyph(glyph, 0, 0, lut, gRegion(eRect(1, 0, 1, 1))));
+	assert(renderer.readScene(result));
+	assert(output[0] == 0xff010203 && output[1] == lut[5] && output[2] == 0xff010203);
+
+	assert(renderer.drawGlyph(glyph, 0, 0, lut, gRegion(eRect(0, 0, 3, 1))));
+	assert(renderer.readScene(result));
+	assert(output[0] == 0xff010203 && output[1] == lut[5] && output[2] == lut[15]);
+
+	assert(!renderer.drawGlyph(glyph, 0, 0, nullptr, gRegion(eRect(0, 0, 3, 1))));
+	gUnmanagedSurface wrongDepth(3, 1, 32);
+	wrongDepth.data = pixels;
+	wrongDepth.stride = scene.stride;
+	assert(!renderer.drawGlyph(wrongDepth, 0, 0, lut, gRegion(eRect(0, 0, 3, 1))));
+	assert(renderer.destroyScene());
+}
+
 void testRetainedScene(gEGLRenderer &renderer)
 {
 	uint32_t sourcePixels[8] = {
@@ -559,6 +598,7 @@ void testEglRenderer()
 	testRetainedScene(renderer);
 	testSceneFrameCapture(renderer);
 	testSceneReset(renderer);
+	testGlyphLut(renderer);
 
 	std::vector<uint8_t> largePixels(512 * 513, 42);
 	gUnmanagedSurface large(512, 513, 8);
