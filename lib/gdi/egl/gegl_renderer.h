@@ -34,6 +34,8 @@ class gEGLRenderer
 	bool onOwnerThread(const char *operation) const;
 	bool currentContext(const char *operation) const;
 	void bindFramebuffer(GLuint framebuffer);
+	// Scene operations leave the scene framebuffer bound; screen draws must call this first.
+	void bindScreen();
 
 public:
 	gEGLRenderer() = default;

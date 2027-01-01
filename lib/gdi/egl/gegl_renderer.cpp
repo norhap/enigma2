@@ -139,6 +139,7 @@ bool gEGLRenderer::drawSurface(const gUnmanagedSurface &surface, float x, float 
 	if (!texture)
 		return false;
 	const bool luma = surface.bpp == 8 && !surface.clut.data;
+	bindScreen();
 	const bool drawn = m_shader.drawTexture(x, y, width, height, texture, 1, 0, 0, 0, 0, 1, 1,
 		gTextureShader::alphaTestOff, luma);
 	if (!cached) {
@@ -158,6 +159,12 @@ void gEGLRenderer::bindFramebuffer(GLuint framebuffer)
 		return;
 	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
 	m_boundFramebuffer = framebuffer;
+}
+
+void gEGLRenderer::bindScreen()
+{
+	bindFramebuffer(0);
+	glViewport(0, 0, m_outputWidth, m_outputHeight);
 }
 
 bool gEGLRenderer::createScene(const gUnmanagedSurface &surface)
@@ -238,7 +245,6 @@ bool gEGLRenderer::fillScene(const gRegion &clip, const gRGB &color)
 	GLint scissor[4] = {};
 	GLfloat clearColor[4] = {};
 	GLboolean colorMask[4] = {};
-	const GLuint previousFramebuffer = m_boundFramebuffer;
 	glGetIntegerv(GL_SCISSOR_BOX, scissor);
 	glGetFloatv(GL_COLOR_CLEAR_VALUE, clearColor);
 	glGetBooleanv(GL_COLOR_WRITEMASK, colorMask);
@@ -260,7 +266,6 @@ bool gEGLRenderer::fillScene(const gRegion &clip, const gRGB &color)
 		}
 	}
 	const GLenum error = glGetError();
-	bindFramebuffer(previousFramebuffer);
 	glScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
 	if (!scissorEnabled)
 		glDisable(GL_SCISSOR_TEST);
@@ -302,13 +307,11 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 	if (!bytes || static_cast<int64_t>(x) + source.x <= 0 ||
 		static_cast<int64_t>(y) + source.y <= 0 || x >= m_sceneWidth || y >= m_sceneHeight)
 		return true;
-	const GLuint framebuffer = m_boundFramebuffer;
-	GLint viewport[4] = {}, scissor[4] = {};
+	GLint scissor[4] = {};
 	GLint activeTexture = 0, texture0 = 0, texture1 = 0;
 	GLint blendSrcRgb = 0, blendDstRgb = 0, blendSrcAlpha = 0, blendDstAlpha = 0;
 	GLint blendEquationRgb = 0, blendEquationAlpha = 0;
 	GLboolean colorMask[4] = {};
-	glGetIntegerv(GL_VIEWPORT, viewport);
 	glGetIntegerv(GL_SCISSOR_BOX, scissor);
 	glGetBooleanv(GL_COLOR_WRITEMASK, colorMask);
 	const bool scissorEnabled = glIsEnabled(GL_SCISSOR_TEST);
@@ -403,8 +406,6 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 		}
 	}
 	m_shader.setResolution(m_outputWidth, m_outputHeight);
-	bindFramebuffer(framebuffer);
-	glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
 	glScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
 	if (!scissorEnabled)
 		glDisable(GL_SCISSOR_TEST);
@@ -542,7 +543,6 @@ bool gEGLRenderer::readScene(gUnmanagedSurface &surface, const gRegion &clip)
 		eWarning("[gEGLRenderer] cannot allocate scene readback buffer");
 		return false;
 	}
-	const GLuint previousFramebuffer = m_boundFramebuffer;
 	GLint packAlignment = 0;
 	glGetIntegerv(GL_PACK_ALIGNMENT, &packAlignment);
 	if (glGetError() != GL_NO_ERROR) {
@@ -564,7 +564,6 @@ bool gEGLRenderer::readScene(gUnmanagedSurface &surface, const gRegion &clip)
 		}
 	const GLenum error = glGetError();
 	glPixelStorei(GL_PACK_ALIGNMENT, packAlignment);
-	bindFramebuffer(previousFramebuffer);
 	const GLenum restoreError = glGetError();
 	if (error != GL_NO_ERROR || restoreError != GL_NO_ERROR) {
 		m_sceneValid = false;
@@ -609,10 +608,7 @@ bool gEGLRenderer::drawScene(float x, float y, float width, float height)
 		eWarning("[gEGLRenderer] cannot draw the scene");
 		return false;
 	}
-	if (m_boundFramebuffer == m_sceneFramebuffer) {
-		eWarning("[gEGLRenderer] cannot draw a scene into itself");
-		return false;
-	}
+	bindScreen();
 	return m_shader.drawTexture(x, y, width, height, m_sceneTexture, 1, 0, 0, 0, 0, 1, 1,
 		gTextureShader::alphaTestOff, false);
 }
@@ -661,6 +657,7 @@ bool gEGLRenderer::drawTransition(float x, float y, float width, float height, f
 		eWarning("[gEGLRenderer] cannot draw the transition");
 		return false;
 	}
+	bindScreen();
 	return m_shader.drawTexture(x, y, width, height, m_nextFrame, 1, 0, 0, 0, 0, 1, 1,
 		gTextureShader::alphaTestOff, false, 0, 0, -1, -1, false,
 		progress < 1.0f ? m_previousFrame : 0, progress);
