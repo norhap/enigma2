@@ -12,6 +12,7 @@
 #undef SYNC_PAINT
 
 #include <pthread.h>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <stack>
@@ -452,6 +453,13 @@ public:
 	virtual int islocked() const { return 0; }
 	virtual bool isHardwareAccelerated() const { return false; }
 	virtual void renderGlyph(const ePoint &pos, gPixmap *glyph_mask, const gRGB &color, const gRegion *textClip = nullptr);
+	// Optional GPU path for opaque 32bpp text. lut holds the 16 coverage levels the CPU
+	// path would write. Returns false when the caller must draw the glyph on the CPU.
+	virtual bool hasGlyphLut() const { return false; }
+	virtual bool renderGlyphLut(const ePoint &pos, gPixmap *glyph_mask, const gRegion *textClip, const uint32_t *lut, bool blend)
+	{
+		return false;
+	}
 
 	virtual void enableSpinner();
 	virtual void disableSpinner();

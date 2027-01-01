@@ -40,6 +40,8 @@ class gEGLDC : public gMainDC
 	bool m_standardBlendEnabled = false;
 	bool m_exactBlendReported = false;
 	bool m_textureBatchPending = false;
+	// Cleared after the first GPU glyph failure; text then returns to the CPU path.
+	bool m_glyphLutEnabled = true;
 	gRegion m_textureDirty;
 	std::uint64_t m_textureBlitCount = 0;
 	bool m_windowFadeEnabled = false;
@@ -75,6 +77,8 @@ class gEGLDC : public gMainDC
 	void disableWindowFade();
 
 public:
+	bool hasGlyphLut() const override;
+	bool renderGlyphLut(const ePoint &pos, gPixmap *glyph_mask, const gRegion *textClip, const uint32_t *lut, bool blend) override;
 	enum class MainStartResult { selected, mainPresent, invalidState, failedStopped, cleanupPending };
 	enum class MainStopResult { stopped, invalidState, cleanupPending, unregisterPending };
 	enum class TeletextApproval { pending, approved, failed };

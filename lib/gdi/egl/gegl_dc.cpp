@@ -386,6 +386,35 @@ bool gEGLDC::syncForExternalAccess()
 	return syncTextureBatch();
 }
 
+bool gEGLDC::hasGlyphLut() const
+{
+	return m_textureSceneEnabled && m_mainRegistrationProvider && !m_presenter.usingFallback() &&
+		m_glyphLutEnabled && m_surface && m_surface->bpp == 32;
+}
+
+bool gEGLDC::renderGlyphLut(const ePoint &pos, gPixmap *glyph_mask, const gRegion *textClip, const uint32_t *lut, bool blend)
+{
+	// The CPU draws this glyph (it reads or writes the surface), so the GPU scene must be read back first.
+	if (blend || !hasGlyphLut() || !glyph_mask || !glyph_mask->surface || !textClip || !lut) {
+		syncTextureBatch();
+		return false;
+	}
+	if (!m_textureBatchPending && !m_presenter.resetScene(*m_surface, false)) {
+		m_textureSceneEnabled = false;
+		eWarning("[gEGLDC] texture scene unavailable; text continues on the CPU");
+		return false;
+	}
+	if (!m_presenter.drawGlyph(*glyph_mask->surface, pos.x(), pos.y(), lut, *textClip)) {
+		m_glyphLutEnabled = false;
+		eWarning("[gEGLDC] GLES glyph drawing failed; text continues on the CPU");
+		syncTextureBatch();
+		return false;
+	}
+	m_textureDirty |= *textClip;
+	m_textureBatchPending = true;
+	return true;
+}
+
 void gEGLDC::setResolution(int width, int height, int bpp)
 {
 	gRC *rc = gRC::getInstance();
@@ -875,7 +904,9 @@ void gEGLDC::exec(const gOpcode *opcode)
 	// A retained flush presents the GPU scene, so the CPU readback can stay pending until something
 	// reads the CPU surface. The fallback presenter reads the CPU surface, so it always syncs first.
 	const bool deferReadback = presentRetainedScene && !m_presenter.usingFallback();
-	if (!deferReadback && !syncTextureBatch()) {
+	// Text that can draw its glyphs on the GPU syncs only when a glyph needs the CPU.
+	const bool glyphText = opcode->opcode == gOpcode::renderText && hasGlyphLut();
+	if (!deferReadback && !glyphText && !syncTextureBatch()) {
 		discardOpcode(opcode);
 		return;
 	}

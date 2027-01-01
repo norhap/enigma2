@@ -125,6 +125,13 @@ bool gEGLFallbackPresenter::blitScene(const gUnmanagedSurface &source, int x, in
 	return m_presenter.blitScene(source, x, y, clip, alphaTest, blend);
 }
 
+bool gEGLFallbackPresenter::drawGlyph(const gUnmanagedSurface &glyph, int x, int y, const uint32_t *lut, const gRegion &clip)
+{
+	if (m_state != State::egl || !onOwnerThread("drawGlyph"))
+		return false;
+	return m_presenter.drawGlyph(glyph, x, y, lut, clip);
+}
+
 bool gEGLFallbackPresenter::readScene(gUnmanagedSurface &surface, const gRegion &clip)
 {
 	if (m_state != State::egl || !onOwnerThread("readScene")) {

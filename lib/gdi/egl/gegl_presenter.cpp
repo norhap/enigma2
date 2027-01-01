@@ -164,6 +164,11 @@ bool gEGLPresenter::blitScene(const gUnmanagedSurface &source, int x, int y, con
 	return prepareSceneOperation("blitScene") && m_renderer.blitScene(source, x, y, clip, alphaTest, blend);
 }
 
+bool gEGLPresenter::drawGlyph(const gUnmanagedSurface &glyph, int x, int y, const uint32_t *lut, const gRegion &clip)
+{
+	return prepareSceneOperation("drawGlyph") && m_renderer.drawGlyph(glyph, x, y, lut, clip);
+}
+
 bool gEGLPresenter::readScene(gUnmanagedSurface &surface, const gRegion &clip)
 {
 	return prepareSceneOperation("readScene") && m_renderer.readScene(surface, clip);

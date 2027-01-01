@@ -110,6 +110,7 @@ bool gEGLRenderer::init(int width, int height)
 		return false;
 	// Glyph rendering is optional: without it, text keeps using the CPU path.
 	m_textReady = m_textShader.init() && m_glyphAtlas.init();
+	m_glyphLutReady = m_textReady && m_glyphLut.init();
 	if (!m_textReady)
 		eWarning("[gEGLRenderer] GPU glyph path unavailable, text stays on the CPU");
 	m_shader.setResolution(width, height);
@@ -121,6 +122,8 @@ bool gEGLRenderer::init(int width, int height)
 	const GLenum error = glGetError();
 	if (error != GL_NO_ERROR) {
 		eWarning("[gEGLRenderer] failed to set projection: 0x%x", error);
+		m_glyphLut.release();
+		m_glyphLutReady = false;
 		m_textShader.release();
 		m_glyphAtlas.release();
 		m_textReady = false;
@@ -465,6 +468,94 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 	return true;
 }
 
+bool gEGLRenderer::drawGlyph(const gUnmanagedSurface &glyph, int x, int y, const uint32_t *lut, const gRegion &clip)
+{
+	if (!m_glyphLutReady || !currentContext("drawGlyph") || !m_sceneValid || !lut ||
+		glyph.bpp != 8 || !glyph.data || glyph.x <= 0 || glyph.y <= 0 || glyph.stride < glyph.x)
+		return false;
+	const uint8_t *data = static_cast<const uint8_t *>(glyph.data);
+	// FNV-1a over the mask so identical glyphs share one atlas entry.
+	glyph_key_t key = 1469598103934665603ULL;
+	auto mix = [&key](uint64_t value) {
+		key ^= value;
+		key *= 1099511628211ULL;
+	};
+	mix(static_cast<uint64_t>(glyph.x));
+	mix(static_cast<uint64_t>(glyph.y));
+	mix(static_cast<uint64_t>(glyph.stride));
+	for (int row = 0; row < glyph.y; ++row)
+		for (int col = 0; col < glyph.x; ++col)
+			mix(data[row * glyph.stride + col]);
+
+	glyph_uv uv;
+	if (!m_glyphAtlas.getGlyph(key, uv) &&
+		!m_glyphAtlas.addGlyph(key, glyph.x, glyph.y, glyph.stride, data, uv, true))
+		return false;
+	// The atlas may have grown or reset: upload before the UVs are used.
+	if (!syncGlyphAtlas())
+		return false;
+
+	GLint scissor[4] = {};
+	GLint activeTexture = 0, texture0 = 0;
+	GLboolean colorMask[4] = {};
+	glGetIntegerv(GL_SCISSOR_BOX, scissor);
+	glGetBooleanv(GL_COLOR_WRITEMASK, colorMask);
+	glGetIntegerv(GL_ACTIVE_TEXTURE, &activeTexture);
+	glActiveTexture(GL_TEXTURE0);
+	glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture0);
+	const bool scissorEnabled = glIsEnabled(GL_SCISSOR_TEST);
+	const bool blendEnabled = glIsEnabled(GL_BLEND);
+	if (glGetError() != GL_NO_ERROR) {
+		glActiveTexture(activeTexture);
+		eWarning("[gEGLRenderer] cannot save GL state for glyph draw");
+		return false;
+	}
+
+	float lutFloats[16 * 4];
+	for (int i = 0; i < 16; ++i) {
+		// gRGB layout: b in bits 0..7, g in 8..15, r in 16..23, alpha in 24..31.
+		lutFloats[i * 4 + 0] = ((lut[i] >> 16) & 0xFF) / 255.0f;
+		lutFloats[i * 4 + 1] = ((lut[i] >> 8) & 0xFF) / 255.0f;
+		lutFloats[i * 4 + 2] = (lut[i] & 0xFF) / 255.0f;
+		lutFloats[i * 4 + 3] = ((lut[i] >> 24) & 0xFF) / 255.0f;
+	}
+
+	bindFramebuffer(m_sceneFramebuffer);
+	glViewport(0, 0, m_sceneWidth, m_sceneHeight);
+	glEnable(GL_SCISSOR_TEST);
+	glDisable(GL_BLEND);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	glBindTexture(GL_TEXTURE_2D, m_glyphTexture);
+	m_glyphLut.setFramebufferResolution(m_sceneWidth, m_sceneHeight);
+	m_glyphLut.setLut(lutFloats);
+	bool success = glGetError() == GL_NO_ERROR;
+	for (const eRect &rect : clip.rects) {
+		if (!success)
+			break;
+		if (rect.empty())
+			continue;
+		glScissor(rect.left(), rect.top(), rect.width(), rect.height());
+		m_glyphLut.drawGlyph(static_cast<float>(x), static_cast<float>(y), uv);
+		success = glGetError() == GL_NO_ERROR;
+	}
+
+	glScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
+	if (!scissorEnabled)
+		glDisable(GL_SCISSOR_TEST);
+	if (blendEnabled)
+		glEnable(GL_BLEND);
+	glColorMask(colorMask[0], colorMask[1], colorMask[2], colorMask[3]);
+	glBindTexture(GL_TEXTURE_2D, texture0);
+	glActiveTexture(activeTexture);
+	const GLenum error = glGetError();
+	if (!success || error != GL_NO_ERROR) {
+		m_glyphLutReady = false;
+		eWarning("[gEGLRenderer] glyph draw failed, text stays on the CPU: 0x%x", error);
+		return false;
+	}
+	return true;
+}
+
 bool gEGLRenderer::updateScene(const gUnmanagedSurface &surface, const gRegion &clip)
 {
 	if (!currentContext("updateScene") || !m_sceneValid || !validSceneSurface(surface) ||
@@ -726,6 +817,8 @@ bool gEGLRenderer::release()
 		glDeleteTextures(1, &m_glyphTexture);
 	m_glyphTexture = 0;
 	m_uploadedAtlas = nullptr;
+	m_glyphLut.release();
+	m_glyphLutReady = false;
 	m_textShader.release();
 	m_glyphAtlas.release();
 	m_textReady = false;
@@ -746,6 +839,8 @@ bool gEGLRenderer::contextLost()
 		return false;
 	m_cache.contextLost();
 	// The CPU atlas survives; only the GL objects are forgotten and re-uploaded.
+	m_glyphLut.release(false);
+	m_glyphLutReady = false;
 	m_textShader.release(false);
 	m_glyphTexture = 0;
 	m_uploadedAtlas = nullptr;

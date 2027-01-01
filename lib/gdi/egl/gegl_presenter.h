@@ -66,6 +66,8 @@ public:
 	bool supportsExactBlend();
 	bool blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip,
 		bool alphaTest = false, gEGLBlendMode blend = gEGLBlendMode::none);
+	// Draw one 8bpp glyph mask through the 16-level LUT into the retained scene.
+	bool drawGlyph(const gUnmanagedSurface &glyph, int x, int y, const uint32_t *lut, const gRegion &clip);
 	bool readScene(gUnmanagedSurface &surface, const gRegion &clip);
 	bool presentScene();
 	// Capture the surface currently on screen, then fade from it to another

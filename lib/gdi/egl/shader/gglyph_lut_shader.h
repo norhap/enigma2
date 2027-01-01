@@ -36,7 +36,8 @@ public:
 	void release(bool contextCurrent = true);
 	void bind();
 
-	void setResolution(float width, float height);
+	// Scene framebuffer uses rows in the same order as the CPU surface (no Y flip).
+	void setFramebufferResolution(float width, float height);
 	// lut holds 16 RGBA entries, one per coverage level (index 0 is unused).
 	void setLut(const float* lut);
 	void drawGlyph(float x, float y, const glyph_uv& uv);

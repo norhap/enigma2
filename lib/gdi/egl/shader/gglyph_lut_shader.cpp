@@ -274,13 +274,13 @@ bool gGlyphLutShader::ensureVboCapacity(size_t bytes)
 	return true;
 }
 
-void gGlyphLutShader::setResolution(float width, float height)
+void gGlyphLutShader::setFramebufferResolution(float width, float height)
 {
 	checkError("before glyph LUT projection");
 	bind();
 	float ortho[16] = {
 		2.0f / width,  0.0f,           0.0f,  0.0f,
-		0.0f,         -2.0f / height,  0.0f,  0.0f,
+		0.0f,          2.0f / height,  0.0f,  0.0f,
 		0.0f,          0.0f,          -1.0f,  0.0f,
 		-1.0f,         1.0f,           0.0f,  1.0f
 	};
