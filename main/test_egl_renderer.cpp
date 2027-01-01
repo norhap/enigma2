@@ -2,6 +2,7 @@
 #include <lib/gdi/egl/gscene_readback.h>
 #include <lib/gdi/region.h>
 
+#include <array>
 #include <cassert>
 #include <cstdint>
 #include <limits>
@@ -124,6 +125,73 @@ void testSceneReset(gEGLRenderer &renderer)
 	assert(renderer.resetScene(resized));
 	assert(!renderer.readScene(result));
 	assert(renderer.destroyScene());
+}
+
+static std::array<uint8_t, 8> readBoundFramebuffer()
+{
+	std::array<uint8_t, 8> pixels{};
+	glReadPixels(0, 0, 2, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+	assert(glGetError() == GL_NO_ERROR);
+	return pixels;
+}
+
+static std::array<uint8_t, 8> readTextureRgba(GLuint texture)
+{
+	GLint previous = 0;
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previous);
+	GLuint framebuffer = 0;
+	glGenFramebuffers(1, &framebuffer);
+	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+	assert(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+	const auto pixels = readBoundFramebuffer();
+	glBindFramebuffer(GL_FRAMEBUFFER, previous);
+	glDeleteFramebuffers(1, &framebuffer);
+	return pixels;
+}
+
+// Scene contents as RGBA bytes, the same layout glReadPixels returns for a texture.
+static std::array<uint8_t, 8> sceneRgba(gEGLRenderer &renderer)
+{
+	uint32_t output[2] = {};
+	gUnmanagedSurface result(2, 1, 32);
+	result.data = output;
+	result.stride = 2 * sizeof(uint32_t);
+	assert(renderer.readScene(result));
+	std::array<uint8_t, 8> rgba{};
+	for (int i = 0; i < 2; ++i) {
+		rgba[i * 4 + 0] = (output[i] >> 16) & 0xff;
+		rgba[i * 4 + 1] = (output[i] >> 8) & 0xff;
+		rgba[i * 4 + 2] = output[i] & 0xff;
+		rgba[i * 4 + 3] = output[i] >> 24;
+	}
+	return rgba;
+}
+
+void testRetainedSceneCopy(gEGLRenderer &renderer)
+{
+	// testSceneFrameCapture leaves its scene alive, so start from a clean renderer.
+	assert(renderer.destroyScene());
+	uint32_t pixels[] = {0xff010203, 0xff040506};
+	gUnmanagedSurface scene(2, 1, 32);
+	scene.data = pixels;
+	scene.stride = 2 * sizeof(uint32_t);
+	assert(renderer.createScene(scene));
+	assert(renderer.resetScene(scene));
+	const auto expected = sceneRgba(renderer);
+
+	GLuint copy = 0;
+	assert(renderer.captureSceneCopy(copy));
+	assert(copy != 0);
+	assert(readTextureRgba(copy) == expected);
+
+	// Changing the live scene must leave the retained copy untouched.
+	assert(renderer.fillScene(gRegion(eRect(0, 0, 2, 1)), gRGB(0x20, 0x30, 0x40, 0x30)));
+	assert(sceneRgba(renderer) != expected);
+	assert(readTextureRgba(copy) == expected);
+
+	renderer.releaseSceneCopy(copy);
+	assert(copy == 0);
 }
 
 void testGlyphLut(gEGLRenderer &renderer)
@@ -597,6 +665,7 @@ void testEglRenderer()
 
 	testRetainedScene(renderer);
 	testSceneFrameCapture(renderer);
+	testRetainedSceneCopy(renderer);
 	testSceneReset(renderer);
 	testGlyphLut(renderer);
 

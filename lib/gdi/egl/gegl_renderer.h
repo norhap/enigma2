@@ -47,6 +47,8 @@ class gEGLRenderer
 	void bindFramebuffer(GLuint framebuffer);
 	// Scene operations leave the scene framebuffer bound; screen draws must call this first.
 	void bindScreen();
+	// Copies the current scene into a new texture; texture is 0 on failure.
+	bool copySceneTexture(GLuint &texture);
 
 public:
 	gEGLRenderer() = default;
@@ -87,6 +89,10 @@ public:
 	// Copy the retained GPU scene as the start of a transition, without a CPU upload.
 	// Requires a scene of the same size as the surface.
 	bool captureSceneFrame(const gUnmanagedSurface &surface);
+	// Copy the retained scene into a texture owned by the caller; texture is 0 on failure.
+	// Release it with releaseSceneCopy before the context is destroyed.
+	bool captureSceneCopy(GLuint &texture);
+	void releaseSceneCopy(GLuint &texture);
 	// Upload queued glyph masks to the GPU atlas. Dirty rectangles only; a new
 	// atlas pixmap is uploaded in full. Does not draw anything.
 	bool syncGlyphAtlas();
