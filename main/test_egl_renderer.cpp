@@ -1,6 +1,7 @@
 #include <lib/gdi/egl/gegl_renderer.h>
 #include <lib/gdi/egl/ganimationeffects.h>
 #include <lib/gdi/egl/ganimationstyles.h>
+#include <lib/gdi/egl/gselectionmotion.h>
 #include <lib/gdi/egl/gscene_readback.h>
 #include <lib/gdi/region.h>
 
@@ -399,6 +400,58 @@ static std::vector<uint8_t> readTextureSized(GLuint texture, int width, int heig
 	glBindFramebuffer(GL_FRAMEBUFFER, previous);
 	glDeleteFramebuffers(1, &framebuffer);
 	return pixels;
+}
+
+void testSelectionMotion()
+{
+	gSelectionMotion::setSpeed(15);
+	assert(gSelectionMotion::rowDurationMs() == 105);
+	assert(gSelectionMotion::durationMs(40, 40) == 105);
+	assert(gSelectionMotion::durationMs(400, 40) == 150);
+	assert(gSelectionMotion::durationMs(1, 40) == 60);
+
+	// A single key press glides one row at the distance-scaled speed.
+	gSelectionMotionSpec glide;
+	glide.from = eRect(0, 0, 100, 40);
+	glide.to = eRect(0, 40, 100, 40);
+	gSelectionMotion motion;
+	motion.start(glide, 1000);
+	assert(motion.moving().y() == 0 && !motion.reached());
+	unsigned long long now = 1000;
+	int frames = 0;
+	while (!motion.reached() && frames < 10) {
+		now += 16000;
+		motion.advance(now);
+		++frames;
+	}
+	assert(motion.reached() && frames < 10);
+	assert(motion.moving().x() == 0 && motion.moving().y() == 40);
+
+	// A repeat that is more than two rows behind snaps to the target.
+	gSelectionMotionSpec repeat = glide;
+	repeat.to = eRect(0, 200, 100, 40);
+	repeat.key_presses = 5;
+	gSelectionMotion snapped;
+	snapped.start(repeat, 1000);
+	assert(snapped.moving().y() == 200);
+	assert(snapped.advance(1000).reached);
+
+	// A retarget while moving keeps the bar on its way, and it still reaches the new row.
+	gSelectionMotion retargeted;
+	retargeted.start(glide, 1000);
+	retargeted.advance(1016000);
+	assert(!retargeted.reached() && retargeted.moving().y() > 0 && retargeted.moving().y() < 40);
+	gSelectionMotionSpec next = glide;
+	next.from = eRect(0, 40, 100, 40);
+	next.to = eRect(0, 80, 100, 40);
+	next.key_presses = 1;
+	next.press_us = 2000000;
+	next.previous_press_us = 1950000;
+	retargeted.retarget(next, 1032000);
+	assert(retargeted.velocity() > 0.0f);
+	for (int i = 0; i < 30 && !retargeted.reached(); ++i)
+		retargeted.advance(1032000 + 16000ULL * (i + 1));
+	assert(retargeted.reached() && retargeted.moving().y() == 80);
 }
 
 void testCompactWindowEffect(gEGLRenderer &renderer)
@@ -944,6 +997,7 @@ void testEglRenderer()
 	testRetainedRect(renderer);
 	testRoundedRect(renderer);
 	testSelectionBar(renderer);
+	testSelectionMotion();
 	testWindowEffect(renderer);
 	testCompactWindowEffect(renderer);
 	testSceneReset(renderer);
