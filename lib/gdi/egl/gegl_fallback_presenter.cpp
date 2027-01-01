@@ -164,6 +164,11 @@ bool gEGLFallbackPresenter::captureFrame(const gUnmanagedSurface &surface)
 	return m_state == State::egl && onOwnerThread("captureFrame") && m_presenter.captureFrame(surface);
 }
 
+bool gEGLFallbackPresenter::captureSceneFrame(const gUnmanagedSurface &surface)
+{
+	return m_state == State::egl && onOwnerThread("captureSceneFrame") && m_presenter.captureSceneFrame(surface);
+}
+
 bool gEGLFallbackPresenter::presentFade(const gUnmanagedSurface &surface, std::chrono::milliseconds duration)
 {
 	return m_state == State::egl && onOwnerThread("presentFade") && m_presenter.presentFade(surface, duration);
