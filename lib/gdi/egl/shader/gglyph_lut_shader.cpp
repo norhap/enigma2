@@ -280,7 +280,7 @@ void gGlyphLutShader::setFramebufferResolution(float width, float height)
 	bind();
 	float ortho[16] = {
 		2.0f / width,  0.0f,           0.0f,  0.0f,
-		0.0f,          2.0f / height,  0.0f,  0.0f,
+		0.0f,         -2.0f / height,  0.0f,  0.0f,
 		0.0f,          0.0f,          -1.0f,  0.0f,
 		-1.0f,         1.0f,           0.0f,  1.0f
 	};
