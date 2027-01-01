@@ -48,8 +48,34 @@ void testCompactSceneReadback()
 	assert(!compactSceneReadback(overByteLimit, (2048 * 2048 - 1025 * 256) * 4, bounds));
 }
 
-void testSceneReset(gEGLRenderer &renderer)
+void testSceneFrameCapture(gEGLRenderer &renderer)
 {
+	uint32_t sourcePixels[6] = {0xff010203, 0xff112233, 0xff445566, 0xff778899, 0xffaabbcc, 0xffddeeff};
+	gUnmanagedSurface source(3, 2, 32);
+	source.data = sourcePixels;
+	source.stride = 3 * sizeof(uint32_t);
+	assert(!renderer.captureSceneFrame(source));
+	assert(renderer.createScene(source));
+
+	gUnmanagedSurface wrongSize(2, 2, 32);
+	wrongSize.data = sourcePixels;
+	wrongSize.stride = 2 * sizeof(uint32_t);
+	assert(!renderer.captureSceneFrame(wrongSize));
+	assert(!renderer.hasFrames());
+
+	// The start of a transition comes from the retained scene, so the CPU surface is not needed.
+	assert(renderer.captureSceneFrame(source));
+	assert(renderer.hasFrames());
+	uint32_t nextPixels[6] = {0xff000000, 0xff000000, 0xff000000, 0xff000000, 0xff000000, 0xff000000};
+	gUnmanagedSurface next(3, 2, 32);
+	next.data = nextPixels;
+	next.stride = 3 * sizeof(uint32_t);
+	assert(renderer.prepareTransition(next));
+	assert(renderer.discardFrames() && !renderer.hasFrames());
+	assert(renderer.destroyScene());
+}
+
+
 	uint32_t pixels[] = {0xff010203, 0x80112233, 0xdeadbeef, 0xff445566, 0x00778899, 0xdeadbeef};
 	gUnmanagedSurface surface(2, 2, 32);
 	surface.data = pixels;
@@ -531,6 +557,7 @@ void testEglRenderer()
 	assert(boundTexture() == 0);
 
 	testRetainedScene(renderer);
+	testSceneFrameCapture(renderer);
 	testSceneReset(renderer);
 
 	std::vector<uint8_t> largePixels(512 * 513, 42);

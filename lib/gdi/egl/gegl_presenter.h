@@ -73,6 +73,7 @@ public:
 	// final swaps, and always discards the capture. It returns true only once
 	// the new surface has been presented exactly; otherwise call present().
 	bool captureFrame(const gUnmanagedSurface &surface);
+	bool captureSceneFrame(const gUnmanagedSurface &surface);
 	bool presentFade(const gUnmanagedSurface &surface, std::chrono::milliseconds duration);
 	bool discardFrames();
 	// Single steps of a fade, with progress from 0 to 1.

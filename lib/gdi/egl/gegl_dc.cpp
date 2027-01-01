@@ -313,6 +313,12 @@ void gEGLDC::scheduleWindowFade()
 {
 	if (!m_windowFadeEnabled || m_windowFadePending || !m_surfacePresented || m_presenter.usingFallback())
 		return;
+	// While a GPU batch is pending, the retained scene already holds the current frame.
+	// Copying it avoids reading the whole screen back to the CPU before the fade.
+	if (m_textureBatchPending && m_presenter.captureSceneFrame(*m_surface)) {
+		m_windowFadePending = true;
+		return;
+	}
 	// The fade snapshot is taken from the CPU surface, so pending GPU blits must be read back first.
 	if (!syncTextureBatch())
 		return;

@@ -70,6 +70,9 @@ public:
 	// Upload the start and end of a transition once each. Both must be 32-bit
 	// but may differ in size; each one fills the destination rectangle.
 	bool captureFrame(const gUnmanagedSurface &surface);
+	// Copy the retained GPU scene as the start of a transition, without a CPU upload.
+	// Requires a scene of the same size as the surface.
+	bool captureSceneFrame(const gUnmanagedSurface &surface);
 	bool prepareTransition(const gUnmanagedSurface &surface);
 	// Mix both frames into straight alpha; the caller must disable blending.
 	// A progress of 1 draws only the new frame, exactly like drawSurface.
