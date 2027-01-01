@@ -53,6 +53,8 @@ class gEGLRenderer
 	void bindScreen();
 	// Copies the current scene into a new texture; texture is 0 on failure.
 	bool copySceneTexture(GLuint &texture);
+	// Copies a rectangle of the scene in the same orientation as copySceneTexture.
+	bool copySceneRegion(int x, int y, int width, int height, GLuint &texture);
 
 public:
 	gEGLRenderer() = default;
@@ -104,6 +106,9 @@ public:
 	// Copy the retained scene into a texture owned by the caller; texture is 0 on failure.
 	// Release it with releaseSceneCopy before the context is destroyed.
 	bool captureSceneCopy(GLuint &texture);
+	// Copy only a rectangle of the retained scene, with the same row order as captureSceneCopy.
+	// The texture is rect.width() by rect.height(); texture is 0 on failure.
+	bool captureSceneRect(const eRect &rect, GLuint &texture);
 	void releaseSceneCopy(GLuint &texture);
 	// Upload queued glyph masks to the GPU atlas. Dirty rectangles only; a new
 	// atlas pixmap is uploaded in full. Does not draw anything.

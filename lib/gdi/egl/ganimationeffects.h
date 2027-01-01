@@ -21,7 +21,8 @@ bool composeSelectionBar(gEGLRenderer &renderer, const gSelectionBarStyle &style
 	int width, int height, const eRect &from, const eRect &to, float progress);
 
 // Destination rectangle and alpha of a window animation preset at a progress in [0, 1].
-// Follows the geometry of the OpenATV window effect without compact snapshots.
+// Follows the geometry of the OpenATV window effect. Compact presets use the same
+// geometry with captureCompactWindow.
 struct gWindowEffectRect {
 	eRect dest;
 	float alpha = 0.0f;
@@ -37,5 +38,16 @@ bool windowEffectRect(const eRect &source, float progress, int screen_w, int scr
 // already show the scene below the window.
 bool composeWindowEffect(gEGLRenderer &renderer, GLuint texture, int width, int height, const eRect &source,
 	float progress, int animation);
+
+// Compact window effect: only the window rectangle is copied from the scene, on the GPU,
+// instead of the whole scene. Valid for compact presets (windowAnimationIsCompact) only.
+// Returns false for any other preset, or when the source is not inside the scene.
+bool captureCompactWindow(gEGLRenderer &renderer, const eRect &source, int animation, GLuint &texture);
+
+// Draws a window captured by captureCompactWindow with the preset's geometry and alpha.
+// source is the window rectangle in screen coordinates; screen_w and screen_h are the
+// size of the screen. The screen must already show the scene below the window.
+bool composeCompactWindowEffect(gEGLRenderer &renderer, GLuint texture, const eRect &source, float progress,
+	int screen_w, int screen_h, int animation);
 
 #endif

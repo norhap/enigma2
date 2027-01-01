@@ -113,3 +113,32 @@ bool composeWindowEffect(gEGLRenderer &renderer, GLuint texture, int width, int 
 	glDisable(GL_BLEND);
 	return drawn;
 }
+
+bool captureCompactWindow(gEGLRenderer &renderer, const eRect &source, int animation, GLuint &texture)
+{
+	texture = 0;
+	if (!windowAnimationIsCompact(animation) || windowAnimationIsStriped(animation))
+		return false;
+	return renderer.captureSceneRect(source, texture);
+}
+
+bool composeCompactWindowEffect(gEGLRenderer &renderer, GLuint texture, const eRect &source, float progress,
+	int screen_w, int screen_h, int animation)
+{
+	if (!texture || !windowAnimationIsCompact(animation) || source.empty())
+		return false;
+	gWindowEffectRect rect;
+	if (!windowEffectRect(source, progress, screen_w, screen_h, animation, rect))
+		return false;
+
+	// The texture holds only the window, so its source rectangle is the whole texture.
+	const int width = source.width();
+	const int height = source.height();
+	glEnable(GL_BLEND);
+	glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+	const bool drawn = renderer.drawRetainedRect(texture, width, height, rect.dest, eRect(0, 0, width, height),
+		rect.alpha);
+	glDisable(GL_BLEND);
+	return drawn;
+}
+
