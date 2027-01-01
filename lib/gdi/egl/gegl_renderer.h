@@ -4,6 +4,7 @@
 #include <lib/gdi/egl/gtexture_cache.h>
 #include <lib/gdi/egl/shader/gtexture_shader.h>
 #include <lib/gdi/egl/shader/gtext_shader.h>
+#include <lib/gdi/egl/shader/gglyph_lut_shader.h>
 #include <lib/gdi/gfont_atlas.h>
 #include <thread>
 
@@ -25,6 +26,8 @@ class gEGLRenderer
 	ePtr<gPixmap> m_uploadedAtlas;
 	GLuint m_glyphTexture = 0;
 	bool m_textReady = false;
+	gGlyphLutShader m_glyphLut;
+	bool m_glyphLutReady = false;
 	EGLContext m_context = EGL_NO_CONTEXT;
 	std::thread::id m_owner;
 	GLuint m_sceneTexture = 0;
@@ -69,6 +72,9 @@ public:
 	bool supportsExactBlend();
 	bool blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip,
 		bool alphaTest = false, gEGLBlendMode blend = gEGLBlendMode::none);
+	// Draw an 8bpp glyph mask into the scene with the 16-level coverage LUT (uint32 ARGB
+	// entries, as written by eTextPara::blit). Needs the scene; the CPU surface is not touched.
+	bool drawGlyph(const gUnmanagedSurface &glyph, int x, int y, const uint32_t *lut, const gRegion &clip);
 	// Copy only the indicated regions between the CPU surface and GPU scene.
 	bool updateScene(const gUnmanagedSurface &surface, const gRegion &clip);
 	bool readScene(gUnmanagedSurface &surface, const gRegion &clip);

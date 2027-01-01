@@ -1128,6 +1128,9 @@ void eTextPara::blit(gDC &dc, const ePoint &offset, const gRGB &cbackground, con
 	dc.getPixmap(target);
 	gUnmanagedSurface *surface = target->surface;
 	const bool hardware = dc.isHardwareAccelerated();
+	// Opaque and blended 32bpp text may go to the GPU glyph LUT. The CPU tables below
+	// remain the fallback for every glyph that renderGlyphLut declines.
+	const bool glyphLut = !hardware && surface->bpp == 32 && dc.hasGlyphLut();
 	gRGB currentforeground = foreground;
 	const gRGB background = (m_blend && surface->bpp == 32 && !marked) ? gRGB(currentforeground.r, currentforeground.g, currentforeground.b, 200) : cbackground;
 
@@ -1304,21 +1307,28 @@ void eTextPara::blit(gDC &dc, const ePoint &offset, const gRGB &cbackground, con
 			}
 		}
 
+		gUnmanagedSurface glyphSurface;
+		glyphSurface.x = sxbase;
+		glyphSurface.y = sybase;
+		glyphSurface.bpp = 8;
+		glyphSurface.bypp = 1;
+		glyphSurface.stride = pitch;
+		glyphSurface.data = sbase;
+
 		if (hardware)
 		{
-			gUnmanagedSurface glyphSurface;
-			glyphSurface.x = sxbase;
-			glyphSurface.y = sybase;
-			glyphSurface.bpp = 8;
-			glyphSurface.bypp = 1;
-			glyphSurface.stride = pitch;
-			glyphSurface.data = sbase;
-
 			// The glyph mask is borrowed and must be consumed during this call.
 			gPixmap glyphMask(&glyphSurface);
 			const gRGB glyphColor = (i->flags & GS_INVERT) ? background : currentforeground;
 			dc.renderGlyph(ePoint(rxbase, rybase), &glyphMask, glyphColor, &clip);
 			continue;
+		}
+		if (glyphLut)
+		{
+			// Returns false when the CPU must draw this glyph (blend, or GPU text unavailable).
+			gPixmap glyphMask(&glyphSurface);
+			if (dc.renderGlyphLut(ePoint(rxbase, rybase), &glyphMask, &clip, lookup32, opcode == 4))
+				continue;
 		}
 
 		dbase = (__u8*)(surface->data)+buffer_stride*rybase+rxbase*surface->bypp;

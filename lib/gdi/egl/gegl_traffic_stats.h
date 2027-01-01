@@ -12,6 +12,7 @@ struct gEGLTrafficStats {
 	std::atomic<uint64_t> sceneReadBytes{0}, sceneReadOps{0};
 	std::atomic<uint64_t> textureUploadBytes{0}, textureUploadOps{0};
 	std::atomic<uint64_t> sceneCopyBytes{0}, sceneCopyOps{0};
+	std::atomic<uint64_t> glyphDrawBytes{0}, glyphDrawOps{0};
 	std::atomic<uint64_t> flushes{0};
 };
 
@@ -47,7 +48,8 @@ inline void dumpEGLTrafficStats()
 	if (s.flushes.fetch_add(1, std::memory_order_relaxed) % 300 != 299)
 		return;
 	eDebug("[gEGLTraffic] GPU<-CPU scene upload %llu ops %llu bytes, readback %llu ops %llu bytes, "
-		"texture upload %llu ops %llu bytes; GPU->GPU scene copy %llu ops %llu bytes",
+		"texture upload %llu ops %llu bytes; GPU->GPU scene copy %llu ops %llu bytes; "
+		"GPU glyph draws %llu ops %llu pixels",
 		static_cast<unsigned long long>(s.sceneUploadOps.load()),
 		static_cast<unsigned long long>(s.sceneUploadBytes.load()),
 		static_cast<unsigned long long>(s.sceneReadOps.load()),
@@ -55,5 +57,7 @@ inline void dumpEGLTrafficStats()
 		static_cast<unsigned long long>(s.textureUploadOps.load()),
 		static_cast<unsigned long long>(s.textureUploadBytes.load()),
 		static_cast<unsigned long long>(s.sceneCopyOps.load()),
-		static_cast<unsigned long long>(s.sceneCopyBytes.load()));
+		static_cast<unsigned long long>(s.sceneCopyBytes.load()),
+		static_cast<unsigned long long>(s.glyphDrawOps.load()),
+		static_cast<unsigned long long>(s.glyphDrawBytes.load()));
 }

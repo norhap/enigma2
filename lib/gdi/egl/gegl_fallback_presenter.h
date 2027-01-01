@@ -44,6 +44,7 @@ public:
 	bool supportsExactBlend();
 	bool blitScene(const gUnmanagedSurface &source, int x, int y, const gRegion &clip,
 		bool alphaTest = false, gEGLBlendMode blend = gEGLBlendMode::none);
+	bool drawGlyph(const gUnmanagedSurface &glyph, int x, int y, const uint32_t *lut, const gRegion &clip);
 	bool readScene(gUnmanagedSurface &surface, const gRegion &clip);
 	bool fillSurface(gUnmanagedSurface &surface, const gRegion &clip, const gRGB &color);
 	// A failed fade does not start a handover; call present() afterwards.

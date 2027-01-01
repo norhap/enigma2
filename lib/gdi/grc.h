@@ -12,6 +12,7 @@
 #undef SYNC_PAINT
 
 #include <pthread.h>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <stack>
@@ -457,6 +458,12 @@ public:
 	virtual void disableSpinner();
 	virtual void incrementSpinner();
 	virtual void setSpinner(eRect pos, ePtr<gPixmap> *pic, int len);
+
+	// Optional GPU path for opaque 32bpp text. lut holds the 16 coverage levels the CPU
+	// path would write. Returns false when the caller must draw the glyph on the CPU.
+	// Kept after the existing virtuals so their vtable slots do not move (ABI).
+	virtual bool hasGlyphLut() const { return false; }
+	virtual bool renderGlyphLut(const ePoint &, gPixmap *, const gRegion *, const uint32_t *, bool) { return false; }
 };
 
 #endif
