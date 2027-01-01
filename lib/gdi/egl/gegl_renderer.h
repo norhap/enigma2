@@ -5,6 +5,7 @@
 #include <lib/gdi/egl/shader/gtexture_shader.h>
 #include <lib/gdi/egl/shader/gtext_shader.h>
 #include <lib/gdi/egl/shader/gglyph_lut_shader.h>
+#include <lib/gdi/erect.h>
 #include <lib/gdi/gfont_atlas.h>
 #include <thread>
 
@@ -82,6 +83,11 @@ public:
 	bool readScene(gUnmanagedSurface &surface, const gRegion &clip);
 	bool readScene(gUnmanagedSurface &surface);
 	bool drawScene(float x, float y, float width, float height);
+	// Draw the source rectangle of a retained copy (see captureSceneCopy) onto the screen.
+	// Texture coordinates follow the scene convention: row zero is the top row.
+	// The caller controls blending and clipping.
+	bool drawRetainedRect(GLuint texture, int textureWidth, int textureHeight, const eRect &dest,
+		const eRect &source, float alpha);
 	bool destroyScene();
 	// Upload the start and end of a transition once each. Both must be 32-bit
 	// but may differ in size; each one fills the destination rectangle.

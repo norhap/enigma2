@@ -194,6 +194,35 @@ void testRetainedSceneCopy(gEGLRenderer &renderer)
 	assert(copy == 0);
 }
 
+void testRetainedRect(gEGLRenderer &renderer)
+{
+	assert(renderer.destroyScene());
+	uint32_t pixels[] = {0xff010203, 0xff040506};
+	gUnmanagedSurface scene(2, 1, 32);
+	scene.data = pixels;
+	scene.stride = 2 * sizeof(uint32_t);
+	assert(renderer.createScene(scene));
+	assert(renderer.resetScene(scene));
+	GLuint copy = 0;
+	assert(renderer.captureSceneCopy(copy));
+	// The live scene changes, so the draws below can only show the retained copy.
+	assert(renderer.fillScene(gRegion(eRect(0, 0, 2, 1)), gRGB(0x20, 0x30, 0x40, 0x30)));
+
+	glDisable(GL_BLEND);
+	assert(!renderer.drawRetainedRect(0, 2, 1, eRect(8, 8, 1, 1), eRect(0, 0, 1, 1), 1.0f));
+	assert(!renderer.drawRetainedRect(copy, 2, 1, eRect(8, 8, 1, 1), eRect(2, 0, 1, 1), 1.0f));
+	assert(!renderer.drawRetainedRect(copy, 2, 1, eRect(8, 8, 0, 1), eRect(0, 0, 1, 1), 1.0f));
+	assert(renderer.drawRetainedRect(copy, 2, 1, eRect(8, 8, 1, 1), eRect(1, 0, 1, 1), 1.0f));
+	checkPixel(8, 8, 0x04, 0x05, 0x06, 0xff);
+	assert(renderer.drawRetainedRect(copy, 2, 1, eRect(8, 9, 2, 1), eRect(0, 0, 2, 1), 1.0f));
+	checkPixel(8, 9, 0x01, 0x02, 0x03, 0xff);
+	checkPixel(9, 9, 0x04, 0x05, 0x06, 0xff);
+
+	renderer.releaseSceneCopy(copy);
+	assert(copy == 0);
+	assert(renderer.destroyScene());
+}
+
 void testGlyphLut(gEGLRenderer &renderer)
 {
 	// Same coverage rule as eTextPara::blit: level = byte >> 4, level 0 draws nothing.
@@ -666,6 +695,7 @@ void testEglRenderer()
 	testRetainedScene(renderer);
 	testSceneFrameCapture(renderer);
 	testRetainedSceneCopy(renderer);
+	testRetainedRect(renderer);
 	testSceneReset(renderer);
 	testGlyphLut(renderer);
 

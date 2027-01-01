@@ -718,6 +718,22 @@ bool gEGLRenderer::drawScene(float x, float y, float width, float height)
 		gTextureShader::alphaTestOff, false);
 }
 
+bool gEGLRenderer::drawRetainedRect(GLuint texture, int textureWidth, int textureHeight, const eRect &dest,
+	const eRect &source, float alpha)
+{
+	if (!currentContext("drawRetainedRect") || !texture || textureWidth <= 0 || textureHeight <= 0 ||
+		dest.empty() || source.empty() || source.left() < 0 || source.top() < 0 ||
+		source.right() > textureWidth || source.bottom() > textureHeight || !(alpha >= 0.0f && alpha <= 1.0f)) {
+		eWarning("[gEGLRenderer] cannot draw the retained rectangle");
+		return false;
+	}
+	bindScreen();
+	return m_shader.drawTexture(dest.left(), dest.top(), dest.width(), dest.height(), texture, alpha, 0, 0,
+		static_cast<float>(source.left()) / textureWidth, static_cast<float>(source.top()) / textureHeight,
+		static_cast<float>(source.right()) / textureWidth, static_cast<float>(source.bottom()) / textureHeight,
+		gTextureShader::alphaTestOff, false);
+}
+
 bool gEGLRenderer::destroyScene()
 {
 	if (!currentContext("destroyScene"))
