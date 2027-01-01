@@ -150,6 +150,24 @@ static std::array<uint8_t, 8> readTextureRgba(GLuint texture)
 	return pixels;
 }
 
+// Scene contents as RGBA bytes, the same layout glReadPixels returns for a texture.
+static std::array<uint8_t, 8> sceneRgba(gEGLRenderer &renderer)
+{
+	uint32_t output[2] = {};
+	gUnmanagedSurface result(2, 1, 32);
+	result.data = output;
+	result.stride = 2 * sizeof(uint32_t);
+	assert(renderer.readScene(result));
+	std::array<uint8_t, 8> rgba{};
+	for (int i = 0; i < 2; ++i) {
+		rgba[i * 4 + 0] = (output[i] >> 16) & 0xff;
+		rgba[i * 4 + 1] = (output[i] >> 8) & 0xff;
+		rgba[i * 4 + 2] = output[i] & 0xff;
+		rgba[i * 4 + 3] = output[i] >> 24;
+	}
+	return rgba;
+}
+
 void testRetainedSceneCopy(gEGLRenderer &renderer)
 {
 	// testSceneFrameCapture leaves its scene alive, so start from a clean renderer.
@@ -160,8 +178,7 @@ void testRetainedSceneCopy(gEGLRenderer &renderer)
 	scene.stride = 2 * sizeof(uint32_t);
 	assert(renderer.createScene(scene));
 	assert(renderer.resetScene(scene));
-	// The scene framebuffer stays bound after scene operations.
-	const auto expected = readBoundFramebuffer();
+	const auto expected = sceneRgba(renderer);
 
 	GLuint copy = 0;
 	assert(renderer.captureSceneCopy(copy));
@@ -170,7 +187,7 @@ void testRetainedSceneCopy(gEGLRenderer &renderer)
 
 	// Changing the live scene must leave the retained copy untouched.
 	assert(renderer.fillScene(gRegion(eRect(0, 0, 2, 1)), gRGB(0x20, 0x30, 0x40, 0x30)));
-	assert(readBoundFramebuffer() != expected);
+	assert(sceneRgba(renderer) != expected);
 	assert(readTextureRgba(copy) == expected);
 
 	renderer.releaseSceneCopy(copy);
