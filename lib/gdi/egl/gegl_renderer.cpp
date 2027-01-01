@@ -109,6 +109,9 @@ bool gEGLRenderer::init(int width, int height)
 	if (!m_shader.init())
 		return false;
 	m_shader.setResolution(width, height);
+	GLint framebuffer = 0;
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
+	m_boundFramebuffer = static_cast<GLuint>(framebuffer);
 	const GLenum error = glGetError();
 	if (error != GL_NO_ERROR) {
 		eWarning("[gEGLRenderer] failed to set projection: 0x%x", error);
@@ -149,25 +152,28 @@ bool gEGLRenderer::drawSurface(const gUnmanagedSurface &surface, float x, float 
 	return drawn;
 }
 
+void gEGLRenderer::bindFramebuffer(GLuint framebuffer)
+{
+	if (m_boundFramebuffer == framebuffer)
+		return;
+	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+	m_boundFramebuffer = framebuffer;
+}
+
 bool gEGLRenderer::createScene(const gUnmanagedSurface &surface)
 {
 	if (!currentContext("createScene") || m_sceneFramebuffer || !validSceneSurface(surface)) {
 		eWarning("[gEGLRenderer] cannot create scene from this surface");
 		return false;
 	}
-	GLint previousFramebuffer = 0;
-	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previousFramebuffer);
-	if (glGetError() != GL_NO_ERROR) {
-		eWarning("[gEGLRenderer] cannot query framebuffer binding");
-		return false;
-	}
+	const GLuint previousFramebuffer = m_boundFramebuffer;
 	const GLuint texture = uploadSurfaceTexture(surface);
 	if (!texture)
 		return false;
 	GLuint framebuffer = 0;
 	glGenFramebuffers(1, &framebuffer);
 	if (framebuffer) {
-		glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+		bindFramebuffer(framebuffer);
 		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
 	}
 	const GLenum status = framebuffer ? glCheckFramebufferStatus(GL_FRAMEBUFFER) : 0;
@@ -179,7 +185,7 @@ bool gEGLRenderer::createScene(const gUnmanagedSurface &surface)
 		glGetIntegerv(GL_ALPHA_BITS, &alpha);
 	}
 	const GLenum error = glGetError();
-	glBindFramebuffer(GL_FRAMEBUFFER, previousFramebuffer);
+	bindFramebuffer(previousFramebuffer);
 	const GLenum restoreError = glGetError();
 	if (!framebuffer || status != GL_FRAMEBUFFER_COMPLETE || error != GL_NO_ERROR ||
 		restoreError != GL_NO_ERROR || red < 8 || green < 8 || blue < 8 || alpha < 8) {
@@ -229,10 +235,10 @@ bool gEGLRenderer::fillScene(const gRegion &clip, const gRGB &color)
 			return false;
 		}
 	}
-	GLint previousFramebuffer = 0, scissor[4] = {};
+	GLint scissor[4] = {};
 	GLfloat clearColor[4] = {};
 	GLboolean colorMask[4] = {};
-	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previousFramebuffer);
+	const GLuint previousFramebuffer = m_boundFramebuffer;
 	glGetIntegerv(GL_SCISSOR_BOX, scissor);
 	glGetFloatv(GL_COLOR_CLEAR_VALUE, clearColor);
 	glGetBooleanv(GL_COLOR_WRITEMASK, colorMask);
@@ -242,7 +248,7 @@ bool gEGLRenderer::fillScene(const gRegion &clip, const gRGB &color)
 		eWarning("[gEGLRenderer] cannot save GL state for scene fill");
 		return false;
 	}
-	glBindFramebuffer(GL_FRAMEBUFFER, m_sceneFramebuffer);
+	bindFramebuffer(m_sceneFramebuffer);
 	glEnable(GL_SCISSOR_TEST);
 	glDisable(GL_DITHER);
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -254,7 +260,7 @@ bool gEGLRenderer::fillScene(const gRegion &clip, const gRGB &color)
 		}
 	}
 	const GLenum error = glGetError();
-	glBindFramebuffer(GL_FRAMEBUFFER, previousFramebuffer);
+	bindFramebuffer(previousFramebuffer);
 	glScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
 	if (!scissorEnabled)
 		glDisable(GL_SCISSOR_TEST);
@@ -296,12 +302,12 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 	if (!bytes || static_cast<int64_t>(x) + source.x <= 0 ||
 		static_cast<int64_t>(y) + source.y <= 0 || x >= m_sceneWidth || y >= m_sceneHeight)
 		return true;
-	GLint framebuffer = 0, viewport[4] = {}, scissor[4] = {};
+	const GLuint framebuffer = m_boundFramebuffer;
+	GLint viewport[4] = {}, scissor[4] = {};
 	GLint activeTexture = 0, texture0 = 0, texture1 = 0;
 	GLint blendSrcRgb = 0, blendDstRgb = 0, blendSrcAlpha = 0, blendDstAlpha = 0;
 	GLint blendEquationRgb = 0, blendEquationAlpha = 0;
 	GLboolean colorMask[4] = {};
-	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
 	glGetIntegerv(GL_VIEWPORT, viewport);
 	glGetIntegerv(GL_SCISSOR_BOX, scissor);
 	glGetBooleanv(GL_COLOR_WRITEMASK, colorMask);
@@ -353,7 +359,7 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
 		glBindTexture(GL_TEXTURE_2D, previousTexture);
 	}
-	glBindFramebuffer(GL_FRAMEBUFFER, m_sceneFramebuffer);
+	bindFramebuffer(m_sceneFramebuffer);
 	glViewport(0, 0, m_sceneWidth, m_sceneHeight);
 	glEnable(GL_SCISSOR_TEST);
 	if (standardBlend) {
@@ -397,7 +403,7 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 		}
 	}
 	m_shader.setResolution(m_outputWidth, m_outputHeight);
-	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+	bindFramebuffer(framebuffer);
 	glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
 	glScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
 	if (!scissorEnabled)
@@ -536,14 +542,14 @@ bool gEGLRenderer::readScene(gUnmanagedSurface &surface, const gRegion &clip)
 		eWarning("[gEGLRenderer] cannot allocate scene readback buffer");
 		return false;
 	}
-	GLint previousFramebuffer = 0, packAlignment = 0;
-	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previousFramebuffer);
+	const GLuint previousFramebuffer = m_boundFramebuffer;
+	GLint packAlignment = 0;
 	glGetIntegerv(GL_PACK_ALIGNMENT, &packAlignment);
 	if (glGetError() != GL_NO_ERROR) {
 		eWarning("[gEGLRenderer] cannot save GL state for scene readback");
 		return false;
 	}
-	glBindFramebuffer(GL_FRAMEBUFFER, m_sceneFramebuffer);
+	bindFramebuffer(m_sceneFramebuffer);
 	glPixelStorei(GL_PACK_ALIGNMENT, 4);
 	size_t offset = 0;
 	if (compact)
@@ -558,7 +564,7 @@ bool gEGLRenderer::readScene(gUnmanagedSurface &surface, const gRegion &clip)
 		}
 	const GLenum error = glGetError();
 	glPixelStorei(GL_PACK_ALIGNMENT, packAlignment);
-	glBindFramebuffer(GL_FRAMEBUFFER, previousFramebuffer);
+	bindFramebuffer(previousFramebuffer);
 	const GLenum restoreError = glGetError();
 	if (error != GL_NO_ERROR || restoreError != GL_NO_ERROR) {
 		m_sceneValid = false;
@@ -603,9 +609,7 @@ bool gEGLRenderer::drawScene(float x, float y, float width, float height)
 		eWarning("[gEGLRenderer] cannot draw the scene");
 		return false;
 	}
-	GLint framebuffer = 0;
-	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
-	if (glGetError() != GL_NO_ERROR || static_cast<GLuint>(framebuffer) == m_sceneFramebuffer) {
+	if (m_boundFramebuffer == m_sceneFramebuffer) {
 		eWarning("[gEGLRenderer] cannot draw a scene into itself");
 		return false;
 	}
@@ -617,6 +621,9 @@ bool gEGLRenderer::destroyScene()
 {
 	if (!currentContext("destroyScene"))
 		return false;
+	// Deleting the bound framebuffer makes the context fall back to the default one.
+	if (m_boundFramebuffer == m_sceneFramebuffer)
+		m_boundFramebuffer = 0;
 	if (m_sceneFramebuffer)
 		glDeleteFramebuffers(1, &m_sceneFramebuffer);
 	if (m_sceneTexture)

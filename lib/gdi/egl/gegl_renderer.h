@@ -21,6 +21,8 @@ class gEGLRenderer
 	std::thread::id m_owner;
 	GLuint m_sceneTexture = 0;
 	GLuint m_sceneFramebuffer = 0;
+	// Framebuffer bound on the context, read once in init. Only this renderer binds framebuffers.
+	GLuint m_boundFramebuffer = 0;
 	int m_sceneWidth = 0;
 	int m_sceneHeight = 0;
 	int m_outputWidth = 0;
@@ -31,6 +33,7 @@ class gEGLRenderer
 
 	bool onOwnerThread(const char *operation) const;
 	bool currentContext(const char *operation) const;
+	void bindFramebuffer(GLuint framebuffer);
 
 public:
 	gEGLRenderer() = default;
