@@ -3,6 +3,8 @@
 #include <EGL/egl.h>
 #include <lib/gdi/egl/gtexture_cache.h>
 #include <lib/gdi/egl/shader/gtexture_shader.h>
+#include <lib/gdi/egl/shader/gtext_shader.h>
+#include <lib/gdi/gfont_atlas.h>
 #include <thread>
 
 class gRegion;
@@ -17,6 +19,12 @@ class gEGLRenderer
 {
 	gTextureCache m_cache;
 	gTextureShader m_shader;
+	gTextShader m_textShader;
+	// CPU-side glyph masks; uploaded to m_glyphTexture by syncGlyphAtlas.
+	gFontAtlas m_glyphAtlas;
+	ePtr<gPixmap> m_uploadedAtlas;
+	GLuint m_glyphTexture = 0;
+	bool m_textReady = false;
 	EGLContext m_context = EGL_NO_CONTEXT;
 	std::thread::id m_owner;
 	GLuint m_sceneTexture = 0;
@@ -73,6 +81,9 @@ public:
 	// Copy the retained GPU scene as the start of a transition, without a CPU upload.
 	// Requires a scene of the same size as the surface.
 	bool captureSceneFrame(const gUnmanagedSurface &surface);
+	// Upload queued glyph masks to the GPU atlas. Dirty rectangles only; a new
+	// atlas pixmap is uploaded in full. Does not draw anything.
+	bool syncGlyphAtlas();
 	bool prepareTransition(const gUnmanagedSurface &surface);
 	// Mix both frames into straight alpha; the caller must disable blending.
 	// A progress of 1 draws only the new frame, exactly like drawSurface.

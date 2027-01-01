@@ -108,13 +108,22 @@ bool gEGLRenderer::init(int width, int height)
 	}
 	if (!m_shader.init())
 		return false;
+	// Glyph rendering is optional: without it, text keeps using the CPU path.
+	m_textReady = m_textShader.init() && m_glyphAtlas.init();
+	if (!m_textReady)
+		eWarning("[gEGLRenderer] GPU glyph path unavailable, text stays on the CPU");
 	m_shader.setResolution(width, height);
+	if (m_textReady)
+		m_textShader.setResolution(width, height);
 	GLint framebuffer = 0;
 	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
 	m_boundFramebuffer = static_cast<GLuint>(framebuffer);
 	const GLenum error = glGetError();
 	if (error != GL_NO_ERROR) {
 		eWarning("[gEGLRenderer] failed to set projection: 0x%x", error);
+		m_textShader.release();
+		m_glyphAtlas.release();
+		m_textReady = false;
 		m_shader.release();
 		return false;
 	}
@@ -713,6 +722,13 @@ bool gEGLRenderer::release()
 	const bool framesReleased = discardFrames();
 	const bool sceneReleased = destroyScene();
 	const bool cacheCleared = m_cache.clear();
+	if (m_glyphTexture)
+		glDeleteTextures(1, &m_glyphTexture);
+	m_glyphTexture = 0;
+	m_uploadedAtlas = nullptr;
+	m_textShader.release();
+	m_glyphAtlas.release();
+	m_textReady = false;
 	m_shader.release();
 	const GLenum error = glGetError();
 	if (error != GL_NO_ERROR)
@@ -729,6 +745,11 @@ bool gEGLRenderer::contextLost()
 	if (!onOwnerThread("contextLost"))
 		return false;
 	m_cache.contextLost();
+	// The CPU atlas survives; only the GL objects are forgotten and re-uploaded.
+	m_textShader.release(false);
+	m_glyphTexture = 0;
+	m_uploadedAtlas = nullptr;
+	m_textReady = false;
 	m_shader.release(false);
 	m_previousFrame = m_nextFrame = 0;
 	m_sceneFramebuffer = m_sceneTexture = 0;
@@ -738,3 +759,59 @@ bool gEGLRenderer::contextLost()
 	m_owner = std::thread::id();
 	return true;
 }
+
+bool gEGLRenderer::syncGlyphAtlas()
+{
+	if (!m_textReady || !currentContext("syncGlyphAtlas"))
+		return false;
+	gPixmap *pixmap = m_glyphAtlas.getPixmap();
+	if (!pixmap || !pixmap->surface)
+		return false;
+	const int width = pixmap->surface->x;
+	const int height = pixmap->surface->y;
+	const int stride = pixmap->surface->stride;
+	const uint8_t *data = static_cast<const uint8_t *>(pixmap->surface->data);
+	gPixmap *uploaded = m_uploadedAtlas;
+	const bool reallocated = !m_glyphTexture || uploaded != pixmap;
+
+	GLint previousTexture = 0;
+	GLint previousAlignment = 4;
+	glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture);
+	glGetIntegerv(GL_UNPACK_ALIGNMENT, &previousAlignment);
+	if (!m_glyphTexture)
+		glGenTextures(1, &m_glyphTexture);
+	glBindTexture(GL_TEXTURE_2D, m_glyphTexture);
+	// One row per call: GLES2 has no UNPACK_ROW_LENGTH, so stride is applied manually.
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+
+	auto upload = [&](int x, int y, int w, int h) {
+		for (int row = y; row < y + h; ++row)
+			glTexSubImage2D(GL_TEXTURE_2D, 0, x, row, w, 1, GL_LUMINANCE, GL_UNSIGNED_BYTE,
+				data + row * stride + x);
+	};
+	if (reallocated) {
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, width, height, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, nullptr);
+		upload(0, 0, width, height);
+	} else {
+		for (const eRect &rect : m_glyphAtlas.getDirtyRects())
+			upload(rect.left(), rect.top(), rect.width(), rect.height());
+	}
+
+	const GLenum error = glGetError();
+	glPixelStorei(GL_UNPACK_ALIGNMENT, previousAlignment);
+	glBindTexture(GL_TEXTURE_2D, previousTexture);
+	if (error != GL_NO_ERROR) {
+		// Force a full upload on the next sync.
+		m_uploadedAtlas = nullptr;
+		eWarning("[gEGLRenderer] glyph atlas upload failed: 0x%x", error);
+		return false;
+	}
+	m_uploadedAtlas = pixmap;
+	m_glyphAtlas.clearDirty();
+	return true;
+}
+
