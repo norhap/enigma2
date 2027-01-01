@@ -2,6 +2,7 @@
 #include <lib/gdi/egl/gegl_trial_channel.h>
 #include <lib/gdi/accel.h>
 #include <lib/base/eerror.h>
+#include <lib/gdi/egl/gegl_traffic_stats.h>
 
 #include <chrono>
 #include <cstdint>
@@ -936,6 +937,7 @@ void gEGLDC::exec(const gOpcode *opcode)
 	const bool flush = opcode->opcode == gOpcode::flush;
 	gDC::exec(opcode);
 	if (flush) {
+		dumpEGLTrafficStats();
 		const bool spinnerFlush = std::exchange(m_spinnerFlush, false);
 		// The window fade is drawn from the CPU surface, so it needs the deferred readback.
 		if (!spinnerFlush && m_windowFadePending && !syncTextureBatch())
