@@ -1926,6 +1926,7 @@ void testIndexedTextureBlits(gRC &rc, bool exactBlend)
 		gOpcode flush = {};
 		flush.opcode = gOpcode::flush;
 		dc->exec(&flush);
+		assert(dc->syncForExternalAccess());
 		for (int i = 0; i < 16 * 16; ++i)
 			assert(pixels[i] == reference[i]);
 
