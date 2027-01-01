@@ -746,15 +746,15 @@ bool gEGLRenderer::captureFrame(const gUnmanagedSurface &surface)
 	return m_previousFrame != 0;
 }
 
-bool gEGLRenderer::captureSceneFrame(const gUnmanagedSurface &surface)
+bool gEGLRenderer::copySceneTexture(GLuint &texture)
 {
-	if (!currentContext("captureSceneFrame") || !m_sceneValid || surface.x != m_sceneWidth ||
-		surface.y != m_sceneHeight || !discardFrames())
+	texture = 0;
+	if (!currentContext("copySceneTexture") || !m_sceneValid)
 		return false;
 	bindFramebuffer(m_sceneFramebuffer);
-	GLuint texture = 0;
-	glGenTextures(1, &texture);
-	glBindTexture(GL_TEXTURE_2D, texture);
+	GLuint copy = 0;
+	glGenTextures(1, &copy);
+	glBindTexture(GL_TEXTURE_2D, copy);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -762,16 +762,40 @@ bool gEGLRenderer::captureSceneFrame(const gUnmanagedSurface &surface)
 	glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, m_sceneWidth, m_sceneHeight, 0);
 	glBindTexture(GL_TEXTURE_2D, 0);
 	const GLenum error = glGetError();
-	if (!texture || error != GL_NO_ERROR) {
+	if (!copy || error != GL_NO_ERROR) {
 		eWarning("[gEGLRenderer] scene frame capture failed: 0x%x", error);
-		if (texture)
-			glDeleteTextures(1, &texture);
+		if (copy)
+			glDeleteTextures(1, &copy);
 		return false;
 	}
 	recordEGLTraffic(eglTrafficStats().sceneCopyBytes, eglTrafficStats().sceneCopyOps,
 		static_cast<uint64_t>(m_sceneWidth) * m_sceneHeight * 4);
+	texture = copy;
+	return true;
+}
+
+bool gEGLRenderer::captureSceneFrame(const gUnmanagedSurface &surface)
+{
+	if (!currentContext("captureSceneFrame") || !m_sceneValid || surface.x != m_sceneWidth ||
+		surface.y != m_sceneHeight || !discardFrames())
+		return false;
+	GLuint texture = 0;
+	if (!copySceneTexture(texture))
+		return false;
 	m_previousFrame = texture;
 	return true;
+}
+
+bool gEGLRenderer::captureSceneCopy(GLuint &texture)
+{
+	return copySceneTexture(texture);
+}
+
+void gEGLRenderer::releaseSceneCopy(GLuint &texture)
+{
+	if (texture && currentContext("releaseSceneCopy"))
+		glDeleteTextures(1, &texture);
+	texture = 0;
 }
 
 bool gEGLRenderer::prepareTransition(const gUnmanagedSurface &surface)
