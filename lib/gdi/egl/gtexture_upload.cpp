@@ -1,4 +1,5 @@
 #include <lib/gdi/egl/gtexture_upload.h>
+#include <lib/gdi/egl/gegl_traffic_stats.h>
 #include <lib/base/eerror.h>
 #include <lib/gdi/egl/gles_version.h>
 #include <lib/gdi/gpixmap.h>
@@ -162,5 +163,6 @@ GLuint uploadSurfaceTexture(const gUnmanagedSurface &surface)
 			glDeleteTextures(1, &texture);
 		return 0;
 	}
+	recordEGLTraffic(eglTrafficStats().textureUploadBytes, eglTrafficStats().textureUploadOps, outputSize);
 	return texture;
 }
