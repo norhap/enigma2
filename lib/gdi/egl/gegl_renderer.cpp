@@ -1,5 +1,6 @@
 #include <lib/gdi/egl/gegl_renderer.h>
 #include <lib/gdi/egl/gscene_readback.h>
+#include <lib/gdi/egl/gegl_traffic_stats.h>
 #include <lib/base/eerror.h>
 #include <lib/gdi/egl/gles_version.h>
 #include <lib/gdi/region.h>
@@ -518,6 +519,7 @@ bool gEGLRenderer::updateScene(const gUnmanagedSurface &surface, const gRegion &
 		eWarning("[gEGLRenderer] scene update failed: 0x%x, restore 0x%x", error, restoreError);
 		return false;
 	}
+	recordEGLTraffic(eglTrafficStats().sceneUploadBytes, eglTrafficStats().sceneUploadOps, bytes);
 	return true;
 }
 
@@ -570,6 +572,7 @@ bool gEGLRenderer::readScene(gUnmanagedSurface &surface, const gRegion &clip)
 		eWarning("[gEGLRenderer] scene readback failed: 0x%x, restore 0x%x", error, restoreError);
 		return false;
 	}
+	recordEGLTraffic(eglTrafficStats().sceneReadBytes, eglTrafficStats().sceneReadOps, readBytes);
 	offset = 0;
 	for (const eRect &rect : clip.rects) {
 		if (rect.empty())
@@ -663,6 +666,8 @@ bool gEGLRenderer::captureSceneFrame(const gUnmanagedSurface &surface)
 			glDeleteTextures(1, &texture);
 		return false;
 	}
+	recordEGLTraffic(eglTrafficStats().sceneCopyBytes, eglTrafficStats().sceneCopyOps,
+		static_cast<uint64_t>(m_sceneWidth) * m_sceneHeight * 4);
 	m_previousFrame = texture;
 	return true;
 }
