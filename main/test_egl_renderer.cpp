@@ -1,5 +1,6 @@
 #include <lib/gdi/egl/gegl_renderer.h>
 #include <lib/gdi/egl/ganimationeffects.h>
+#include <lib/gdi/egl/ganimationstyles.h>
 #include <lib/gdi/egl/gscene_readback.h>
 #include <lib/gdi/region.h>
 
@@ -325,6 +326,57 @@ void testSelectionBar(gEGLRenderer &renderer)
 	renderer.releaseSceneCopy(before);
 	renderer.releaseSceneCopy(after);
 	assert(before == 0 && after == 0);
+	if (blendEnabled)
+		glEnable(GL_BLEND);
+	else
+		glDisable(GL_BLEND);
+}
+
+void testWindowEffect(gEGLRenderer &renderer)
+{
+	assert(renderer.destroyScene());
+	GLboolean blendEnabled = glIsEnabled(GL_BLEND);
+
+	// Every pixel of the retained scene is 0xff010203.
+	std::array<uint32_t, 16> pixels;
+	pixels.fill(0xff010203);
+	gUnmanagedSurface scene(4, 4, 32);
+	scene.stride = 4 * sizeof(uint32_t);
+	scene.data = pixels.data();
+	assert(renderer.createScene(scene));
+	assert(renderer.resetScene(scene));
+	GLuint copy = 0;
+	assert(renderer.captureSceneCopy(copy));
+	assert(renderer.destroyScene());
+
+	// Preset 2 scales around the centre: 0.86 at progress 0, identity at progress 1.
+	gWindowEffectRect rect;
+	assert(windowEffectRect(eRect(0, 0, 4, 4), 1.0f, 4, 4, 2, rect));
+	assert(rect.dest == eRect(0, 0, 4, 4) && rect.alpha == 1.0f);
+	assert(windowEffectRect(eRect(0, 0, 4, 4), 0.0f, 4, 4, 2, rect));
+	assert(rect.dest == eRect(0, 0, 3, 3) && rect.alpha == 0.0f);
+	assert(!windowEffectRect(eRect(0, 0, 4, 4), NAN, 4, 4, 2, rect));
+	assert(!windowEffectRect(eRect(0, 0, 4, 4), 1.0f, 4, 4, gWindowAnimationPresetCount, rect));
+	assert(!windowEffectRect(eRect(0, 0, 0, 0), 1.0f, 4, 4, 2, rect));
+
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+	glClear(GL_COLOR_BUFFER_BIT);
+	assert(!composeWindowEffect(renderer, 0, 4, 4, eRect(0, 0, 4, 4), 1.0f, 2));
+	assert(!composeWindowEffect(renderer, copy, 4, 4, eRect(2, 2, 4, 4), 1.0f, 2));
+
+	// At full progress the window covers the screen; at half progress its destination
+	// is smaller, so the bottom-right pixel keeps the opaque background.
+	assert(composeWindowEffect(renderer, copy, 4, 4, eRect(0, 0, 4, 4), 1.0f, 2));
+	checkPixel(0, 0, 0x01, 0x02, 0x03, 0xff);
+	checkPixel(3, 3, 0x01, 0x02, 0x03, 0xff);
+
+	glClear(GL_COLOR_BUFFER_BIT);
+	assert(composeWindowEffect(renderer, copy, 4, 4, eRect(0, 0, 4, 4), 0.5f, 2));
+	checkPixel(3, 3, 0, 0, 0, 0xff);
+
+	renderer.releaseSceneCopy(copy);
+	assert(copy == 0);
 	if (blendEnabled)
 		glEnable(GL_BLEND);
 	else
@@ -806,6 +858,7 @@ void testEglRenderer()
 	testRetainedRect(renderer);
 	testRoundedRect(renderer);
 	testSelectionBar(renderer);
+	testWindowEffect(renderer);
 	testSceneReset(renderer);
 	testGlyphLut(renderer);
 
