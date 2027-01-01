@@ -14,6 +14,7 @@ gdi_libenigma_gdi_a_SOURCES = \
 	gdi/font_arabic.cpp \
 	gdi/font_arabic.h \
 	gdi/gfont.cpp \
+	gdi/ganimation.cpp \
 	gdi/gfont_atlas.cpp \
 	gdi/gfont_atlas.h \
 	gdi/glcddc.cpp \
@@ -28,6 +29,7 @@ gdi_libenigma_gdi_a_SOURCES = \
 
 gdiincludedir = $(pkgincludedir)/lib/gdi
 gdiinclude_HEADERS = \
+	gdi/ganimation.h \
 	gdi/accel.h \
 	gdi/compositing.h \
 	gdi/drawing.h \
