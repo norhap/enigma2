@@ -152,6 +152,8 @@ static std::array<uint8_t, 8> readTextureRgba(GLuint texture)
 
 void testRetainedSceneCopy(gEGLRenderer &renderer)
 {
+	// testSceneFrameCapture leaves its scene alive, so start from a clean renderer.
+	assert(renderer.destroyScene());
 	uint32_t pixels[] = {0xff010203, 0xff040506};
 	gUnmanagedSurface scene(2, 1, 32);
 	scene.data = pixels;
