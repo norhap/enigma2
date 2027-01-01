@@ -1,5 +1,7 @@
 #include <lib/gdi/egl/ganimationeffects.h>
+#include <lib/gdi/egl/ganimationstyles.h>
 
+#include <algorithm>
 #include <cmath>
 
 bool composeSelectionBar(gEGLRenderer &renderer, const gSelectionBarStyle &style, GLuint before, GLuint after,
@@ -30,4 +32,84 @@ bool composeSelectionBar(gEGLRenderer &renderer, const gSelectionBarStyle &style
 
 	return renderer.drawRoundedRect(moving, style.radius, style.colors.data(), static_cast<int>(style.colors.size()),
 		style.vertical);
+}
+
+bool windowEffectRect(const eRect &source, float progress, int screen_w, int screen_h, int animation,
+	gWindowEffectRect &out)
+{
+	if (!std::isfinite(progress) || screen_w <= 0 || screen_h <= 0 || source.empty() || animation < 0 ||
+		animation >= gWindowAnimationPresetCount || windowAnimationIsStriped(animation))
+		return false;
+	progress = std::max(0.0f, std::min(1.0f, progress));
+
+	const float w = static_cast<float>(source.width());
+	const float h = static_cast<float>(source.height());
+	const float width_ratio = w / screen_w;
+	const float height_ratio = h / screen_h;
+	const bool small_dialog = width_ratio < 0.68f && height_ratio < 0.68f;
+	const bool large_window = width_ratio > 0.82f && height_ratio > 0.72f;
+	const bool bottom_panel = source.bottom() > static_cast<int>(screen_h * 0.78f) && height_ratio < 0.42f;
+	const bool top_panel = source.top() < static_cast<int>(screen_h * 0.18f) && height_ratio < 0.34f;
+	const bool left_panel = source.left() < static_cast<int>(screen_w * 0.12f) && width_ratio < 0.76f && height_ratio > 0.42f;
+	const bool right_panel = source.right() > static_cast<int>(screen_w * 0.88f) && width_ratio < 0.76f && height_ratio > 0.42f;
+
+	gWindowAnimationParams params;
+	params.x = static_cast<float>(source.x());
+	params.y = static_cast<float>(source.y());
+	params.w = w;
+	params.h = h;
+	params.alpha = progress;
+	params.scale_x = 1.0f;
+	params.scale_y = 1.0f;
+	params.anchor_x = 0.5f;
+	params.anchor_y = 0.5f;
+	params.progress = progress;
+	params.hidden = 1.0f - progress;
+	params.source = &source;
+	params.screen_w = static_cast<float>(screen_w);
+	params.screen_h = static_cast<float>(screen_h);
+	params.small_dialog = small_dialog;
+	params.large_window = large_window;
+	params.bottom_panel = bottom_panel;
+	params.top_panel = top_panel;
+	params.left_panel = left_panel;
+	params.right_panel = right_panel;
+
+	const gWindowAnimationPreset &preset = windowAnimationPreset(animation);
+	if (preset.apply)
+		preset.apply(params);
+
+	float x = params.x, y = params.y, ww = params.w, hh = params.h;
+	if (params.scale_x != 1.0f) {
+		const float new_w = ww * params.scale_x;
+		x += (ww - new_w) * params.anchor_x;
+		ww = new_w;
+	}
+	if (params.scale_y != 1.0f) {
+		const float new_h = hh * params.scale_y;
+		y += (hh - new_h) * params.anchor_y;
+		hh = new_h;
+	}
+
+	out.dest = eRect(static_cast<int>(x), static_cast<int>(y), std::max(1, static_cast<int>(ww)),
+		std::max(1, static_cast<int>(hh)));
+	out.alpha = std::max(0.0f, std::min(1.0f, params.alpha));
+	return true;
+}
+
+bool composeWindowEffect(gEGLRenderer &renderer, GLuint texture, int width, int height, const eRect &source,
+	float progress, int animation)
+{
+	if (!texture || width <= 0 || height <= 0 || source.left() < 0 || source.top() < 0 ||
+		source.right() > width || source.bottom() > height)
+		return false;
+	gWindowEffectRect rect;
+	if (!windowEffectRect(source, progress, width, height, animation, rect))
+		return false;
+
+	glEnable(GL_BLEND);
+	glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+	const bool drawn = renderer.drawRetainedRect(texture, width, height, rect.dest, source, rect.alpha);
+	glDisable(GL_BLEND);
+	return drawn;
 }
