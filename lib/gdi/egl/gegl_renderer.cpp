@@ -641,6 +641,32 @@ bool gEGLRenderer::captureFrame(const gUnmanagedSurface &surface)
 	return m_previousFrame != 0;
 }
 
+bool gEGLRenderer::captureSceneFrame(const gUnmanagedSurface &surface)
+{
+	if (!currentContext("captureSceneFrame") || !m_sceneValid || surface.x != m_sceneWidth ||
+		surface.y != m_sceneHeight || !discardFrames())
+		return false;
+	bindFramebuffer(m_sceneFramebuffer);
+	GLuint texture = 0;
+	glGenTextures(1, &texture);
+	glBindTexture(GL_TEXTURE_2D, texture);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, m_sceneWidth, m_sceneHeight, 0);
+	glBindTexture(GL_TEXTURE_2D, 0);
+	const GLenum error = glGetError();
+	if (!texture || error != GL_NO_ERROR) {
+		eWarning("[gEGLRenderer] scene frame capture failed: 0x%x", error);
+		if (texture)
+			glDeleteTextures(1, &texture);
+		return false;
+	}
+	m_previousFrame = texture;
+	return true;
+}
+
 bool gEGLRenderer::prepareTransition(const gUnmanagedSurface &surface)
 {
 	if (!currentContext("prepareTransition") || !m_previousFrame || m_nextFrame || !validSceneSurface(surface))

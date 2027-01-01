@@ -185,6 +185,11 @@ bool gEGLPresenter::captureFrame(const gUnmanagedSurface &surface)
 	return prepareSceneOperation("captureFrame") && m_renderer.captureFrame(surface);
 }
 
+bool gEGLPresenter::captureSceneFrame(const gUnmanagedSurface &surface)
+{
+	return prepareSceneOperation("captureSceneFrame") && m_renderer.captureSceneFrame(surface);
+}
+
 bool gEGLPresenter::beginTransition(const gUnmanagedSurface &surface)
 {
 	return m_renderer.hasFrames() && prepareSceneOperation("beginTransition") &&
