@@ -1,9 +1,11 @@
 #include <lib/gdi/egl/gegl_renderer.h>
+#include <lib/gdi/egl/ganimationeffects.h>
 #include <lib/gdi/egl/gscene_readback.h>
 #include <lib/gdi/region.h>
 
 #include <array>
 #include <cassert>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <thread>
@@ -267,6 +269,65 @@ void testRoundedRect(gEGLRenderer &renderer)
 	assert(corner[3] > 0 && corner[3] < 255);
 
 	if (!blendEnabled)
+		glDisable(GL_BLEND);
+}
+
+void testSelectionBar(gEGLRenderer &renderer)
+{
+	assert(renderer.destroyScene());
+	GLboolean blendEnabled = glIsEnabled(GL_BLEND);
+
+	// Rows of the after scene are 0xff010203 and of the before scene 0xff040506.
+	std::array<uint32_t, 16> afterPixels;
+	afterPixels.fill(0xff010203);
+	std::array<uint32_t, 16> beforePixels;
+	beforePixels.fill(0xff040506);
+	gUnmanagedSurface scene(4, 4, 32);
+	scene.stride = 4 * sizeof(uint32_t);
+	scene.data = afterPixels.data();
+	assert(renderer.createScene(scene));
+	assert(renderer.resetScene(scene));
+	GLuint after = 0;
+	assert(renderer.captureSceneCopy(after));
+	scene.data = beforePixels.data();
+	assert(renderer.resetScene(scene));
+	GLuint before = 0;
+	assert(renderer.captureSceneCopy(before));
+	assert(renderer.destroyScene());
+
+	gSelectionBarStyle style;
+	style.colors.push_back(gRGB(255, 0, 0, 0));
+	gSelectionBarStyle empty;
+	const eRect top(0, 0, 4, 1), bottom(0, 3, 4, 1);
+
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+	glClear(GL_COLOR_BUFFER_BIT);
+	assert(!composeSelectionBar(renderer, style, 0, after, 4, 4, top, bottom, 0.5f));
+	assert(!composeSelectionBar(renderer, empty, before, after, 4, 4, top, bottom, 0.5f));
+	assert(!composeSelectionBar(renderer, style, before, after, 4, 4, top, bottom, NAN));
+
+	// Halfway the bar sits on row 1; the area it left shows the after scene, and the
+	// destination row is the before scene until the bar reaches it.
+	assert(composeSelectionBar(renderer, style, before, after, 4, 4, top, bottom, 0.5f));
+	checkPixel(0, 0, 0x01, 0x02, 0x03, 0xff);
+	checkPixel(3, 1, 255, 0, 0, 0xff);
+	checkPixel(0, 2, 0x01, 0x02, 0x03, 0xff);
+	checkPixel(0, 3, 0x04, 0x05, 0x06, 0xff);
+
+	// At the end of the move the bar covers the destination row.
+	glClear(GL_COLOR_BUFFER_BIT);
+	assert(composeSelectionBar(renderer, style, before, after, 4, 4, top, bottom, 1.0f));
+	checkPixel(0, 0, 0x01, 0x02, 0x03, 0xff);
+	checkPixel(0, 2, 0x01, 0x02, 0x03, 0xff);
+	checkPixel(3, 3, 255, 0, 0, 0xff);
+
+	renderer.releaseSceneCopy(before);
+	renderer.releaseSceneCopy(after);
+	assert(before == 0 && after == 0);
+	if (blendEnabled)
+		glEnable(GL_BLEND);
+	else
 		glDisable(GL_BLEND);
 }
 
@@ -744,6 +805,7 @@ void testEglRenderer()
 	testRetainedSceneCopy(renderer);
 	testRetainedRect(renderer);
 	testRoundedRect(renderer);
+	testSelectionBar(renderer);
 	testSceneReset(renderer);
 	testGlyphLut(renderer);
 
