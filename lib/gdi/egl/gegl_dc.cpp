@@ -1,5 +1,6 @@
 #include <lib/gdi/egl/gegl_dc.h>
 #include <lib/gdi/egl/gegl_trial_channel.h>
+#include <lib/gdi/egl/ganimationstyles.h>
 #include <lib/gdi/accel.h>
 #include <lib/base/eerror.h>
 #include <lib/gdi/egl/gegl_traffic_stats.h>
@@ -174,6 +175,17 @@ bool gEGLDC::createDirectSoftwareDC(const eSize &size, gEGLTrialStopSignal &stop
 	}
 	if (!dc->setWindowFade(!fadeConfigured || std::strcmp(windowFade, "1") == 0))
 		return false;
+	// Opt-in window effect, replacing the plain fade for window show and hide.
+	const char *windowEffect = std::getenv("E2EGL_WINDOW_EFFECT");
+	if (windowEffect && *windowEffect) {
+		char *end = nullptr;
+		const long preset = std::strtol(windowEffect, &end, 10);
+		if (*end || preset < 0 || preset > 23 || windowAnimationIsStriped(static_cast<int>(preset))) {
+			eWarning("[gEGLDC] invalid E2EGL_WINDOW_EFFECT value");
+			return false;
+		}
+		dc->m_windowEffectPreset = static_cast<int>(preset);
+	}
 	dc->m_scaleSoftwareResolution = scaleSoftwareResolution;
 	out = dc;
 	return true;
@@ -310,10 +322,21 @@ bool gEGLDC::setWindowFade(bool enabled)
 	return true;
 }
 
-void gEGLDC::scheduleWindowFade()
+void gEGLDC::scheduleWindowFade(bool showing, const eRect &rect)
 {
 	if (!m_windowFadeEnabled || m_windowFadePending || !m_surfacePresented || m_presenter.usingFallback())
 		return;
+	// The window effect stays on the GPU: the scene before the change is kept now and the
+	// scene after it is copied at the flush, so the readback is skipped.
+	// It needs the GPU scene to hold the current frame, so it is used only while a batch is pending.
+	if (m_windowEffectPreset >= 0 && m_textureBatchPending && !rect.empty() && rect.left() >= 0 &&
+		rect.top() >= 0 && rect.left() + rect.width() <= m_width && rect.top() + rect.height() <= m_height &&
+		m_presenter.captureWindowBefore()) {
+		m_windowEffectPending = m_windowFadePending = true;
+		m_windowEffectShowing = showing;
+		m_windowEffectRect = rect;
+		return;
+	}
 	// While a GPU batch is pending, the retained scene already holds the current frame.
 	// Copying it avoids reading the whole screen back to the CPU before the fade.
 	if (m_textureBatchPending && m_presenter.captureSceneFrame(*m_surface)) {
@@ -334,6 +357,8 @@ bool gEGLDC::presentWindowFade()
 	if (!m_windowFadePending)
 		return false;
 	m_windowFadePending = false;
+	if (std::exchange(m_windowEffectPending, false))
+		return presentWindowEffect();
 	if (m_presenter.usingFallback())
 		return false;
 	if (!m_presenter.presentFade(*m_surface, windowFadeDuration)) {
@@ -342,6 +367,22 @@ bool gEGLDC::presentWindowFade()
 	}
 	if (++m_windowFadeCount == 1)
 		eWarning("[gEGLDC] GLES window fade active");
+	return true;
+}
+
+bool gEGLDC::presentWindowEffect()
+{
+	// The captured scene before the change is only valid for the frame that is still on the GPU.
+	if (m_presenter.usingFallback() || !m_textureBatchPending) {
+		m_presenter.discardWindowBefore();
+		return false;
+	}
+	if (!m_presenter.presentWindowEffect(m_windowEffectRect, m_windowEffectShowing, m_windowEffectPreset,
+		windowFadeDuration)) {
+		m_windowEffectPreset = -1;
+		eWarning("[gEGLDC] GLES window effect failed; continuing without it");
+		return false;
+	}
 	return true;
 }
 
@@ -576,7 +617,8 @@ bool gEGLDC::requestFixedResolution(int width, int height, int bpp)
 		ePtr<gPixmap> next = new gPixmap(eSize(width, height), 32, gPixmap::accelNever);
 		std::memset(next->surface->data, 0, static_cast<size_t>(next->surface->stride) * height);
 		suspendDrawing();
-		m_windowFadePending = m_surfacePresented = false;
+		m_windowFadePending = m_windowEffectPending = m_surfacePresented = false;
+		m_presenter.discardWindowBefore();
 		if (!m_presenter.discardFrames())
 			disableWindowFade();
 		bool failureReported = false;
@@ -647,7 +689,7 @@ bool gEGLDC::stop()
 		return false;
 	if (!syncTextureBatch())
 		return false;
-	m_windowFadePending = m_surfacePresented = m_spinnerFlush = false;
+	m_windowFadePending = m_windowEffectPending = m_surfacePresented = m_spinnerFlush = false;
 	m_presentationState.store(PresentationState::unavailable);
 	reportReadiness(false);
 	suspendDrawing();
@@ -789,7 +831,8 @@ void gEGLDC::exec(const gOpcode *opcode)
 	switch (opcode->opcode) {
 	case gOpcode::sendShow:
 	case gOpcode::sendHide:
-		scheduleWindowFade();
+		scheduleWindowFade(opcode->opcode == gOpcode::sendShow,
+			eRect(opcode->parm.setShowHideInfo->point, opcode->parm.setShowHideInfo->size));
 		discardOpcode(opcode);
 		return;
 #ifdef USE_LIBVUGLES2
@@ -970,8 +1013,14 @@ void gEGLDC::exec(const gOpcode *opcode)
 	if (flush) {
 		dumpEGLTrafficStats();
 		const bool spinnerFlush = std::exchange(m_spinnerFlush, false);
+		// A spinner flush does not present, so a pending window effect would use a stale "before" scene.
+		if (spinnerFlush && std::exchange(m_windowEffectPending, false)) {
+			m_windowFadePending = false;
+			m_presenter.discardWindowBefore();
+		}
 		// The window fade is drawn from the CPU surface, so it needs the deferred readback.
-		if (!spinnerFlush && m_windowFadePending && !syncTextureBatch())
+		// The window effect draws from the retained scene and skips it.
+		if (!spinnerFlush && m_windowFadePending && !m_windowEffectPending && !syncTextureBatch())
 			return;
 		bool success = !spinnerFlush && presentWindowFade();
 		if (!success) {
