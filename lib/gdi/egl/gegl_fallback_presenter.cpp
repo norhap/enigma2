@@ -186,6 +186,23 @@ bool gEGLFallbackPresenter::discardFrames()
 	return m_state != State::egl || (onOwnerThread("discardFrames") && m_presenter.discardFrames());
 }
 
+bool gEGLFallbackPresenter::captureWindowBefore()
+{
+	return m_state == State::egl && onOwnerThread("captureWindowBefore") && m_presenter.captureWindowBefore();
+}
+
+bool gEGLFallbackPresenter::presentWindowEffect(const eRect &source, bool showing, int animation,
+	std::chrono::milliseconds duration)
+{
+	return m_state == State::egl && onOwnerThread("presentWindowEffect") &&
+		m_presenter.presentWindowEffect(source, showing, animation, duration);
+}
+
+bool gEGLFallbackPresenter::discardWindowBefore()
+{
+	return m_state != State::egl || (onOwnerThread("discardWindowBefore") && m_presenter.discardWindowBefore());
+}
+
 bool gEGLFallbackPresenter::stop()
 {
 	if (m_state == State::idle)

@@ -52,6 +52,9 @@ public:
 	bool captureSceneFrame(const gUnmanagedSurface &surface);
 	bool presentFade(const gUnmanagedSurface &surface, std::chrono::milliseconds duration);
 	bool discardFrames();
+	bool captureWindowBefore();
+	bool presentWindowEffect(const eRect &source, bool showing, int animation, std::chrono::milliseconds duration);
+	bool discardWindowBefore();
 	// After failed handover, retry with a current surface on the owner thread.
 	bool retryFallback(const gUnmanagedSurface &surface);
 	bool stop();

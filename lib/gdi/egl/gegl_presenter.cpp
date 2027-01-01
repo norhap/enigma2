@@ -1,5 +1,6 @@
 #include <lib/gdi/egl/gegl_presenter.h>
 #include <lib/base/eerror.h>
+#include <lib/gdi/egl/ganimationeffects.h>
 #include <lib/gdi/egl/gles_version.h>
 
 gEGLPresenter::~gEGLPresenter()
@@ -235,6 +236,65 @@ bool gEGLPresenter::discardFrames()
 		(prepareSceneOperation("discardFrames") && m_renderer.discardFrames());
 }
 
+bool gEGLPresenter::captureWindowBefore()
+{
+	if (!prepareSceneOperation("captureWindowBefore"))
+		return false;
+	m_renderer.releaseSceneCopy(m_windowBefore);
+	const bool captured = m_renderer.captureSceneCopy(m_windowBefore);
+	if (!captured)
+		m_windowBefore = 0;
+	return captured;
+}
+
+bool gEGLPresenter::presentWindowEffect(const eRect &source, bool showing, int animation,
+	std::chrono::milliseconds duration)
+{
+	using Clock = std::chrono::steady_clock;
+	using Seconds = std::chrono::duration<float>;
+	// Same pacing as presentFade.
+	constexpr std::chrono::milliseconds frameTime(16);
+	constexpr std::chrono::milliseconds minimumFrameTime(10);
+	if (!m_windowBefore || !preparePresentation("presentWindowEffect")) {
+		discardWindowBefore();
+		return false;
+	}
+	GLuint after = 0;
+	bool success = m_renderer.captureSceneCopy(after);
+	const eRect full(0, 0, m_width, m_height);
+	const Clock::time_point start = Clock::now();
+	while (success) {
+		const Clock::time_point frameStart = Clock::now();
+		const float progress = Seconds(frameStart - start + frameTime).count() / Seconds(duration).count();
+		if (!(progress < 1.0f))
+			break;
+		const float eased = progress * progress * (3.0f - 2.0f * progress);
+		// Show: the window grows over the scene without it. Hide: the window shrinks over the scene without it.
+		if (showing)
+			success = m_renderer.drawRetainedRect(m_windowBefore, m_width, m_height, full, full, 1.0f) &&
+				composeWindowEffect(m_renderer, after, m_width, m_height, source, eased, animation);
+		else
+			success = m_renderer.drawRetainedRect(after, m_width, m_height, full, full, 1.0f) &&
+				composeWindowEffect(m_renderer, m_windowBefore, m_width, m_height, source, 1.0f - eased, animation);
+		success = success && m_context.swapBuffers();
+		std::this_thread::sleep_until(frameStart + minimumFrameTime);
+	}
+	m_renderer.releaseSceneCopy(after);
+	success = success && presentScene();
+	discardWindowBefore();
+	return success;
+}
+
+bool gEGLPresenter::discardWindowBefore()
+{
+	if (!m_windowBefore)
+		return true;
+	if (!prepareSceneOperation("discardWindowBefore"))
+		return false;
+	m_renderer.releaseSceneCopy(m_windowBefore);
+	return true;
+}
+
 bool gEGLPresenter::fillSurface(gUnmanagedSurface &surface, const gRegion &clip, const gRGB &color)
 {
 	if (!m_active || !m_rendererReady || !onOwnerThread("fillSurface") || !m_context.makeCurrent()) {
@@ -263,6 +323,7 @@ bool gEGLPresenter::stop()
 	if (m_rendererReady) {
 		if (!m_context.makeCurrent())
 			return false;
+		m_renderer.releaseSceneCopy(m_windowBefore);
 		released = m_renderer.release();
 		m_rendererReady = false;
 		m_sceneWidth = m_sceneHeight = 0;

@@ -33,6 +33,8 @@ class gEGLPresenter
 	int m_height = 0;
 	int m_sceneWidth = 0;
 	int m_sceneHeight = 0;
+	// Retained scene copy taken before a window appears or disappears; 0 when none.
+	GLuint m_windowBefore = 0;
 	INativeWindowProvider *m_provider = nullptr;
 
 	bool onOwnerThread(const char *operation) const;
@@ -78,6 +80,13 @@ public:
 	bool captureSceneFrame(const gUnmanagedSurface &surface);
 	bool presentFade(const gUnmanagedSurface &surface, std::chrono::milliseconds duration);
 	bool discardFrames();
+	// Window effect from the retained scene only: captureWindowBefore keeps the scene
+	// before the window changed, then presentWindowEffect animates the source rectangle
+	// (window position in screen coordinates) and presents the scene. It always consumes
+	// the capture. Both require the GPU scene to hold the current frame.
+	bool captureWindowBefore();
+	bool presentWindowEffect(const eRect &source, bool showing, int animation, std::chrono::milliseconds duration);
+	bool discardWindowBefore();
 	// Single steps of a fade, with progress from 0 to 1.
 	bool beginTransition(const gUnmanagedSurface &surface);
 	bool presentTransition(float progress);

@@ -50,6 +50,11 @@ class gEGLDC : public gMainDC
 	bool m_surfacePresented = false;
 	bool m_spinnerFlush = false;
 	std::uint64_t m_windowFadeCount = 0;
+	// Window effect preset from E2EGL_WINDOW_EFFECT, or -1 to keep the plain fade.
+	int m_windowEffectPreset = -1;
+	bool m_windowEffectPending = false;
+	bool m_windowEffectShowing = false;
+	eRect m_windowEffectRect;
 	std::thread::id m_owner;
 	std::thread::id m_mainRegistrationOwner;
 	INativeWindowProvider *m_mainRegistrationProvider = nullptr;
@@ -72,8 +77,9 @@ class gEGLDC : public gMainDC
 	void reportReadiness(bool ready);
 	void reportTextureFailure();
 	bool syncTextureBatch();
-	void scheduleWindowFade();
+	void scheduleWindowFade(bool showing, const eRect &rect);
 	bool presentWindowFade();
+	bool presentWindowEffect();
 	void disableWindowFade();
 
 public:
