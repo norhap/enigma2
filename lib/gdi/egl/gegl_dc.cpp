@@ -47,6 +47,45 @@ bool validSoftwareSize(int width, int height)
 		height <= std::numeric_limits<int>::max() / (width * 4);
 }
 
+uint64_t regionPixels(const gRegion &region)
+{
+	uint64_t pixels = 0;
+	for (const eRect &rect : region.rects)
+		if (!rect.empty())
+			pixels += static_cast<uint64_t>(rect.width()) * rect.height();
+	return pixels;
+}
+
+// For the traffic report only. The opcode must have a bounded CPU draw area.
+gEGLCpuDraw cpuDrawKind(const gOpcode &opcode, bool rounded)
+{
+	switch (opcode.opcode) {
+	case gOpcode::fill:
+	case gOpcode::fillRegion:
+	case gOpcode::clear:
+		return gEGLCpuDraw::fill;
+	case gOpcode::rectangle:
+		return gEGLCpuDraw::rectangle;
+	case gOpcode::line:
+		return gEGLCpuDraw::line;
+	case gOpcode::blit:
+	{
+		const gOpcode::para::pblit &blit = *opcode.parm.blit;
+		const gUnmanagedSurface &source = *blit.pixmap->surface;
+		if (rounded)
+			return gEGLCpuDraw::roundedBlit;
+		if ((blit.flags & gPixmap::blitScale) &&
+			(blit.position.width() != source.x || blit.position.height() != source.y))
+			return gEGLCpuDraw::scaledBlit;
+		if (source.transparent && (blit.flags & gPixmap::blitAlphaBlend) && !(blit.flags & gPixmap::blitAlphaTest))
+			return gEGLCpuDraw::blendBlit;
+		return gEGLCpuDraw::otherBlit;
+	}
+	default:
+		return gEGLCpuDraw::text;
+	}
+}
+
 bool disjointFromSurface(const void *data, uintptr_t bytes, const gUnmanagedSurface &target)
 {
 	const uintptr_t begin = reinterpret_cast<uintptr_t>(data);
@@ -467,6 +506,8 @@ bool gEGLDC::syncTextureBatch()
 		reportTextureFailure();
 		return false;
 	}
+	if (eglTrafficStatsEnabled())
+		recordEGLCpuDraw(gEGLCpuDraw::fullSync, regionPixels(m_textureDirty));
 	// The CPU surface is complete again, so the scene and what was not uploaded to it are dropped.
 	m_textureDirty = gRegion();
 	m_cpuDirty = gRegion();
@@ -546,17 +587,19 @@ bool gEGLDC::prepareCpuOpcode(const gOpcode &opcode)
 	if (cpuDrawArea(opcode, area, overwrite) != CpuDraw::bounded)
 		return syncTextureBatch();
 	m_gpuDrewLast = false;
-	return prepareCpuDraw(area, overwrite);
+	return prepareCpuDraw(area, overwrite, cpuDrawKind(opcode, m_radius != 0));
 }
 
 // Pixels the scene holds and the CPU surface does not are read back only inside area, and not
 // at all when the CPU replaces them. The area is uploaded again before the scene is next used.
-bool gEGLDC::prepareCpuDraw(const gRegion &area, bool overwrite)
+bool gEGLDC::prepareCpuDraw(const gRegion &area, bool overwrite, gEGLCpuDraw kind)
 {
 	if (!m_textureBatchPending || area.rects.empty())
 		return true;
 	if (m_cpuDrawReady && area == m_cpuDrawArea)
 		return true;
+	if (eglTrafficStatsEnabled())
+		recordEGLCpuDraw(kind, regionPixels(area));
 	gRegion dirty = m_cpuDirty | area;
 	const bool collapsed = dirty.rects.size() > maxCpuDirtyRects;
 	if (collapsed)
@@ -612,7 +655,7 @@ void gEGLDC::markSceneDrawn(const gRegion &clip)
 void gEGLDC::fillTextBackground(const gRegion &clip)
 {
 	// A text opcode skips the readback while its glyphs can go to the GPU, but the CPU draws this fill.
-	if (prepareCpuDraw(clip, true))
+	if (prepareCpuDraw(clip, true, gEGLCpuDraw::text))
 		gDC::fillTextBackground(clip);
 }
 
@@ -733,7 +776,7 @@ bool gEGLDC::renderGlyphLut(const ePoint &pos, gPixmap *glyph_mask, const gRegio
 	// The CPU draws this glyph. It reads and writes the surface only inside the text clip.
 	m_gpuDrewLast = false;
 	if (textClip)
-		prepareCpuDraw(*textClip, false);
+		prepareCpuDraw(*textClip, false, gEGLCpuDraw::text);
 	else
 		syncTextureBatch();
 	return false;

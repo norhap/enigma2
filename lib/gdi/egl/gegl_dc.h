@@ -11,6 +11,7 @@
 class gEGLTrialChannel;
 class gEGLTrialNotifier;
 class gEGLTrialStopSignal;
+enum class gEGLCpuDraw;
 
 // CPU drawing to a stable, software-owned 32-bit surface, presented through
 // EGL or a supplied fallback. Registration as the main DC is explicit.
@@ -98,7 +99,8 @@ class gEGLDC : public gMainDC
 	CpuDraw cpuDrawArea(const gOpcode &opcode, gRegion &area, bool &overwrite) const;
 	bool prepareCpuOpcode(const gOpcode &opcode);
 	// Makes the CPU surface current inside area without ending the pending batch.
-	bool prepareCpuDraw(const gRegion &area, bool overwrite);
+	// The kind is only reported by the traffic diagnostics.
+	bool prepareCpuDraw(const gRegion &area, bool overwrite, gEGLCpuDraw kind);
 	bool uploadCpuDirty();
 	// Makes the scene hold the current frame before a GPU draw.
 	bool prepareScene(bool fullOverwrite);
