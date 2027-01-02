@@ -8,10 +8,14 @@ SUBDIRS = SoftwareManager PositionerSetup Satfinder \
 
 if HAVE_LIBVUGLES2
 SUBDIRS += AnimationSetup
-endif
-
+else
 if HAVE_OSDANIMATION
 SUBDIRS += AnimationSetup
+else
+if ENABLE_GLES_SHADERS
+SUBDIRS += AnimationSetup
+endif
+endif
 endif
 
 if DM9X0
