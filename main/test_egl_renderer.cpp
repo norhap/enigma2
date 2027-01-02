@@ -5,12 +5,14 @@
 #include <lib/gdi/egl/gselectiongesture.h>
 #include <lib/gdi/egl/gscene_readback.h>
 #include <lib/gdi/egl/gegl_traffic_stats.h>
+#include <lib/gdi/drawing.h>
 #include <lib/gdi/region.h>
 
 #include <array>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <thread>
 #include <vector>
@@ -297,11 +299,30 @@ void testRoundedRect(gEGLRenderer &renderer)
 	assert(!renderer.drawRoundedRect(eRect(8, 8, 4, 4), 0.0f, tooMany.data(), 17, true));
 	assert(!renderer.drawRoundedRect(eRect(8, 8, 4, 4), -1.0f, &color, 1, true));
 
-	// Vertical gradient: pixel centres sample the colour at 1/8 and 7/8 of the rectangle height.
-	gRGB gradient[2] = {gRGB(255, 0, 0, 0), gRGB(0, 0, 255, 0)};
-	assert(renderer.drawRoundedRect(eRect(8, 8, 4, 4), 0.0f, gradient, 2, true));
-	checkNear(10, 8, 223, 0, 32, 2);
-	checkNear(10, 11, 32, 0, 223, 2);
+	// Match the software gradient at each pixel, including odd lengths and equal final stops.
+	const std::vector<std::vector<gRGB>> gradients = {
+		{gRGB(255, 0, 0), gRGB(0, 0, 255)},
+		{gRGB(255, 0, 0), gRGB(0, 255, 0), gRGB(0, 0, 255)},
+		{gRGB(255, 0, 0), gRGB(0, 0, 255), gRGB(0, 0, 255)}
+	};
+	for (const auto &gradient : gradients) {
+		for (int length : {4, 5}) {
+			uint32_t *expected = gradient.size() == 2 || gradient[1] == gradient[2]
+				? createGradientBuffer2(length, gradient[0], gradient[1])
+				: createGradientBuffer3(length, gradient);
+			assert(expected);
+			for (bool vertical : {false, true}) {
+				const eRect rect(8, 8, vertical ? 2 : length, vertical ? length : 2);
+				assert(renderer.drawRoundedRect(rect, 0.0f, gradient.data(), static_cast<int>(gradient.size()), vertical));
+				for (int i = 0; i < length; ++i) {
+					const uint32_t value = expected[i];
+					checkNear(vertical ? 8 : 8 + i, vertical ? 8 + i : 8,
+						(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff, 2);
+				}
+			}
+			std::free(expected);
+		}
+	}
 
 	// A radius of 2 rounds the corner: the interior stays solid, the corner is partly covered.
 	glClear(GL_COLOR_BUFFER_BIT);

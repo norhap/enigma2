@@ -91,11 +91,14 @@ is active. Its speed follows the configured animation speed. It requires the ret
 texture scene described above. It redraws the full frame and conservatively keeps
 foreground windows and overlapping widgets unchanged, including translucent ones;
 the bar does not move through them. A full-screen modal only covers the whole screen for
-this purpose when it is actually composited as a translucent modal. A selection pixmap moves with the bar: only row pixels
-that differ from the selected background are kept above it. Where that background is
-not known, for example below transparent pixmap areas of a transparent list, the row
-is copied unchanged. Pixmaps that are neither 32-bit nor 8-bit with a palette keep the
-non-animated selection. Selection frames run between render-queue operations;
+this purpose when it is actually composited as a translucent modal. Two- and three-colour
+bar gradients follow the software gradient's pixel positions, but copied selected rows
+can still show their original gradient where they overlap the moving bar. A selection
+pixmap moves with the bar: only row pixels that differ from the selected background
+are kept above it. Where that background is not known, for example below transparent
+pixmap areas of a transparent list, the row is copied unchanged. Pixmaps that are
+neither 32-bit nor 8-bit with a palette keep the non-animated selection. Selection
+frames run between render-queue operations;
 repeated moves in the same list can retarget the bar without waiting for the
 previous motion. Unrelated drawing cancels the motion and presents the next
 complete frame. Window fades still use their existing synchronous presentation.

@@ -103,8 +103,8 @@ public:
 	// Draws an unscaled pixmap texture at dest, cut to clip. Alpha test modes replace the
 	// pixels; alphaTestOff leaves blending to the caller.
 	bool drawPixmapTexture(GLuint texture, const eRect &dest, const eRect &clip, int alphaTest);
-	// Fill a rounded rectangle on the screen with a linear gradient of 1 to 16 evenly
-	// spaced colours, using the gPixmap alpha convention. The caller controls blending.
+	// Fill a rounded rectangle using the gPixmap alpha convention. Two- and three-colour
+	// gradients follow software pixel positions; more colours are evenly spaced.
 	bool drawRoundedRect(const eRect &dest, float radius, const gRGB *colors, int count, bool vertical,
 		uint8_t edges = 15);
 	bool destroyScene();

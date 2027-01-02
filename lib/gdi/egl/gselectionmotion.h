@@ -6,7 +6,7 @@
 #include <lib/gdi/region.h>
 #include <vector>
 
-// Look of the moving selection bar: 1 to 16 evenly spaced colours, or a selection pixmap.
+// Look of the moving selection bar: 1 to 16 gradient colours, or a selection pixmap.
 struct gSelectionBarStyle {
 	// With a pixmap: the colour painted below it, or none when that is not known.
 	std::vector<gRGB> colors;
