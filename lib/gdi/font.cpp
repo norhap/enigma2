@@ -198,11 +198,34 @@ void fontRenderClass::ClearFonts()
 	{
 		fontListEntry *entry = font;
 		font = font->next;
-		FTC_Manager_RemoveFaceID(cacheManager, (FTC_FaceID)entry);
-		delete entry;
+		retireLocked(entry);
 	}
+	releaseRetiredLocked();
 	eTextPara::setReplacementFont("");
 	eTextPara::setFallbackFont("");
+}
+
+// Paragraphs keep wrappers, and wrappers keep their registration, past a skin change.
+void fontRenderClass::retireLocked(fontListEntry *entry)
+{
+	retiredFonts.push_back(entry);
+}
+
+// A released registration is removed from the face cache before it is deleted,
+// so FreeType never calls back into a freed entry.
+void fontRenderClass::releaseRetiredLocked()
+{
+	for (auto it = retiredFonts.begin(); it != retiredFonts.end();)
+	{
+		if ((*it)->wrappers.load())
+		{
+			++it;
+			continue;
+		}
+		FTC_Manager_RemoveFaceID(cacheManager, (FTC_FaceID)*it);
+		delete *it;
+		it = retiredFonts.erase(it);
+	}
 }
 
 void clearFonts()
@@ -300,8 +323,10 @@ fontRenderClass::~fontRenderClass()
 	{
 		fontListEntry *f=font;
 		font=font->next;
-		delete f;
+		retiredFonts.push_back(f);
 	}
+	// Registrations that wrappers still use stay allocated for them.
+	releaseRetiredLocked();
 //	auskommentiert weil freetype und enigma die kritische masse des suckens ueberschreiten.
 //	FTC_Manager_Done(cacheManager);
 //	FT_Done_FreeType(library);
@@ -309,6 +334,8 @@ fontRenderClass::~fontRenderClass()
 
 int fontRenderClass::getFont(ePtr<Font> &font, const std::string &face, int size, int tabwidth)
 {
+	singleLock s(ftlock);
+	releaseRetiredLocked();
 	FTC_FaceID id;
 	int renderflags;
 	if (getFaceProperties(face, id, renderflags) < 0)
@@ -380,6 +407,8 @@ hb_font_t *Font::getShapingFont(FT_Face face)
 Font::Font(fontRenderClass *render, FTC_FaceID faceid, int isize, int tw, int renderflags): tabwidth(tw)
 {
 	renderer=render;
+	// Keeps the registration alive while this wrapper exists; see releaseRetiredLocked().
+	static_cast<fontRenderClass::fontListEntry *>(faceid)->wrappers.fetch_add(1);
 	font.face_id = faceid;
 	font.width = isize;
 	font.height = isize;
@@ -424,6 +453,7 @@ inline FT_Error Font::getGlyphImage(FT_ULong glyph_index, FT_Glyph *glyph, FT_Gl
 
 Font::~Font()
 {
+	static_cast<fontRenderClass::fontListEntry *>(font.face_id)->wrappers.fetch_sub(1);
 }
 
 DEFINE_REF(eTextPara);

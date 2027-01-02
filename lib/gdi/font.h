@@ -3,6 +3,7 @@
 
 #ifndef SWIG
 
+#include <atomic>
 #include <cstdint>
 #include <ft2build.h>
 #include FT_FREETYPE_H
@@ -46,8 +47,13 @@ class fontRenderClass
 		int renderflags;
 		fontListEntry *next;
 		hb_font_t *shapingFont = nullptr;
+		std::atomic<int> wrappers{0}; // live Font wrappers using this registration
 		~fontListEntry();
 	} *font;
+	std::vector<fontListEntry *> retiredFonts; // cleared registrations still used by wrappers
+
+	void retireLocked(fontListEntry *entry);
+	void releaseRetiredLocked();
 
 	FT_Library library;
 	FTC_Manager cacheManager;	// the cache manager
