@@ -3,6 +3,7 @@
 
 #ifndef SWIG
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <ft2build.h>
@@ -37,6 +38,10 @@ struct hb_font_t;
 class fontRenderClass
 {
 #ifndef SWIG
+public:
+	// Kerning compares wrapper identity, so each role keeps its own wrapper.
+	enum class FontRole { Primary, Replacement, Fallback };
+private:
 	friend class Font;
 	friend class eTextPara;
 	fbClass *fb;
@@ -48,6 +53,14 @@ class fontRenderClass
 		fontListEntry *next;
 		hb_font_t *shapingFont = nullptr;
 		std::atomic<int> wrappers{0}; // live Font wrappers using this registration
+		struct CachedFont
+		{
+			ePtr<Font> font;
+			FontRole role = FontRole::Primary;
+			int size = 0, width = 0, tabwidth = 0;
+		};
+		std::array<CachedFont, 8> fonts; // recently used wrappers, reused across paragraphs
+		size_t nextFont = 0;
 		~fontListEntry();
 	} *font;
 	std::vector<fontListEntry *> retiredFonts; // cleared registrations still used by wrappers
@@ -84,7 +97,7 @@ public:
 	std::string AddFont(const std::string &filename, const std::string &name, int scale, int renderflags = 0);
 	void ClearFonts();
 	FT_Error FTC_Face_Requester(FTC_FaceID face_id, FT_Face *aface);
-	int getFont(ePtr<Font> &font, const std::string &face, int size, int tabwidth = -1);
+	int getFont(ePtr<Font> &font, const std::string &face, int size, int tabwidth = -1, int pointWidth = 0, FontRole role = FontRole::Primary);
 	std::vector<std::string> getFontFaces();
 	fontRenderClass();
 	~fontRenderClass();
@@ -287,7 +300,7 @@ public:
 
 	int tabwidth;
 	int height;
-	Font(fontRenderClass *render, FTC_FaceID faceid, int isize, int tabwidth, int renderflags);
+	Font(fontRenderClass *render, FTC_FaceID faceid, int iwidth, int iheight, int tabwidth, int renderflags);
 	virtual ~Font();
 };
 
