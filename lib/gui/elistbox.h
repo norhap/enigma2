@@ -321,7 +321,7 @@ public:
 	void setWidgetBorderWidth(int width) override { setBorderWidth(width); }
 
 	void setBackgroundPixmap(ePtr<gPixmap> &pm) { m_style.m_background = pm; }
-	void setSelectionPixmap(ePtr<gPixmap> &pm) { m_style.m_selection = pm; }
+	void setSelectionPixmap(ePtr<gPixmap> &pm);
 	void setSelectionBorderHidden() { m_style.is_set.border = true; }
 
 	void setScrollbarForegroundPixmap(ePtr<gPixmap> &pm);

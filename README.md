@@ -90,7 +90,9 @@ disabled by default, enabled explicitly, or enabled when the current window anim
 is active. Its speed follows the configured animation speed. It requires the retained
 texture scene described above. It redraws the full frame and conservatively keeps
 foreground windows unchanged, including translucent windows; the bar does not
-move through those windows. Selection frames run between render-queue operations;
+move through those windows. Lists using a selection pixmap retain their normal,
+non-animated selection until pixmap and row content can be composed separately.
+Selection frames run between render-queue operations;
 repeated moves in the same list can retarget the bar without waiting for the
 previous motion. Unrelated drawing cancels the motion and presents the next
 complete frame. Window fades still use their existing synchronous presentation.

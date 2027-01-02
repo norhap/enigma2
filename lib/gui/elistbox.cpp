@@ -594,6 +594,8 @@ int eListbox::event(int event, void *data, void *data2)
 
 		gPainter &painter = *(gPainter *)data2;
 
+		if (m_selection_motion_pending && m_style.m_selection)
+			cancelSelectionMotion();
 		if (m_selection_motion_cancel)
 		{
 			painter.sendListboxSelection(nullptr);
@@ -1077,6 +1079,15 @@ void eListbox::setSelectionEnable(int en)
 	if (!m_selection_enabled)
 		cancelSelectionMotion();
 	entryChanged(m_selected); /* redraw current entry */
+}
+
+void eListbox::setSelectionPixmap(ePtr<gPixmap> &pm)
+{
+	if (m_style.m_selection.operator->() == pm.operator->())
+		return;
+	m_style.m_selection = pm;
+	cancelSelectionMotion();
+	entryChanged(m_selected);
 }
 
 void eListbox::entryAdded(int index)
@@ -1860,7 +1871,8 @@ void eListbox::moveSelection(int dir)
 		const eRect from(getItemPostion(oldSel), selSize);
 		const eRect to(getItemPostion(m_selected), selSize);
 		const eRect bounds(ePoint(0, 0), size());
-		if (m_selection_enabled && m_key_move && viewportStable && bounds.intersects(from) && bounds.intersects(to))
+		if (m_selection_enabled && !m_style.m_selection && m_key_move && viewportStable &&
+			bounds.intersects(from) && bounds.intersects(to))
 		{
 			gSelectionMotionSpec spec;
 			spec.from = from;
