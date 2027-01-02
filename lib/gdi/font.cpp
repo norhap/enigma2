@@ -1148,7 +1148,9 @@ void eTextPara::blit(gDC &dc, const ePoint &offset, const gRGB &cbackground, con
 
 	const eRect textBounds(area.left() + offset.x(), area.top() + offset.y(),
 		area.width(), area.height() + (current_face->size->metrics.ascender >> 6));
-	gRegion &clip = dc.m_text_clip;
+	// Reused across blits to avoid a region allocation each time; the glyph
+	// path consumes it synchronously and blit does not re-enter itself.
+	static thread_local gRegion clip;
 	clip.intersect(dc.getClip(), eRect(0, 0, surface->x, surface->y) & textBounds);
 	if (clip.rects.empty())
 		return;

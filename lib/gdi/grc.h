@@ -435,9 +435,6 @@ protected:
 
 	std::stack<gRegion> m_clip_stack;
 	gRegion m_current_clip;
-	friend class eTextPara;
-	// Glyph rendering consumes this clip synchronously during a text blit.
-	gRegion m_text_clip;
 
 	ePtr<gPixmap> m_spinner_saved, m_spinner_temp;
 	ePtr<gPixmap> *m_spinner_pic;
