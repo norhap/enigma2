@@ -1094,7 +1094,7 @@ msgid "* = Restart Required"
 msgstr "* = Reiniciar Requerido"
 
 msgid "* current animation"
-msgstr "Mismo comportamiento que la animación actual"
+msgstr "* animación actual"
 
 msgid "* Only available if more than one interface is active."
 msgstr "* Solo disponible si hay más de un interfaz activo."
@@ -5583,7 +5583,7 @@ msgid "Disable"
 msgstr "Deshabilitar"
 
 msgid "Disable Animations"
-msgstr "Animación cinematográfica"
+msgstr "Desactivar animaciones"
 
 msgid "Disable background scanning"
 msgstr "Deshabilitar la exploración en segundo plano"
@@ -6464,7 +6464,7 @@ msgid "Enable filtering in SingleEPG"
 msgstr "Habilitar filtrado en EPG Simple"
 
 msgid "Enable Focus Animation"
-msgstr "Habilitar filtrado"
+msgstr "Animar la barra de selección"
 
 msgid "Enable FreeSat EPG"
 msgstr "Activar FreeSat EPG"
@@ -16671,7 +16671,7 @@ msgid "Slide show interval (sec.)"
 msgstr "Intervalo de muestra (seg.)"
 
 msgid "Slide top to bottom"
-msgstr "Deslizar de izquierda a derecha"
+msgstr "Deslizar de arriba abajo"
 
 msgid "Slideshow / station logo"
 msgstr "Presentación de diapositivas - logotipo de la emisora"
