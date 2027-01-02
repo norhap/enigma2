@@ -37,7 +37,8 @@ bool composeSelectionBar(gEGLRenderer &renderer, const gSelectionBarStyle &style
 		if (style.pixmapBlend) {
 			glEnable(GL_BLEND);
 			glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-		}
+		} else
+			glDisable(GL_BLEND); // the row fill above leaves it enabled
 		const bool drawn = renderer.drawPixmapTexture(pixmapTexture, pixmapIn(moving), moving & screen, alphaTest);
 		glDisable(GL_BLEND);
 		if (!drawn)

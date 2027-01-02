@@ -760,6 +760,30 @@ bool gEGLRenderer::drawClippedRetainedRect(GLuint texture, int textureWidth, int
 		static_cast<float>(area.bottom()) / textureHeight, clip);
 }
 
+GLuint gEGLRenderer::uploadPixmapTexture(const gUnmanagedSurface &surface)
+{
+	if (!currentContext("uploadPixmapTexture"))
+		return 0;
+	GLuint texture = uploadSurfaceTexture(surface);
+	if (!texture)
+		return 0;
+	// Interpolation would give transparent pixels next to opaque ones a little alpha,
+	// which is enough to pass the alpha test.
+	GLint previousTexture = 0;
+	glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture);
+	glBindTexture(GL_TEXTURE_2D, texture);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	glBindTexture(GL_TEXTURE_2D, previousTexture);
+	const GLenum error = glGetError();
+	if (error != GL_NO_ERROR) {
+		eWarning("[gEGLRenderer] cannot prepare the pixmap texture: 0x%x", error);
+		glDeleteTextures(1, &texture);
+		return 0;
+	}
+	return texture;
+}
+
 bool gEGLRenderer::drawRetainedContent(GLuint texture, int textureWidth, int textureHeight, const eRect &area,
 	const gRowBackground &background)
 {

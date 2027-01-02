@@ -324,7 +324,7 @@ bool gEGLPresenter::beginSelectionMotion(const gSelectionMotionSpec &spec)
 	if (spec.bar.pixmap && !m_selectionPixmap) {
 		if (!spec.bar.pixmap->surface)
 			return false;
-		m_selectionPixmap = uploadSurfaceTexture(*spec.bar.pixmap->surface);
+		m_selectionPixmap = m_renderer.uploadPixmapTexture(*spec.bar.pixmap->surface);
 		if (!m_selectionPixmap)
 			return false;
 	}

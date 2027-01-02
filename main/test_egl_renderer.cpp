@@ -274,7 +274,11 @@ void checkNear(int x, int y, int red, int green, int blue, int tolerance)
 	auto near = [tolerance](int actual, int expected) {
 		return actual - expected <= tolerance && expected - actual <= tolerance;
 	};
-	assert(near(pixel[0], red) && near(pixel[1], green) && near(pixel[2], blue));
+	const bool matches = near(pixel[0], red) && near(pixel[1], green) && near(pixel[2], blue);
+	if (!matches)
+		eWarning("[test] pixel %d,%d is %d,%d,%d instead of %d,%d,%d", x, y,
+			pixel[0], pixel[1], pixel[2], red, green, blue);
+	assert(matches);
 }
 
 void testRoundedRect(gEGLRenderer &renderer)
@@ -476,7 +480,7 @@ void testSelectionPixmapBar(gEGLRenderer &renderer)
 		assert(renderer.resetScene(scene));
 		assert(renderer.captureSceneCopy(after));
 		assert(renderer.destroyScene());
-		GLuint texture = uploadSurfaceTexture(*pixmap->surface);
+		GLuint texture = renderer.uploadPixmapTexture(*pixmap->surface);
 		assert(texture);
 
 		gSelectionBarStyle style;
@@ -517,7 +521,7 @@ void testSelectionPixmapBar(gEGLRenderer &renderer)
 			for (int x = 0; x < 4; ++x)
 				checkColor(x, y, afterPixels[y * 4 + x]);
 
-		glDeleteTextures(1, &texture);
+		renderer.releaseSceneCopy(texture);
 		renderer.releaseSceneCopy(before);
 		renderer.releaseSceneCopy(after);
 	}

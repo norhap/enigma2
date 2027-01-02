@@ -95,6 +95,8 @@ public:
 		const eRect &source, float alpha);
 	bool drawClippedRetainedRect(GLuint texture, int textureWidth, int textureHeight, const eRect &area,
 		const gRoundedClip &clip);
+	// Uploads a pixmap for drawPixmapTexture and drawRetainedContent. Release it with releaseSceneCopy.
+	GLuint uploadPixmapTexture(const gUnmanagedSurface &surface);
 	// Draws the area of a retained copy without the row background behind its content.
 	bool drawRetainedContent(GLuint texture, int textureWidth, int textureHeight, const eRect &area,
 		const gRowBackground &background);
