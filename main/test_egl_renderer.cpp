@@ -55,10 +55,15 @@ void testTrafficIntervals()
 	stats.sceneReadBytes += 20;
 	stats.sceneReadOps += 1;
 	stats.flushes += 1;
+	const size_t rectangle = static_cast<size_t>(gEGLCpuDraw::rectangle);
+	stats.cpuDrawPixels[rectangle] = 64;
+	stats.cpuDrawOps[rectangle] = 2;
 	assert(window.sample(start + std::chrono::seconds(12), snapshotEGLTraffic(stats), delta, elapsed));
 	assert(elapsed == 7000 && delta.flushes == 1);
 	assert(delta.sceneUpload.units == 0 && delta.atlasUpload.units == 0);
 	assert(delta.sceneRead.units == 20 && delta.sceneRead.ops == 1);
+	assert(delta.cpuDraw[rectangle].units == 64 && delta.cpuDraw[rectangle].ops == 2);
+	assert(delta.cpuDraw[static_cast<size_t>(gEGLCpuDraw::fill)].ops == 0);
 }
 
 void checkPixel(int x, int y, uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha)

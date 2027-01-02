@@ -89,6 +89,9 @@ not presented. Compatibility with all external plugins is unverified.
 For diagnostics, `E2EGL_TRAFFIC_STATS=1` logs transfer counters at the next flush
 after at least five seconds. Each report covers the activity since the previous
 report, including texture and glyph-atlas uploads, scene readbacks and GPU copies.
+A second line counts what the CPU drew while a batch was pending, by kind and
+area: fills, blended, scaled, rounded and other blits, rectangles, lines and
+text, plus readbacks of the whole batch.
 The first interval also includes startup traffic; idle periods are reported at the
 next flush. These are logical payload estimates, not measured physical bandwidth
 or GPU stall times, and may not include transfers performed by drivers or plugins.

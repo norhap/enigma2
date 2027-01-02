@@ -8,6 +8,10 @@
 #include <cstring>
 
 // Diagnostics for GPU<->CPU traffic. Enabled with E2EGL_TRAFFIC_STATS=1.
+// What the CPU drew while a GLES batch was pending; fullSync is a readback of the whole batch.
+enum class gEGLCpuDraw { fill, blendBlit, scaledBlit, roundedBlit, otherBlit, rectangle, line, text, fullSync, count };
+constexpr size_t eglCpuDrawKinds = static_cast<size_t>(gEGLCpuDraw::count);
+
 struct gEGLTrafficStats {
 	std::atomic<uint64_t> sceneUploadBytes{0}, sceneUploadOps{0};
 	std::atomic<uint64_t> sceneReadBytes{0}, sceneReadOps{0};
@@ -16,6 +20,7 @@ struct gEGLTrafficStats {
 	std::atomic<uint64_t> sceneCopyBytes{0}, sceneCopyOps{0};
 	std::atomic<uint64_t> glyphDrawPixels{0}, glyphDrawOps{0};
 	std::atomic<uint64_t> flushes{0};
+	std::atomic<uint64_t> cpuDrawPixels[eglCpuDrawKinds]{}, cpuDrawOps[eglCpuDrawKinds]{};
 };
 
 struct gEGLTrafficCount {
@@ -25,18 +30,22 @@ struct gEGLTrafficCount {
 struct gEGLTrafficSnapshot {
 	gEGLTrafficCount sceneUpload, sceneRead, textureUpload, atlasUpload, sceneCopy, glyphDraw;
 	uint64_t flushes = 0;
+	gEGLTrafficCount cpuDraw[eglCpuDrawKinds];
 };
 
 inline gEGLTrafficSnapshot snapshotEGLTraffic(const gEGLTrafficStats &s)
 {
 	const auto load = [](const std::atomic<uint64_t> &value) { return value.load(std::memory_order_relaxed); };
-	return {{load(s.sceneUploadBytes), load(s.sceneUploadOps)},
+	gEGLTrafficSnapshot snapshot = {{load(s.sceneUploadBytes), load(s.sceneUploadOps)},
 		{load(s.sceneReadBytes), load(s.sceneReadOps)},
 		{load(s.textureUploadBytes), load(s.textureUploadOps)},
 		{load(s.atlasUploadBytes), load(s.atlasUploadOps)},
 		{load(s.sceneCopyBytes), load(s.sceneCopyOps)},
 		{load(s.glyphDrawPixels), load(s.glyphDrawOps)},
 		load(s.flushes)};
+	for (size_t kind = 0; kind < eglCpuDrawKinds; ++kind)
+		snapshot.cpuDraw[kind] = {load(s.cpuDrawPixels[kind]), load(s.cpuDrawOps[kind])};
+	return snapshot;
 }
 
 class gEGLTrafficWindow {
@@ -67,6 +76,8 @@ public:
 			difference(current.sceneCopy, m_previous.sceneCopy),
 			difference(current.glyphDraw, m_previous.glyphDraw),
 			current.flushes - m_previous.flushes};
+		for (size_t kind = 0; kind < eglCpuDrawKinds; ++kind)
+			delta.cpuDraw[kind] = difference(current.cpuDraw[kind], m_previous.cpuDraw[kind]);
 		elapsedMs = static_cast<uint64_t>(elapsed.count());
 		m_previous = current;
 		m_since = now;
@@ -119,4 +130,28 @@ inline void dumpEGLTrafficStats()
 		static_cast<unsigned long long>(delta.sceneRead.ops), static_cast<unsigned long long>(delta.sceneRead.units),
 		static_cast<unsigned long long>(delta.sceneCopy.ops), static_cast<unsigned long long>(delta.sceneCopy.units),
 		static_cast<unsigned long long>(delta.glyphDraw.ops), static_cast<unsigned long long>(delta.glyphDraw.units));
+	const auto ops = [&delta](gEGLCpuDraw kind) {
+		return static_cast<unsigned long long>(delta.cpuDraw[static_cast<size_t>(kind)].ops);
+	};
+	const auto pixels = [&delta](gEGLCpuDraw kind) {
+		return static_cast<unsigned long long>(delta.cpuDraw[static_cast<size_t>(kind)].units);
+	};
+	eWarning("[gEGLTraffic] CPU draws in the batch: fills %llu/%llu px, blended blits %llu/%llu px, "
+		"scaled blits %llu/%llu px, rounded blits %llu/%llu px, other blits %llu/%llu px, "
+		"rectangles %llu/%llu px, lines %llu/%llu px, text %llu/%llu px; whole-batch readbacks %llu/%llu px",
+		ops(gEGLCpuDraw::fill), pixels(gEGLCpuDraw::fill),
+		ops(gEGLCpuDraw::blendBlit), pixels(gEGLCpuDraw::blendBlit),
+		ops(gEGLCpuDraw::scaledBlit), pixels(gEGLCpuDraw::scaledBlit),
+		ops(gEGLCpuDraw::roundedBlit), pixels(gEGLCpuDraw::roundedBlit),
+		ops(gEGLCpuDraw::otherBlit), pixels(gEGLCpuDraw::otherBlit),
+		ops(gEGLCpuDraw::rectangle), pixels(gEGLCpuDraw::rectangle),
+		ops(gEGLCpuDraw::line), pixels(gEGLCpuDraw::line),
+		ops(gEGLCpuDraw::text), pixels(gEGLCpuDraw::text),
+		ops(gEGLCpuDraw::fullSync), pixels(gEGLCpuDraw::fullSync));
+}
+
+inline void recordEGLCpuDraw(gEGLCpuDraw kind, uint64_t pixels)
+{
+	gEGLTrafficStats &s = eglTrafficStats();
+	recordEGLTraffic(s.cpuDrawPixels[static_cast<size_t>(kind)], s.cpuDrawOps[static_cast<size_t>(kind)], pixels);
 }
