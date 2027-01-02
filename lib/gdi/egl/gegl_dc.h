@@ -158,6 +158,8 @@ public:
 	// main DC to other threads. The caller must serialize backend selection.
 	// The provider must outlive the main registration.
 	bool registerAsMain();
+	// Render thread only. Registration holds a reference until unregisterAsMain.
+	bool isRegisteredMain() const { return m_mainRegistrationProvider != nullptr; }
 	// Serialize selection before exposing any main DC; the caller must first
 	// establish safe display ownership. Keep this DC, the controller, provider
 	// and surface alive through registration or pending cleanup. Selected means

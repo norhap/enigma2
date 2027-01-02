@@ -8,6 +8,7 @@
 #endif
 #include <cstdint>
 #include <lib/gdi/erect.h>
+#include <lib/gdi/gpixmap.h>
 #include <lib/gdi/egl/shader/guniform_cache.h>
 
 struct gRoundedClip {
@@ -15,6 +16,15 @@ struct gRoundedClip {
 	eRect second;
 	float radius;
 	uint8_t edges;
+};
+
+// How a selected row was painted below its content: a pixmap at rect, over base when filled.
+struct gRowBackground {
+	GLuint texture;
+	eRect rect;
+	int alphaTest; // gTextureShader mode; alphaTestOff blends the pixmap
+	bool filled;
+	gRGB base;
 };
 
 class gTextureShader {
@@ -53,6 +63,14 @@ private:
 	GLint m_clip_second = -1;
 	GLint m_clip_radii = -1;
 	GLint m_clip_texture = -1;
+	GLuint m_content_program = 0;
+	bool m_content_checked = false;
+	GLint m_content_projection = -1;
+	GLint m_content_texture = -1;
+	GLint m_content_bar = -1;
+	GLint m_content_bar_rect = -1;
+	GLint m_content_base = -1;
+	GLint m_content_alpha_test = -1;
 	float m_projection[16] = {};
 
 	GLint m_projection_location;
@@ -77,7 +95,9 @@ private:
 	gUniformCache m_uniforms;
 
 	GLuint compileShader(GLenum type, const char* source);
+	GLuint linkProgram(const char *vertex, const char *fragment, const char *name);
 	bool initClipProgram();
+	bool initContentProgram();
 	bool checkError(const char* stage);
 	void bindVAO();
 	void unbindVAO();
@@ -101,6 +121,10 @@ public:
 	void setFramebufferResolution(float width, float height);
 	bool drawClippedCopy(const eRect &dest, GLuint texture, float u0, float v0, float u1, float v1,
 		const gRoundedClip &clip);
+	// Copies only the pixels that differ from the row's background: text and icons.
+	// Pixels whose background is unknown are copied too. Needs blending disabled.
+	bool drawContentCopy(const eRect &dest, GLuint texture, float u0, float v0, float u1, float v1,
+		const gRowBackground &background);
 	bool drawTexture(float x, float y, float width, float height, GLuint texture_id, float global_alpha = 1.0f, float radius = 0.0f, uint8_t edges = 0, float u0 = 0.0f, float v0 = 0.0f,
 					 float u1 = 1.0f, float v1 = 1.0f, int alpha_test = alphaTestOff, bool luma_texture = false, float mask_x = 0.0f, float mask_y = 0.0f, float mask_width = -1.0f,
 					 float mask_height = -1.0f, bool output_bgra = false, GLuint previousTexture = 0, float transition = 1.0f, bool currentPremultiplied = false, bool previousPremultiplied = false);

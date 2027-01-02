@@ -41,6 +41,7 @@ class gEGLPresenter
 	GLuint m_selectionOrigin = 0;
 	GLuint m_selectionTargetBefore = 0;
 	GLuint m_selectionAfter = 0;
+	GLuint m_selectionPixmap = 0;
 	gSelectionMotionSpec m_selectionSpec;
 	gSelectionMotion m_selectionMotion;
 	unsigned long long m_selectionNextUs = 0;

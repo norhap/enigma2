@@ -274,7 +274,11 @@ void checkNear(int x, int y, int red, int green, int blue, int tolerance)
 	auto near = [tolerance](int actual, int expected) {
 		return actual - expected <= tolerance && expected - actual <= tolerance;
 	};
-	assert(near(pixel[0], red) && near(pixel[1], green) && near(pixel[2], blue));
+	const bool matches = near(pixel[0], red) && near(pixel[1], green) && near(pixel[2], blue);
+	if (!matches)
+		eWarning("[test] pixel %d,%d is %d,%d,%d instead of %d,%d,%d", x, y,
+			pixel[0], pixel[1], pixel[2], red, green, blue);
+	assert(matches);
 }
 
 void testRoundedRect(gEGLRenderer &renderer)
@@ -421,6 +425,106 @@ void testSelectionBar(gEGLRenderer &renderer)
 	renderer.releaseSceneCopy(after);
 	renderer.releaseSceneCopy(targetBefore);
 	assert(before == 0 && after == 0 && targetBefore == 0);
+	if (blendEnabled)
+		glEnable(GL_BLEND);
+	else
+		glDisable(GL_BLEND);
+}
+
+void testSelectionPixmapBar(gEGLRenderer &renderer)
+{
+	assert(renderer.destroyScene());
+	const GLboolean blendEnabled = glIsEnabled(GL_BLEND);
+	const uint32_t base = 0xff202020, plain = 0xff050505, text = 0xffffffff, icon = 0xff00ff00;
+	const eRect from(0, 0, 4, 2), to(0, 2, 4, 2), halfway(0, 1, 4, 2);
+	const gRegion uncovered;
+
+	for (bool blend : {false, true}) {
+		// A red line above a blue one, with a translucent and a transparent column.
+		ePtr<gPixmap> pixmap = new gPixmap(eSize(4, 2), 32, gPixmap::accelNever);
+		uint32_t *bar = static_cast<uint32_t *>(pixmap->surface->data);
+		const int stride = pixmap->surface->stride / 4;
+		const uint32_t lines[2] = {0xffff0000, 0xff0000ff};
+		uint32_t rest[2][4];
+		for (int y = 0; y < 2; ++y)
+			for (int x = 0; x < 4; ++x) {
+				uint32_t pixel = lines[y];
+				if (x == 0)
+					pixel = (pixel & 0xffffff) | 0x80000000;
+				else if (x == 3)
+					pixel = 0;
+				bar[y * stride + x] = pixel;
+				gRGB blended(base);
+				blended.alpha_blend(gRGB(pixel));
+				rest[y][x] = blend ? blended.value : (pixel ? pixel : base);
+			}
+		std::array<uint32_t, 16> beforePixels, afterPixels;
+		beforePixels.fill(plain);
+		afterPixels.fill(plain);
+		for (int y = 0; y < 2; ++y)
+			for (int x = 0; x < 4; ++x) {
+				beforePixels[y * 4 + x] = rest[y][x];
+				afterPixels[(y + 2) * 4 + x] = rest[y][x];
+			}
+		beforePixels[1 * 4 + 1] = text;
+		afterPixels[2 * 4 + 2] = icon;
+
+		gUnmanagedSurface scene(4, 4, 32);
+		scene.stride = 4 * sizeof(uint32_t);
+		scene.data = beforePixels.data();
+		assert(renderer.createScene(scene));
+		assert(renderer.resetScene(scene));
+		GLuint before = 0, after = 0;
+		assert(renderer.captureSceneCopy(before));
+		scene.data = afterPixels.data();
+		assert(renderer.resetScene(scene));
+		assert(renderer.captureSceneCopy(after));
+		assert(renderer.destroyScene());
+		GLuint texture = renderer.uploadPixmapTexture(*pixmap->surface);
+		assert(texture);
+
+		gSelectionBarStyle style;
+		style.pixmap = pixmap;
+		style.pixmapRect = eRect(0, 0, 4, 2);
+		style.pixmapBlend = blend;
+		assert(!composeSelectionBar(renderer, style, before, after, 4, 4, from, to, halfway, uncovered));
+
+		const auto checkColor = [](int x, int y, uint32_t color) {
+			checkNear(x, y, (color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff, 2);
+		};
+		for (bool filled : {true, false}) {
+			style.colors.clear();
+			if (filled)
+				style.colors.push_back(gRGB(0x20, 0x20, 0x20));
+			assert(composeSelectionBar(renderer, style, before, after, 4, 4, from, to, halfway, uncovered, 0, texture));
+			// The pixmap moved by one line; neither row keeps its own copy of it.
+			checkColor(2, 1, lines[0]);
+			checkColor(1, 2, lines[1]);
+			// Text and icons of both rows stay above it.
+			checkColor(1, 1, text);
+			checkColor(2, 2, icon);
+			// The bar has left the first line and not reached the last one.
+			checkColor(1, 0, plain);
+			checkColor(1, 3, plain);
+			// Transparent pixels show the row fill.
+			checkColor(3, 1, base);
+			checkColor(3, 2, base);
+			if (filled && blend) {
+				checkColor(0, 1, rest[0][0]);
+				checkColor(0, 2, rest[1][0]);
+			}
+		}
+		// At rest the frame equals the finished scene.
+		style.colors.assign(1, gRGB(0x20, 0x20, 0x20));
+		assert(composeSelectionBar(renderer, style, before, after, 4, 4, from, to, to, uncovered, 0, texture));
+		for (int y = 0; y < 4; ++y)
+			for (int x = 0; x < 4; ++x)
+				checkColor(x, y, afterPixels[y * 4 + x]);
+
+		renderer.releaseSceneCopy(texture);
+		renderer.releaseSceneCopy(before);
+		renderer.releaseSceneCopy(after);
+	}
 	if (blendEnabled)
 		glEnable(GL_BLEND);
 	else
@@ -1199,6 +1303,7 @@ void testEglRenderer()
 	testRetainedRect(renderer);
 	testRoundedRect(renderer);
 	testSelectionBar(renderer);
+	testSelectionPixmapBar(renderer);
 	testSelectionMotion();
 	testSelectionGesture();
 	testWindowEffect(renderer);

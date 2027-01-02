@@ -92,6 +92,7 @@ public:
 	int setCurrentMarked(bool);
 
 	int getItemHeight() { return m_itemheight; }
+	bool blendsSelectionPixmap() override { return true; }
 	void setItemHeight(int height);
 	void setHideNumberMarker(bool doHide) { m_hide_number_marker = doHide; }
 	void setShowTwoLines(int mode) { m_show_two_lines = mode; }

@@ -6,12 +6,30 @@
 #include <lib/gdi/region.h>
 #include <vector>
 
-// Look of the moving selection bar: 1 to 16 evenly spaced colours.
+// Look of the moving selection bar: 1 to 16 evenly spaced colours, or a selection pixmap.
 struct gSelectionBarStyle {
+	// With a pixmap: the colour painted below it, or none when that is not known.
 	std::vector<gRGB> colors;
+	ePtr<gPixmap> pixmap;
+	eRect pixmapRect; // relative to the row, unscaled; the row cuts it
+	bool pixmapBlend = false; // otherwise it is painted with an alpha test
 	bool vertical = true;
 	float radius = 0.0f;
 	uint8_t edges = 15;
+
+	gSelectionBarStyle() = default;
+	gSelectionBarStyle(const gSelectionBarStyle &) = default;
+	// ePtr only assigns from a non-const ePtr.
+	gSelectionBarStyle &operator=(const gSelectionBarStyle &other) {
+		colors = other.colors;
+		pixmap = other.pixmap.operator->();
+		pixmapRect = other.pixmapRect;
+		pixmapBlend = other.pixmapBlend;
+		vertical = other.vertical;
+		radius = other.radius;
+		edges = other.edges;
+		return *this;
+	}
 };
 
 struct gSelectionMotionSpec {

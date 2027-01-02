@@ -311,6 +311,7 @@ bool gEGLPresenter::canRetargetSelection(const gSelectionMotionSpec &spec) const
 {
 	return selectionActive() && spec.source && spec.source == m_selectionSpec.source &&
 		spec.from == m_selectionSpec.to &&
+		spec.bar.pixmap.operator->() == m_selectionSpec.bar.pixmap.operator->() &&
 		spec.from.size() == m_selectionSpec.from.size() && spec.to.size() == spec.from.size();
 }
 
@@ -319,6 +320,14 @@ bool gEGLPresenter::beginSelectionMotion(const gSelectionMotionSpec &spec)
 	if (!m_selectionBefore || (selectionActive() && !canRetargetSelection(spec)) ||
 		!prepareSceneOperation("beginSelectionMotion"))
 		return false;
+	// A retarget keeps the pixmap, so its texture is uploaded once per gesture.
+	if (spec.bar.pixmap && !m_selectionPixmap) {
+		if (!spec.bar.pixmap->surface)
+			return false;
+		m_selectionPixmap = m_renderer.uploadPixmapTexture(*spec.bar.pixmap->surface);
+		if (!m_selectionPixmap)
+			return false;
+	}
 	GLuint after = 0;
 	if (!m_renderer.captureSceneCopy(after))
 		return false;
@@ -355,7 +364,7 @@ bool gEGLPresenter::advanceSelectionMotion(unsigned long long nowUs)
 		return finishSelectionMotion();
 	if (!composeSelectionBar(m_renderer, m_selectionSpec.bar, m_selectionOrigin, m_selectionAfter,
 		m_width, m_height, m_selectionSpec.from, m_selectionSpec.to, m_selectionMotion.moving(),
-		m_selectionSpec.covered, m_selectionTargetBefore) || !m_context.swapBuffers())
+		m_selectionSpec.covered, m_selectionTargetBefore, m_selectionPixmap) || !m_context.swapBuffers())
 		return false;
 	m_selectionNextUs = gAnimationNowUs() +
 		static_cast<unsigned long long>(m_selectionMotion.nextFrameDelayMs() * 1000.0f);
@@ -374,7 +383,9 @@ bool gEGLPresenter::finishSelectionMotion()
 bool gEGLPresenter::cancelSelectionMotion()
 {
 	m_selectionNextUs = m_selectionLimitUs = 0;
-	if (!m_selectionBefore && !m_selectionOrigin && !m_selectionTargetBefore && !m_selectionAfter)
+	m_selectionSpec.bar.pixmap = nullptr;
+	if (!m_selectionBefore && !m_selectionOrigin && !m_selectionTargetBefore && !m_selectionAfter &&
+		!m_selectionPixmap)
 		return true;
 	if (!prepareSceneOperation("cancelSelectionMotion"))
 		return false;
@@ -382,6 +393,7 @@ bool gEGLPresenter::cancelSelectionMotion()
 	m_renderer.releaseSceneCopy(m_selectionOrigin);
 	m_renderer.releaseSceneCopy(m_selectionTargetBefore);
 	m_renderer.releaseSceneCopy(m_selectionAfter);
+	m_renderer.releaseSceneCopy(m_selectionPixmap);
 	return true;
 }
 
@@ -418,6 +430,8 @@ bool gEGLPresenter::stop()
 		m_renderer.releaseSceneCopy(m_selectionOrigin);
 		m_renderer.releaseSceneCopy(m_selectionTargetBefore);
 		m_renderer.releaseSceneCopy(m_selectionAfter);
+		m_renderer.releaseSceneCopy(m_selectionPixmap);
+		m_selectionSpec.bar.pixmap = nullptr;
 		m_selectionNextUs = m_selectionLimitUs = 0;
 		released = m_renderer.release();
 		m_rendererReady = false;

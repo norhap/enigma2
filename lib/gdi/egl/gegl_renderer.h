@@ -95,6 +95,14 @@ public:
 		const eRect &source, float alpha);
 	bool drawClippedRetainedRect(GLuint texture, int textureWidth, int textureHeight, const eRect &area,
 		const gRoundedClip &clip);
+	// Uploads a pixmap for drawPixmapTexture and drawRetainedContent. Release it with releaseSceneCopy.
+	GLuint uploadPixmapTexture(const gUnmanagedSurface &surface);
+	// Draws the area of a retained copy without the row background behind its content.
+	bool drawRetainedContent(GLuint texture, int textureWidth, int textureHeight, const eRect &area,
+		const gRowBackground &background);
+	// Draws an unscaled pixmap texture at dest, cut to clip. Alpha test modes replace the
+	// pixels; alphaTestOff leaves blending to the caller.
+	bool drawPixmapTexture(GLuint texture, const eRect &dest, const eRect &clip, int alphaTest);
 	// Fill a rounded rectangle on the screen with a linear gradient of 1 to 16 evenly
 	// spaced colours, using the gPixmap alpha convention. The caller controls blending.
 	bool drawRoundedRect(const eRect &dest, float radius, const gRGB *colors, int count, bool vertical,
