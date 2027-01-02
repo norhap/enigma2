@@ -63,6 +63,8 @@ gdi_libenigma_gdi_a_SOURCES += \
 	gdi/egl/ganimationeffects.h \
 	gdi/egl/gselectionmotion.cpp \
 	gdi/egl/gselectionmotion.h \
+	gdi/egl/gselectiongesture.cpp \
+	gdi/egl/gselectiongesture.h \
 	gdi/egl/gegl_dc.cpp \
 	gdi/egl/gegl_dc.h \
 	gdi/egl/gegl_trial_channel.cpp \
