@@ -760,6 +760,37 @@ bool gEGLRenderer::drawClippedRetainedRect(GLuint texture, int textureWidth, int
 		static_cast<float>(area.bottom()) / textureHeight, clip);
 }
 
+bool gEGLRenderer::drawRetainedContent(GLuint texture, int textureWidth, int textureHeight, const eRect &area,
+	const gRowBackground &background)
+{
+	if (!currentContext("drawRetainedContent") || !texture || textureWidth <= 0 || textureHeight <= 0 ||
+		area.empty() || area.left() < 0 || area.top() < 0 || area.right() > textureWidth ||
+		area.bottom() > textureHeight || !background.texture || background.rect.empty()) {
+		eWarning("[gEGLRenderer] cannot draw the retained row content");
+		return false;
+	}
+	bindScreen();
+	return m_shader.drawContentCopy(area, texture, static_cast<float>(area.left()) / textureWidth,
+		static_cast<float>(area.top()) / textureHeight, static_cast<float>(area.right()) / textureWidth,
+		static_cast<float>(area.bottom()) / textureHeight, background);
+}
+
+bool gEGLRenderer::drawPixmapTexture(GLuint texture, const eRect &dest, const eRect &clip, int alphaTest)
+{
+	if (!currentContext("drawPixmapTexture") || !texture || dest.empty()) {
+		eWarning("[gEGLRenderer] cannot draw the pixmap texture");
+		return false;
+	}
+	const eRect area = dest & clip;
+	if (area.empty())
+		return true;
+	bindScreen();
+	const float width = dest.width(), height = dest.height();
+	return m_shader.drawTexture(area.left(), area.top(), area.width(), area.height(), texture, 1, 0, 0,
+		(area.left() - dest.left()) / width, (area.top() - dest.top()) / height,
+		(area.right() - dest.left()) / width, (area.bottom() - dest.top()) / height, alphaTest, false);
+}
+
 bool gEGLRenderer::drawRoundedRect(const eRect &dest, float radius, const gRGB *colors, int count, bool vertical,
 	uint8_t edges)
 {

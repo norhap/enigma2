@@ -8,9 +8,10 @@
 // Draws the selection bar at moving, a rectangle between from and to, onto the screen.
 // before and after are retained scene copies (gEGLRenderer::captureSceneCopy) of the
 // same width and height. Each call redraws the full screen for destroyed swap buffers.
+// A style with a pixmap needs its uploaded texture in pixmapTexture.
 bool composeSelectionBar(gEGLRenderer &renderer, const gSelectionBarStyle &style, GLuint before, GLuint after,
 	int width, int height, const eRect &from, const eRect &to, const eRect &moving,
-	const gRegion &covered, GLuint beforeTarget = 0);
+	const gRegion &covered, GLuint beforeTarget = 0, GLuint pixmapTexture = 0);
 
 // Destination rectangle and alpha of a window animation preset at a progress in [0, 1].
 // Follows the geometry of the OpenATV window effect. Compact presets use the same

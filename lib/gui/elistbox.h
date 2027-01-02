@@ -60,6 +60,9 @@ protected:
 	virtual uint8_t getOrientation() { return 1; }
 	virtual int getMaxItemTextWidth() { return 1; }
 	virtual int getScrollPos() { return 0; }
+	// Whether paint() blends the selection pixmap at the row's origin instead of
+	// centring it with an alpha test.
+	virtual bool blendsSelectionPixmap() { return false; }
 
 	eListbox *m_listbox;
 #endif
@@ -535,6 +538,7 @@ public:
 	void entryReset(bool cursorHome = true);
 	// Selection motion for the EGL path; sent to the DC from evtPaint.
 	void cancelSelectionMotion();
+	bool selectionBarStyle(eWindowStyle &style, gSelectionBarStyle &bar) const;
 	unsigned long long m_last_press_us = 0;
 	unsigned long long m_pending_press_us = 0;
 	unsigned long long m_pending_previous_press_us = 0;

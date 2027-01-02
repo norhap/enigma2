@@ -76,6 +76,8 @@ class SelectionTestContent : public iListboxContent
 	int m_line = 0;
 
 public:
+	bool blendsPixmap = false;
+	bool blendsSelectionPixmap() override { return blendsPixmap; }
 	void cursorHome() override { m_cursor = 0; }
 	void cursorEnd() override { m_cursor = size(); }
 	int cursorMove(int count) override { return cursorSet(m_cursor + count); }
@@ -99,6 +101,7 @@ class SelectionRecordingDC : public gDC
 public:
 	int cancels = 0;
 	int moves = 0;
+	gSelectionBarStyle bar;
 
 	bool supportsListboxAnimations() const override { return true; }
 	void exec(const gOpcode *opcode) override
@@ -106,7 +109,10 @@ public:
 		if (opcode->opcode == gOpcode::sendListboxSelection)
 		{
 			if (opcode->parm.setListboxSelection)
+			{
 				++moves;
+				bar = opcode->parm.setListboxSelection->bar;
+			}
 			else
 				++cancels;
 		}
@@ -137,27 +143,41 @@ void testSelectionPixmapMotion(gRC &rc)
 	list.m_selection_motion_cancel = false;
 	list.setSelectionPixmap(pixmap);
 	assert(!list.m_selection_motion_cancel);
-	list.moveSelection(eListbox::moveDown);
-	assert(!list.m_selection_motion_pending && list.m_selection_motion_cancel);
 
-	ePtr<gPixmap> none;
-	list.setSelectionPixmap(none);
-	list.m_selection_motion_cancel = false;
-	list.moveSelection(eListbox::moveUp);
-	assert(list.m_selection_motion_pending && !list.m_selection_motion_cancel);
-
-	list.getLocalStyle()->m_selection = pixmap;
 	list.setStyle(new eWindowStyleSimple);
-	list.setTransparent(1);
 	ePtr<SelectionRecordingDC> dc = new SelectionRecordingDC;
 	gRegion region(eRect(0, 0, 40, 40));
-	{
-		gPainter painter(dc);
-		static_cast<eWidget &>(list).event(eWidget::evtPaint, &region, &painter);
-	}
-	rc.invoke([]() {});
-	assert(!list.m_selection_motion_pending && !list.m_selection_motion_cancel);
-	assert(dc->cancels == 1 && dc->moves == 0);
+	const auto paint = [&]() {
+		{
+			gPainter painter(dc);
+			static_cast<eWidget &>(list).event(eWidget::evtPaint, &region, &painter);
+		}
+		rc.invoke([]() {});
+		assert(!list.m_selection_motion_pending && !list.m_selection_motion_cancel);
+	};
+
+	// A vertical list centres the pixmap in the height of the row.
+	list.moveSelection(eListbox::moveDown);
+	assert(list.m_selection_motion_pending && !list.m_selection_motion_cancel);
+	paint();
+	assert(dc->cancels == 0 && dc->moves == 1);
+	assert(dc->bar.pixmap.operator->() == pixmap.operator->() && !dc->bar.pixmapBlend);
+	assert(dc->bar.pixmapRect == eRect(0, 3, 4, 4) && dc->bar.colors.size() == 1);
+
+	// The service list blends it at the origin; below a transparent list nothing is known.
+	content->blendsPixmap = true;
+	list.getLocalStyle()->is_set.transparent_background = true;
+	list.moveSelection(eListbox::moveUp);
+	paint();
+	assert(dc->cancels == 0 && dc->moves == 2);
+	assert(dc->bar.pixmapBlend && dc->bar.pixmapRect == eRect(0, 0, 4, 4) && dc->bar.colors.empty());
+
+	// A style change between the move and the paint is honoured.
+	list.moveSelection(eListbox::moveDown);
+	list.getLocalStyle()->m_selection = new gPixmap(eSize(4, 4), 16, gPixmap::accelNever);
+	paint();
+	assert(dc->cancels == 1 && dc->moves == 2);
+	dc->bar.pixmap = nullptr;
 }
 
 void testTextOffsetLifetime(gRC &rc)

@@ -594,7 +594,7 @@ int eListbox::event(int event, void *data, void *data2)
 
 		gPainter &painter = *(gPainter *)data2;
 
-		if (m_selection_motion_pending && m_style.m_selection)
+		if (m_selection_motion_pending && !selectionBarStyle(*style, m_selection_motion.bar))
 			cancelSelectionMotion();
 		if (m_selection_motion_cancel)
 		{
@@ -604,11 +604,9 @@ int eListbox::event(int event, void *data, void *data2)
 		if (m_selection_motion_pending)
 		{
 			m_selection_motion.covered = selectionCoveredRegion();
-			if ((!m_style.m_gradient_set[1] || m_style.m_gradient_colors[1].empty()) &&
-				!m_style.is_set.background_color_selected)
-				m_selection_motion.bar.colors[0] = style->getColor(eWindowStyleSkinned::colListboxBackgroundSelected);
 			painter.sendListboxSelection(&m_selection_motion);
 			m_selection_motion_pending = false;
+			m_selection_motion.bar.pixmap = nullptr;
 		}
 
 		if (m_paint_pixmap && m_textPixmap) {
@@ -1482,6 +1480,45 @@ ePoint eListbox::getItemPostion(int index)
 	return ePoint(posx + xOffset, posy + yOffset);
 }
 
+// The look of the selected row, for the moving bar. False when the bar cannot show it.
+bool eListbox::selectionBarStyle(eWindowStyle &style, gSelectionBarStyle &bar) const
+{
+	bar = gSelectionBarStyle();
+	const gRGB selected = m_style.is_set.background_color_selected ? m_style.m_background_color_selected :
+		style.getColor(eWindowStyleSkinned::colListboxBackgroundSelected);
+	if (!m_style.m_selection)
+	{
+		// Same colours as the selected row: its gradient, or the solid selection colour.
+		if (m_style.m_gradient_set[1] && !m_style.m_gradient_colors[1].empty())
+		{
+			bar.colors = m_style.m_gradient_colors[1];
+			bar.vertical = m_style.m_gradient_direction[1] == 1;
+		}
+		else
+			bar.colors.push_back(selected);
+		bar.radius = m_style.cornerRadius(1);
+		bar.edges = m_style.cornerRadiusEdges(1);
+		return true;
+	}
+
+	const gUnmanagedSurface *surface = m_style.m_selection->surface;
+	if (!surface || (surface->bpp != 32 && !(surface->bpp == 8 && surface->clut.data)))
+		return false;
+	const eSize row(m_style.m_selection_width, m_style.m_selection_height);
+	const eSize size = m_style.m_selection->size();
+	const bool blend = m_content->blendsSelectionPixmap();
+	const ePoint position(!blend && (m_orientation & 2) ? (row.width() - size.width()) / 2 : 0,
+		!blend && (m_orientation & 1) ? (row.height() - size.height()) / 2 : 0);
+	bar.pixmap = m_style.m_selection.operator->();
+	bar.pixmapRect = eRect(position, size);
+	bar.pixmapBlend = blend;
+	// Only a plain row fill below the pixmap is known here.
+	if (!m_style.is_set.transparent_background && !m_style.m_background && !m_style.m_gradient_set[0] &&
+		!m_style.cornerRadius(1))
+		bar.colors.push_back(selected);
+	return bar.pixmapRect.intersects(eRect(ePoint(0, 0), row));
+}
+
 void eListbox::cancelSelectionMotion()
 {
 	m_selection_motion_pending = false;
@@ -1871,7 +1908,7 @@ void eListbox::moveSelection(int dir)
 		const eRect from(getItemPostion(oldSel), selSize);
 		const eRect to(getItemPostion(m_selected), selSize);
 		const eRect bounds(ePoint(0, 0), size());
-		if (m_selection_enabled && !m_style.m_selection && m_key_move && viewportStable &&
+		if (m_selection_enabled && m_key_move && viewportStable &&
 			bounds.intersects(from) && bounds.intersects(to))
 		{
 			gSelectionMotionSpec spec;
@@ -1882,14 +1919,6 @@ void eListbox::moveSelection(int dir)
 			spec.key_presses = 1;
 			spec.press_us = m_pending_press_us;
 			spec.previous_press_us = m_pending_previous_press_us;
-			// Same colours as the selected row: its gradient, or the solid selection colour.
-			if (m_style.m_gradient_set[1] && !m_style.m_gradient_colors[1].empty()) {
-				spec.bar.colors = m_style.m_gradient_colors[1];
-				spec.bar.vertical = m_style.m_gradient_direction[1] == 1;
-			} else
-				spec.bar.colors.push_back(m_style.m_background_color_selected);
-			spec.bar.radius = m_style.cornerRadius(1);
-			spec.bar.edges = m_style.cornerRadiusEdges(1);
 			m_selection_motion = spec;
 			m_selection_motion_pending = true;
 		}

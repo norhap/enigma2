@@ -98,6 +98,7 @@ float gSelectionMotion::repeatVelocity(float distance_px, int row_px, float inte
 
 void gSelectionMotion::start(const gSelectionMotionSpec &spec, unsigned long long now_us) {
 	m_spec = spec;
+	m_spec.bar.pixmap = nullptr; // only the timing is used here
 	m_landing_pending = false;
 	m_snap_after_landing = false;
 	m_landing_hold = false;
@@ -148,6 +149,7 @@ void gSelectionMotion::retarget(const gSelectionMotionSpec &spec, unsigned long 
 	}
 
 	m_spec = spec;
+	m_spec.bar.pixmap = nullptr; // only the timing is used here
 	m_reached = false;
 	m_last_frame_us = now_us;
 

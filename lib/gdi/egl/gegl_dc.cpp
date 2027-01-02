@@ -325,6 +325,7 @@ bool gEGLDC::setWindowFade(bool enabled)
 bool gEGLDC::cancelSelectionMotion()
 {
 	m_selectionPending = false;
+	m_selectionSpec.bar.pixmap = nullptr;
 	if (!m_presenter.cancelSelectionMotion()) {
 		eWarning("[gEGLDC] could not release selection animation captures");
 		reportTextureFailure();
@@ -1168,6 +1169,7 @@ void gEGLDC::exec(const gOpcode *opcode)
 		if (!spinnerFlush && m_windowFadePending && !m_windowEffectPending && !syncTextureBatch())
 			return;
 		bool success = selectionMotion && m_presenter.beginSelectionMotion(m_selectionSpec);
+		m_selectionSpec.bar.pixmap = nullptr;
 		if (selectionMotion && !success && !cancelSelectionMotion())
 			return;
 		if (!success && !spinnerFlush)

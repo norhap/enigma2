@@ -187,6 +187,20 @@ void testSelectionPresentation(gEGLPresenter &presenter)
 	assert(presenter.cancelSelectionMotion());
 	assert(!presenter.selectionActive() && !presenter.selectionDeadline());
 
+	// A list that changes its pixmap starts a new motion instead of a retarget.
+	first.bar.colors.clear();
+	first.bar.pixmap = new gPixmap(eSize(16, 4), 32, gPixmap::accelNever);
+	first.bar.pixmapRect = eRect(0, 0, 16, 4);
+	assert(presenter.captureSelectionBefore());
+	assert(presenter.beginSelectionMotion(first));
+	assert(presenter.selectionActive());
+	assert(!presenter.canRetargetSelection(next));
+	next.bar = first.bar;
+	assert(presenter.canRetargetSelection(next));
+	assert(presenter.cancelSelectionMotion());
+	first.bar.pixmap = nullptr;
+	first.bar.colors.push_back(gRGB(255, 0, 0));
+
 	assert(presenter.captureSelectionBefore());
 	glEnable(0);
 	assert(!presenter.beginSelectionMotion(first));

@@ -6,10 +6,11 @@
 
 bool composeSelectionBar(gEGLRenderer &renderer, const gSelectionBarStyle &style, GLuint before, GLuint after,
 	int width, int height, const eRect &from, const eRect &to, const eRect &moving, const gRegion &covered,
-	GLuint beforeTarget)
+	GLuint beforeTarget, GLuint pixmapTexture)
 {
-	if (!before || !after || width <= 0 || height <= 0 || style.colors.empty() || style.colors.size() > 16 ||
-		moving.empty())
+	const bool pixmap = style.pixmap;
+	if (!before || !after || width <= 0 || height <= 0 || style.colors.size() > 16 || moving.empty() ||
+		(pixmap ? !pixmapTexture || !style.pixmap->surface || style.pixmapRect.empty() : style.colors.empty()))
 		return false;
 
 	const eRect screen(0, 0, width, height);
@@ -22,9 +23,26 @@ bool composeSelectionBar(gEGLRenderer &renderer, const gSelectionBarStyle &style
 	if (!copy(after, screen) || !copy(beforeTarget ? beforeTarget : before, to))
 		return false;
 
-	if (!renderer.drawRoundedRect(moving, style.radius, style.colors.data(), static_cast<int>(style.colors.size()),
-		style.vertical, style.edges))
+	if (!style.colors.empty() && !renderer.drawRoundedRect(moving, style.radius, style.colors.data(),
+		static_cast<int>(style.colors.size()), style.vertical, style.edges))
 		return false;
+	const int alphaTest = pixmap ? gTextureShader::alphaTestMode(!style.pixmapBlend, false,
+		style.pixmap->surface->bpp == 8) : gTextureShader::alphaTestOff;
+	const auto pixmapIn = [&style](const eRect &row) {
+		eRect rect = style.pixmapRect;
+		rect.moveBy(row.topLeft());
+		return rect;
+	};
+	if (pixmap) {
+		if (style.pixmapBlend) {
+			glEnable(GL_BLEND);
+			glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+		}
+		const bool drawn = renderer.drawPixmapTexture(pixmapTexture, pixmapIn(moving), moving & screen, alphaTest);
+		glDisable(GL_BLEND);
+		if (!drawn)
+			return false;
+	}
 
 	// Restore the selected rows over the bar so their text and icons remain visible.
 	glDisable(GL_BLEND);
@@ -32,6 +50,12 @@ bool composeSelectionBar(gEGLRenderer &renderer, const gSelectionBarStyle &style
 		const eRect area = moving & row & screen;
 		if (area.empty())
 			return true;
+		if (pixmap) {
+			// The pixmap travels with the bar, so the row's own one stays out.
+			const gRowBackground background{pixmapTexture, pixmapIn(row), alphaTest, !style.colors.empty(),
+				style.colors.empty() ? gRGB() : style.colors.front()};
+			return renderer.drawRetainedContent(texture, width, height, area, background);
+		}
 		if (style.radius > 0.0f && style.edges) {
 			const gRoundedClip clip{moving, row, style.radius, style.edges};
 			return renderer.drawClippedRetainedRect(texture, width, height, area, clip);
