@@ -413,6 +413,9 @@ bool gEGLRenderer::blitScene(const gUnmanagedSurface &source, int x, int y, cons
 		glActiveTexture(GL_TEXTURE0);
 	}
 	bool success = (!exactBlend || destination) && glGetError() == GL_NO_ERROR;
+	if (success && exactBlend)
+		recordEGLTraffic(eglTrafficStats().sceneCopyBytes, eglTrafficStats().sceneCopyOps,
+			static_cast<uint64_t>(m_sceneWidth) * m_sceneHeight * 4);
 	for (const eRect &rect : clip.rects) {
 		if (!success)
 			break;
@@ -561,7 +564,7 @@ bool gEGLRenderer::drawGlyph(const gUnmanagedSurface &glyph, int x, int y, const
 		eWarning("[gEGLRenderer] glyph draw failed, text stays on the CPU: 0x%x", error);
 		return false;
 	}
-	recordEGLTraffic(eglTrafficStats().glyphDrawBytes, eglTrafficStats().glyphDrawOps,
+	recordEGLTraffic(eglTrafficStats().glyphDrawPixels, eglTrafficStats().glyphDrawOps,
 		static_cast<uint64_t>(glyph.x) * static_cast<uint64_t>(glyph.y));
 	return true;
 }
@@ -980,10 +983,12 @@ bool gEGLRenderer::syncGlyphAtlas()
 	// One row per call: GLES2 has no UNPACK_ROW_LENGTH, so stride is applied manually.
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 
+	uint64_t uploadedBytes = 0;
 	auto upload = [&](int x, int y, int w, int h) {
 		for (int row = y; row < y + h; ++row)
 			glTexSubImage2D(GL_TEXTURE_2D, 0, x, row, w, 1, GL_LUMINANCE, GL_UNSIGNED_BYTE,
 				data + row * stride + x);
+		uploadedBytes += static_cast<uint64_t>(w) * h;
 	};
 	if (reallocated) {
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -1006,6 +1011,8 @@ bool gEGLRenderer::syncGlyphAtlas()
 		eWarning("[gEGLRenderer] glyph atlas upload failed: 0x%x", error);
 		return false;
 	}
+	if (uploadedBytes)
+		recordEGLTraffic(eglTrafficStats().atlasUploadBytes, eglTrafficStats().atlasUploadOps, uploadedBytes);
 	m_uploadedAtlas = pixmap;
 	m_glyphAtlas.clearDirty();
 	return true;

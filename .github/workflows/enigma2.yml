@@ -132,7 +132,7 @@ jobs:
         make -C tools DESTDIR="$RUNNER_TEMP/enigma2-tools" bindir=/usr/bin install
         sh -n "$RUNNER_TEMP/enigma2-tools/usr/bin/enigma2.sh"
         if [ "$BUILD_VARIANT" = gles-shaders ]; then
-          xvfb-run -a env EGL_PLATFORM=x11 LIBGL_ALWAYS_SOFTWARE=1 E2EGL_TEST_NATIVE_WINDOW=1 timeout 30s ./main/test_glyph_dispatch ./data/fonts/DejaVuSans.ttf
+          xvfb-run -a env EGL_PLATFORM=x11 LIBGL_ALWAYS_SOFTWARE=1 E2EGL_TEST_NATIVE_WINDOW=1 E2EGL_TRAFFIC_STATS=1 timeout 30s ./main/test_glyph_dispatch ./data/fonts/DejaVuSans.ttf
           for scenario in selected failed cleanup-pending direct direct-resolution-failure direct-teletext-failure; do
             echo "EGL startup: $scenario"
             xvfb-run -a env EGL_PLATFORM=x11 LIBGL_ALWAYS_SOFTWARE=1 E2EGL_TEST_MAIN_TRIAL_INIT="$scenario" timeout 30s ./main/test_glyph_dispatch ./data/fonts/DejaVuSans.ttf
