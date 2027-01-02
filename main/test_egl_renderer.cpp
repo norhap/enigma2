@@ -505,9 +505,23 @@ void testSelectionMotion()
 	next.previous_press_us = 1950000;
 	retargeted.retarget(next, 1032000);
 	assert(retargeted.velocity() > 0.0f);
+	const int retargetPosition = retargeted.moving().y();
+	retargeted.advance(1032000);
+	assert(!retargeted.reached() && retargeted.moving().y() == retargetPosition);
 	for (int i = 0; i < 30 && !retargeted.reached(); ++i)
 		retargeted.advance(1032000 + 16000ULL * (i + 1));
 	assert(retargeted.reached() && retargeted.moving().y() == 80);
+
+	// A fast repeat must not apply its new velocity to time before the retarget.
+	gSelectionMotion fastRetarget;
+	fastRetarget.start(glide, 1000);
+	fastRetarget.advance(17000);
+	const int previousPosition = fastRetarget.moving().y();
+	next.press_us = 25000;
+	next.previous_press_us = 23000;
+	fastRetarget.retarget(next, 25000);
+	fastRetarget.advance(25000);
+	assert(!fastRetarget.reached() && fastRetarget.moving().y() == previousPosition);
 }
 
 void testSelectionGesture()

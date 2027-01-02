@@ -127,6 +127,7 @@ void gSelectionMotion::retarget(const gSelectionMotionSpec &spec, unsigned long 
 
 	m_spec = spec;
 	m_reached = false;
+	m_last_frame_us = now_us;
 
 	const float interval_ms = computeIntervalMs(spec, now_us, m_target_us);
 	m_interval_ms = interval_ms;

@@ -35,8 +35,11 @@ class TestRtlAlignment(unittest.TestCase):
         cls.driver = os.path.join(directory.name, "textlayout")
         sources = [os.path.join(_HERE, "textlayout.cpp")] + [os.path.join(_ROOT, "lib", "gdi", name) for name in ("font.cpp", "font_arabic.cpp", "erect.cpp")]
         # gpixmap.h uses sqrt() without including cmath.
-        command = ["g++", "-std=gnu++20", "-w", "-include", "cmath", "-I" + _ROOT, "-I" + os.path.join(_ROOT, "include")]
-        subprocess.run(command + _pkg_config("--cflags") + sources + _pkg_config("--libs") + ["-lpthread", "-o", cls.driver], check=True)
+        # Discard unused drawing code so this layout-only driver does not need framebuffer implementations.
+        command = ["g++", "-std=gnu++20", "-w", "-ffunction-sections", "-fdata-sections",
+                   "-include", "cmath", "-I" + _ROOT, "-I" + os.path.join(_ROOT, "include")]
+        subprocess.run(command + _pkg_config("--cflags") + sources + _pkg_config("--libs") +
+                       ["-Wl,--gc-sections", "-lpthread", "-o", cls.driver], check=True)
 
     def layout(self, text, align="bidi", x=0, width=360, wrap=True, marked=-1, font="DejaVuSans.ttf"):
         escaped = text.replace("\t", "\\t").replace("\n", "\\n")
