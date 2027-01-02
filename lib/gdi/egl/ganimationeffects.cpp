@@ -1,16 +1,37 @@
 #include <lib/gdi/egl/ganimationeffects.h>
 #include <lib/gdi/egl/ganimationstyles.h>
+#include <lib/gdi/drawing.h>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+
+GLuint uploadSelectionGradient(gEGLRenderer &renderer, const gSelectionBarStyle &style, const eSize &row)
+{
+	const size_t count = style.colors.size();
+	const int length = style.vertical ? row.height() : row.width();
+	if (style.pixmap || (count != 2 && count != 3) || length <= 0 ||
+		std::any_of(style.colors.begin(), style.colors.end(), [](const gRGB &color) { return color.a; }))
+		return 0;
+	// The same buffer as the software gradient of the row.
+	uint32_t *line = count == 2 || style.colors[1] == style.colors[2] ?
+		createGradientBuffer2(length, style.colors[0], style.colors[1]) : createGradientBuffer3(length, style.colors);
+	if (!line)
+		return 0;
+	gUnmanagedSurface surface(style.vertical ? 1 : length, style.vertical ? length : 1, 32);
+	surface.data = line;
+	const GLuint texture = renderer.uploadPixmapTexture(surface);
+	std::free(line);
+	return texture;
+}
 
 bool composeSelectionBar(gEGLRenderer &renderer, const gSelectionBarStyle &style, GLuint before, GLuint after,
 	int width, int height, const eRect &from, const eRect &to, const eRect &moving, const gRegion &covered,
-	GLuint beforeTarget, GLuint pixmapTexture)
+	GLuint beforeTarget, const gSelectionBarTextures &textures)
 {
 	const bool pixmap = style.pixmap;
 	if (!before || !after || width <= 0 || height <= 0 || style.colors.size() > 16 || moving.empty() ||
-		(pixmap ? !pixmapTexture || !style.pixmap->surface || style.pixmapRect.empty() : style.colors.empty()))
+		(pixmap ? !textures.pixmap || !style.pixmap->surface || style.pixmapRect.empty() : style.colors.empty()))
 		return false;
 
 	const eRect screen(0, 0, width, height);
@@ -39,9 +60,18 @@ bool composeSelectionBar(gEGLRenderer &renderer, const gSelectionBarStyle &style
 			glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 		} else
 			glDisable(GL_BLEND); // the row fill above leaves it enabled
-		const bool drawn = renderer.drawPixmapTexture(pixmapTexture, pixmapIn(moving), moving & screen, alphaTest);
+		const bool drawn = renderer.drawPixmapTexture(textures.pixmap, pixmapIn(moving), moving, alphaTest);
 		glDisable(GL_BLEND);
 		if (!drawn)
+			return false;
+	}
+
+	if (textures.window) {
+		// Next to the bar the copies already contain the window, so it is cut to the bar's outline.
+		glEnable(GL_BLEND);
+		glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+		if (!renderer.drawPixmapTexture(textures.window, textures.windowRect, moving, gTextureShader::alphaTestOff,
+			style.radius, style.edges))
 			return false;
 	}
 
@@ -51,14 +81,20 @@ bool composeSelectionBar(gEGLRenderer &renderer, const gSelectionBarStyle &style
 		const eRect area = moving & row & screen;
 		if (area.empty())
 			return true;
+		const gRoundedClip clip{moving, row, style.radius, style.edges};
+		// A pixmap or a gradient travels with the bar, so the row's own one stays out.
+		const bool gradientMoved = style.vertical ? moving.y() != row.y() : moving.x() != row.x();
 		if (pixmap) {
-			// The pixmap travels with the bar, so the row's own one stays out.
-			const gRowBackground background{pixmapTexture, pixmapIn(row), alphaTest, !style.colors.empty(),
-				style.colors.empty() ? gRGB() : style.colors.front()};
+			const gRowBackground background{textures.pixmap, pixmapIn(row), alphaTest, !style.colors.empty(),
+				style.colors.empty() ? gRGB() : style.colors.front(), clip, textures.window, textures.windowRect};
+			return renderer.drawRetainedContent(texture, width, height, area, background);
+		}
+		if (textures.gradient && gradientMoved) {
+			const gRowBackground background{textures.gradient, row, gTextureShader::alphaTestOff, false, gRGB(),
+				clip, textures.window, textures.windowRect};
 			return renderer.drawRetainedContent(texture, width, height, area, background);
 		}
 		if (style.radius > 0.0f && style.edges) {
-			const gRoundedClip clip{moving, row, style.radius, style.edges};
 			return renderer.drawClippedRetainedRect(texture, width, height, area, clip);
 		}
 		return copy(texture, area);

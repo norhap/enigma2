@@ -89,12 +89,14 @@ The experimental selection motion follows the Animation Setup listbox setting:
 disabled by default, enabled explicitly, or enabled when the current window animation
 is active. Its speed follows the configured animation speed. It requires the retained
 texture scene described above. It redraws the full frame and conservatively keeps
-foreground windows unchanged, including translucent windows; the bar does not
-move through those windows. A selection pixmap moves with the bar: only row pixels
-that differ from the selected background are kept above it. Where that background is
-not known, for example below transparent pixmap areas of a transparent list, the row
-is copied unchanged. Pixmaps that are neither 32-bit nor 8-bit with a palette keep the
-non-animated selection. Selection frames run between render-queue operations;
+foreground windows and overlapping widgets unchanged; the bar does not move through
+them. The exception is the frontmost translucent modal window, which is blended over the
+bar when the bar itself is opaque. Two- and three-colour bar gradients follow the software
+gradient's pixel positions. A selection pixmap or an opaque gradient moves with the bar:
+only row pixels that differ from the selected background are kept above it. Where that background is not known, for example below transparent
+pixmap areas of a transparent list, the row is copied unchanged. Pixmaps that are
+neither 32-bit nor 8-bit with a palette keep the non-animated selection. Selection
+frames run between render-queue operations;
 repeated moves in the same list can retarget the bar without waiting for the
 previous motion. Unrelated drawing cancels the motion and presents the next
 complete frame. Window fades still use their existing synchronous presentation.

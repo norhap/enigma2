@@ -300,6 +300,115 @@ void testRoundedRootComposition(gRC &rc)
 	desktop.removeRootWidget(&back);
 	rc.invoke([]() {});
 }
+
+void testSelectionWindowCoverage(gRC &rc)
+{
+	gAccel accel;
+	ePtr<gPixmap> pixels = new gPixmap(eSize(24, 24), 32, gPixmap::accelNever);
+	ePtr<gDC> dc = new gDC(pixels);
+	eWidgetDesktop desktop(eSize(24, 24));
+	desktop.setDC(dc);
+	eWidget back(nullptr), front(nullptr), missing(nullptr);
+	back.setZPosition(0);
+	back.resize(eSize(24, 24));
+	back.setBackgroundColor(gRGB(255, 0, 0));
+	front.setZPosition(1);
+	front.move(ePoint(4, 4));
+	front.resize(eSize(8, 8));
+	desktop.addRootWidget(&back);
+	desktop.addRootWidget(&front);
+	back.show();
+	front.show();
+
+	const eRect area(0, 0, 24, 24);
+	const auto covered = [&](int x, int y) {
+		return !(desktop.selectionWindowsInFront(&back, area) & gRegion(eRect(x, y, 1, 1))).empty();
+	};
+	front.setModal(2);
+	front.setBackgroundColor(gRGB(0, 0, 0, 0));
+	assert(covered(5, 5) && !covered(1, 1));
+	front.clearBackgroundColor();
+	assert(covered(5, 5) && !covered(1, 1));
+	front.setBackgroundColor(gRGB(0, 0, 0, 128));
+	assert(covered(5, 5) && covered(1, 1));
+	front.setModal(1);
+	assert(covered(5, 5) && !covered(1, 1));
+
+	// The window can be blended only once its own buffer exists with the right size.
+	gSelectionWindow window;
+	assert(!desktop.selectionWindowsInFront(&back, area, &window).empty() && !window.picture);
+	pixels->surface->clut.data = new gRGB[256];
+	pixels->surface->clut.colors = 256;
+	desktop.paint();
+	rc.invoke([]() {});
+	assert(desktop.selectionWindowsInFront(&back, area, &window).empty());
+	assert(window.picture && window.picture->size() == eSize(8, 8) && window.rect == eRect(4, 4, 8, 8));
+	assert(covered(5, 5));
+	window = gSelectionWindow();
+	front.setModal(2);
+	assert(!desktop.selectionWindowsInFront(&back, area, &window).empty() && !window.picture);
+	front.setModal(1);
+	front.hide();
+	assert(!covered(5, 5) && !covered(1, 1));
+	assert(!(desktop.selectionWindowsInFront(&missing, area) & gRegion(eRect(1, 1, 1, 1))).empty());
+
+	back.hide();
+	desktop.removeRootWidget(&front);
+	desktop.removeRootWidget(&back);
+	rc.invoke([]() {});
+}
+
+void testSelectionWidgetCoverage(gRC &rc)
+{
+	gAccel accel;
+	ePtr<gPixmap> pixels = new gPixmap(eSize(24, 24), 32, gPixmap::accelNever);
+	ePtr<gDC> dc = new gDC(pixels);
+	eWidgetDesktop desktop(eSize(24, 24));
+	desktop.setDC(dc);
+	eWidget root(nullptr);
+	root.resize(eSize(24, 24));
+	desktop.addRootWidget(&root);
+	{
+		eWidget behind(&root), container(&root), aboveContainer(&root);
+		behind.setZPosition(-1);
+		behind.setTransparent(1);
+		behind.move(ePoint(14, 6));
+		behind.resize(eSize(1, 1));
+		container.move(ePoint(2, 2));
+		container.resize(eSize(16, 16));
+		aboveContainer.setTransparent(1);
+		aboveContainer.move(ePoint(11, 6));
+		aboveContainer.resize(eSize(2, 2));
+		eWidget list(&container), aboveList(&container);
+		list.move(ePoint(3, 3));
+		list.resize(eSize(10, 10));
+		aboveList.setTransparent(1);
+		aboveList.move(ePoint(6, 4));
+		aboveList.resize(eSize(2, 2));
+		eWidget child(&list);
+		child.setTransparent(1);
+		child.move(ePoint(1, 1));
+		child.resize(eSize(2, 2));
+		root.show();
+
+		const auto covered = [&](int x, int y) {
+			return !(list.selectionCoveredRegion() & gRegion(eRect(x, y, 1, 1))).empty();
+		};
+		assert(covered(1, 1));
+		assert(covered(3, 1));
+		assert(covered(6, 1));
+		assert(!covered(9, 1));
+		aboveList.hide();
+		assert(!covered(3, 1));
+		aboveContainer.hide();
+		assert(!covered(6, 1));
+		child.hide();
+		assert(!covered(1, 1));
+	}
+	root.hide();
+	desktop.removeRootWidget(&root);
+	rc.invoke([]() {});
+}
 }
 
 void testRenderThread(const char *executable)
@@ -361,6 +470,8 @@ void testRenderThread(const char *executable)
 	testMainDCConstruction(*rc);
 	testSelectionPixmapMotion(*rc);
 	testRoundedRootComposition(*rc);
+	testSelectionWindowCoverage(*rc);
+	testSelectionWidgetCoverage(*rc);
 
 	std::atomic<int> count{0};
 	std::vector<std::thread> threads;

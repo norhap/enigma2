@@ -2,8 +2,14 @@
 #include <lib/gui/ewidget.h>
 #include <lib/base/ebase.h>
 #include <lib/gdi/grc.h>
+#include <lib/gdi/egl/gselectionmotion.h>
 
 extern void dumpRegion(const gRegion &region);
+
+static bool blendsOverWindows(int modal, bool haveColor, const gRGB &color)
+{
+	return modal && haveColor && color.a;
+}
 
 void eWidgetDesktop::addRootWidget(eWidget *root)
 {
@@ -57,7 +63,7 @@ int eWidgetDesktop::movedWidget(eWidget *root)
 	return 0; /* native move ok */
 }
 
-gRegion eWidgetDesktop::selectionWindowsInFront(const eWidget *root, const eRect &area) const
+gRegion eWidgetDesktop::selectionWindowsInFront(const eWidget *root, const eRect &area, gSelectionWindow *window) const
 {
 	if (m_comp_mode != cmImmediate)
 		return gRegion(area);
@@ -68,10 +74,19 @@ gRegion eWidgetDesktop::selectionWindowsInFront(const eWidget *root, const eRect
 			return covered;
 		if (!(i->m_vis & eWidget::wVisShow))
 			continue;
-		const eRect bounds = i->isModal() == 2 ? eRect(ePoint(0, 0), m_screen.m_screen_size) :
+		const bool blends = blendsOverWindows(i->isModal(), i->m_have_background_color, i->m_background_color);
+		const eRect bounds = blends && i->isModal() == 2 ? eRect(ePoint(0, 0), m_screen.m_screen_size) :
 			eRect(i->position(), i->size());
-		if (bounds.intersects(area))
-			covered |= gRegion(bounds & area);
+		if (!bounds.intersects(area))
+			continue;
+		const eWidgetDesktopCompBuffer *comp = i->m_comp_buffer[0];
+		if (blends && window && !window->picture && comp && comp->m_screen_size == bounds.size())
+		{
+			comp->m_dc->getPixmap(window->picture);
+			window->rect = bounds;
+			continue;
+		}
+		covered |= gRegion(bounds & area);
 	}
 	return gRegion(area);
 }
@@ -462,7 +477,7 @@ void eWidgetDesktop::paint()
 						   alpha-blended over the windows below; opaque
 						   modal windows paint directly, they cover the
 						   content below anyway. */
-					if (i->isModal() && i->m_have_background_color && i->m_background_color.a)
+					if (blendsOverWindows(i->isModal(), i->m_have_background_color, i->m_background_color))
 						paintModalIm(i);
 					else
 						paintLayer(i, 0);

@@ -1,5 +1,6 @@
 #include <lib/gui/ewidget.h>
 #include <lib/gui/ewidgetdesktop.h>
+#include <lib/gdi/egl/gselectionmotion.h>
 
 extern void dumpRegion(const gRegion &region);
 
@@ -271,7 +272,7 @@ void eWidget::setTransparent(int transp)
 	}
 }
 
-gRegion eWidget::selectionCoveredRegion()
+gRegion eWidget::selectionCoveredRegion(gSelectionWindow *window)
 {
 	const eRect bounds(ePoint(0, 0), size());
 	gRegion covered = gRegion(bounds) - m_visible_region;
@@ -281,8 +282,34 @@ gRegion eWidget::selectionCoveredRegion()
 	if (!root)
 		return gRegion(bounds);
 	const ePoint position = getAbsolutePosition();
-	gRegion windows = root->m_desktop->selectionWindowsInFront(root, eRect(position, size()));
+	const auto addForeground = [&](eWidget *widget) {
+		gRegion visible = widget->m_visible_with_childs;
+		visible.moveBy(widget->getAbsolutePosition() - position);
+		covered |= visible & bounds;
+	};
+	// Children paint after this widget; later siblings paint after the whole subtree.
+	for (auto i = m_childs.begin(); i != m_childs.end(); ++i)
+		addForeground(*i);
+	for (eWidget *child = this; child != root; child = child->m_parent)
+	{
+		bool found = false;
+		for (auto i = child->m_parent->m_childs.begin(); i != child->m_parent->m_childs.end(); ++i)
+		{
+			if (found)
+				addForeground(*i);
+			else if (*i == child)
+				found = true;
+		}
+		if (!found)
+		{
+			eWarning("[eWidget] selection widget missing from its parent");
+			return gRegion(bounds);
+		}
+	}
+	gRegion windows = root->m_desktop->selectionWindowsInFront(root, eRect(position, size()), window);
 	windows.moveBy(-position);
+	if (window)
+		window->rect.moveBy(-position);
 	covered |= windows;
 	return covered;
 }

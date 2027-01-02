@@ -30,7 +30,7 @@ static const char *fragment_shader_es2 = R"(#version 100
     uniform vec4 u_rect;      // x, y, width, height in screen pixels
     uniform vec4 u_radii;     // top left, top right, bottom left, bottom right
     uniform int u_vertical;   // 1: gradient runs top to bottom
-    uniform int u_count;      // number of evenly spaced stops
+    uniform int u_count;      // number of stops
     uniform vec4 u_colors[16];
 
     float roundedCoverage(vec2 local, vec2 size, float radius) {
@@ -50,18 +50,28 @@ static const char *fragment_shader_es2 = R"(#version 100
         if (coverage <= 0.0)
             discard;
 
-        float t = (u_vertical == 1) ? local.y / u_rect.w : local.x / u_rect.z;
-        t = clamp(t, 0.0, 1.0);
-
         vec4 color = u_colors[0];
-        float segments = float(u_count - 1);
-        for (int i = 0; i < 15; i++) {
-            if (i + 1 >= u_count)
-                break;
-            float lo = float(i) / segments;
-            float hi = float(i + 1) / segments;
-            if (t >= lo && t <= hi)
-                color = mix(u_colors[i], u_colors[i + 1], (t - lo) / (hi - lo));
+        float axis = (u_vertical == 1) ? local.y : local.x;
+        float size = (u_vertical == 1) ? u_rect.w : u_rect.z;
+        if (u_count == 2) {
+            color = mix(u_colors[0], u_colors[1], floor(axis) / size);
+        } else if (u_count == 3) {
+            float pixel = floor(axis);
+            float halfSize = floor(size * 0.5);
+            color = pixel < halfSize
+                ? mix(u_colors[0], u_colors[1], pixel * 2.0 / size)
+                : mix(u_colors[1], u_colors[2], (pixel - halfSize) * 2.0 / size);
+        } else if (u_count > 3) {
+            float t = clamp(axis / size, 0.0, 1.0);
+            float segments = float(u_count - 1);
+            for (int i = 0; i < 15; i++) {
+                if (i + 1 >= u_count)
+                    break;
+                float lo = float(i) / segments;
+                float hi = float(i + 1) / segments;
+                if (t >= lo && t <= hi)
+                    color = mix(u_colors[i], u_colors[i + 1], (t - lo) / (hi - lo));
+            }
         }
         gl_FragColor = vec4(color.rgb, color.a * coverage);
     }
@@ -201,6 +211,8 @@ bool gAdvancedShader::drawRoundedRect(float x, float y, float width, float heigh
 		eWarning("[gAdvancedShader] invalid rounded rectangle");
 		return false;
 	}
+	if (count == 3 && colors[1] == colors[2])
+		count = 2;
 	glGetError();
 	float colorValues[16 * 4] = {};
 	for (int i = 0; i < count; ++i) {

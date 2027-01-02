@@ -25,6 +25,9 @@ struct gRowBackground {
 	int alphaTest; // gTextureShader mode; alphaTestOff blends the pixmap
 	bool filled;
 	gRGB base;
+	gRoundedClip clip; // only pixels fully inside both outlines are copied
+	GLuint window; // translucent window blended over the row, or 0
+	eRect windowRect;
 };
 
 class gTextureShader {
@@ -71,6 +74,11 @@ private:
 	GLint m_content_bar_rect = -1;
 	GLint m_content_base = -1;
 	GLint m_content_alpha_test = -1;
+	GLint m_content_first = -1;
+	GLint m_content_second = -1;
+	GLint m_content_radii = -1;
+	GLint m_content_window = -1;
+	GLint m_content_window_rect = -1;
 	float m_projection[16] = {};
 
 	GLint m_projection_location;

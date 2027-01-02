@@ -2,6 +2,7 @@
 
 #include <lib/gdi/egl/gegl_context.h>
 #include <lib/gdi/egl/gegl_renderer.h>
+#include <lib/gdi/egl/ganimationeffects.h>
 #include <lib/gdi/egl/gselectionmotion.h>
 #include <lib/gdi/egl/inative_window_provider.h>
 #include <chrono>
@@ -41,7 +42,7 @@ class gEGLPresenter
 	GLuint m_selectionOrigin = 0;
 	GLuint m_selectionTargetBefore = 0;
 	GLuint m_selectionAfter = 0;
-	GLuint m_selectionPixmap = 0;
+	gSelectionBarTextures m_selectionTextures;
 	gSelectionMotionSpec m_selectionSpec;
 	gSelectionMotion m_selectionMotion;
 	unsigned long long m_selectionNextUs = 0;
@@ -52,6 +53,8 @@ class gEGLPresenter
 	bool startRenderer(int width, int height);
 	bool preparePresentation(const char *operation);
 	bool prepareSceneOperation(const char *operation);
+	bool uploadSelectionWindow(const gSelectionWindow &window, const eRect &path, gSelectionBarTextures &textures);
+	void releaseSelectionTextures();
 
 public:
 	gEGLPresenter() = default;

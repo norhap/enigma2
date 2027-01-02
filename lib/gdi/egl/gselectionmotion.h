@@ -6,7 +6,7 @@
 #include <lib/gdi/region.h>
 #include <vector>
 
-// Look of the moving selection bar: 1 to 16 evenly spaced colours, or a selection pixmap.
+// Look of the moving selection bar: 1 to 16 gradient colours, or a selection pixmap.
 struct gSelectionBarStyle {
 	// With a pixmap: the colour painted below it, or none when that is not known.
 	std::vector<gRGB> colors;
@@ -32,6 +32,20 @@ struct gSelectionBarStyle {
 	}
 };
 
+// A translucent window in front of the list. It is blended over the moving bar.
+struct gSelectionWindow {
+	ePtr<gPixmap> picture;
+	eRect rect;
+
+	gSelectionWindow() = default;
+	gSelectionWindow(const gSelectionWindow &) = default;
+	gSelectionWindow &operator=(const gSelectionWindow &other) {
+		picture = other.picture.operator->();
+		rect = other.rect;
+		return *this;
+	}
+};
+
 struct gSelectionMotionSpec {
 	eRect from;
 	eRect to;
@@ -42,6 +56,12 @@ struct gSelectionMotionSpec {
 	unsigned long long previous_press_us = 0;
 	gSelectionBarStyle bar;
 	gRegion covered;
+	gSelectionWindow window;
+
+	void releasePixmaps() {
+		bar.pixmap = nullptr;
+		window.picture = nullptr;
+	}
 };
 
 // Timing of the moving selection bar. No GL: the caller draws moving() each frame.

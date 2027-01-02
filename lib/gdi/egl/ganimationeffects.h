@@ -5,13 +5,24 @@
 #include <lib/gdi/egl/gselectionmotion.h>
 #include <lib/gdi/erect.h>
 
+// Textures a selection bar style needs while it moves; 0 when unused.
+struct gSelectionBarTextures {
+	GLuint pixmap = 0;   // the uploaded style pixmap, required when the style has one
+	GLuint gradient = 0; // from uploadSelectionGradient
+	GLuint window = 0;   // translucent window in front of an opaque bar
+	eRect windowRect;    // the part of the screen that the window texture covers
+};
+
+// Uploads the gradient of a resting row, so that only the row's content stays above the
+// moving bar. Returns 0 when the style has no opaque two- or three-colour gradient.
+GLuint uploadSelectionGradient(gEGLRenderer &renderer, const gSelectionBarStyle &style, const eSize &row);
+
 // Draws the selection bar at moving, a rectangle between from and to, onto the screen.
 // before and after are retained scene copies (gEGLRenderer::captureSceneCopy) of the
 // same width and height. Each call redraws the full screen for destroyed swap buffers.
-// A style with a pixmap needs its uploaded texture in pixmapTexture.
 bool composeSelectionBar(gEGLRenderer &renderer, const gSelectionBarStyle &style, GLuint before, GLuint after,
 	int width, int height, const eRect &from, const eRect &to, const eRect &moving,
-	const gRegion &covered, GLuint beforeTarget = 0, GLuint pixmapTexture = 0);
+	const gRegion &covered, GLuint beforeTarget = 0, const gSelectionBarTextures &textures = gSelectionBarTextures());
 
 // Destination rectangle and alpha of a window animation preset at a progress in [0, 1].
 // Follows the geometry of the OpenATV window effect. Compact presets use the same

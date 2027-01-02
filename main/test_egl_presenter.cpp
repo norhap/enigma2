@@ -201,6 +201,23 @@ void testSelectionPresentation(gEGLPresenter &presenter)
 	first.bar.pixmap = nullptr;
 	first.bar.colors.push_back(gRGB(255, 0, 0));
 
+	// A window in front is uploaded again for each retarget; its picture must match its size.
+	first.window.picture = new gPixmap(eSize(8, 6), 32, gPixmap::accelNever);
+	first.window.rect = eRect(12, 2, 8, 6);
+	next.bar = first.bar;
+	next.window = first.window;
+	assert(presenter.captureSelectionBefore());
+	assert(presenter.beginSelectionMotion(first));
+	assert(presenter.canRetargetSelection(next));
+	assert(presenter.captureSelectionBefore());
+	assert(presenter.beginSelectionMotion(next));
+	assert(presenter.cancelSelectionMotion());
+	first.window.rect = eRect(0, 2, 7, 6);
+	assert(presenter.captureSelectionBefore());
+	assert(!presenter.beginSelectionMotion(first));
+	assert(presenter.cancelSelectionMotion());
+	first.window.picture = nullptr;
+
 	assert(presenter.captureSelectionBefore());
 	glEnable(0);
 	assert(!presenter.beginSelectionMotion(first));

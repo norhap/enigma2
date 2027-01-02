@@ -18,6 +18,8 @@ class eTimer;
 		   a window can be arbitrary shaped. the screen size acts as a bounding
 		   box in these cases. */
 
+struct gSelectionWindow;
+
 struct eWidgetDesktopCompBuffer
 {
 	ePoint m_position;
@@ -43,7 +45,11 @@ public:
 	int movedWidget(eWidget *root);
 
 	void recalcClipRegions(eWidget *root);
-	gRegion selectionWindowsInFront(const eWidget *root, const eRect &area) const;
+#ifndef SWIG
+	// The part of area hidden by windows in front of root. The frontmost translucent one is
+	// returned in window instead when the caller can blend it.
+	gRegion selectionWindowsInFront(const eWidget *root, const eRect &area, gSelectionWindow *window = nullptr) const;
+#endif
 
 	void invalidateWidgetLayer(const gRegion &region, const eWidget *widget, int layer);
 	void invalidateWidget(const gRegion &region, const eWidget *widget, int layer = -1);
