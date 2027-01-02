@@ -1,0 +1,66 @@
+#ifndef __lib_gdi_egl_gselectionmotion_h
+#define __lib_gdi_egl_gselectionmotion_h
+
+#include <lib/gdi/erect.h>
+
+struct gSelectionMotionSpec {
+	eRect from;
+	eRect to;
+	bool wrapped = false;
+	int key_presses = 0;
+	unsigned long long press_us = 0;
+	unsigned long long previous_press_us = 0;
+};
+
+// Timing of the moving selection bar. No GL: the caller draws moving() each frame.
+// Speed follows the key repeat, so a fast repeat keeps up and a backlog beyond two rows snaps.
+class gSelectionMotion {
+public:
+	struct Step {
+		bool reached = false;
+		bool landing = false;
+	};
+
+	static void setSpeed(int speed);
+	static int rowDurationMs();
+	static int span(const eRect &from, const eRect &to);
+	static int distance(const eRect &first, const eRect &second);
+	static int durationMs(int distance_px, int span_px);
+
+	void start(const gSelectionMotionSpec &spec, unsigned long long now_us);
+	void retarget(const gSelectionMotionSpec &spec, unsigned long long now_us);
+	Step advance(unsigned long long now_us);
+
+	const eRect &moving() const { return m_moving; }
+	bool reached() const { return m_reached; }
+	float velocity() const { return m_velocity; }
+	float intervalMs() const { return m_interval_ms; }
+	// 1..16 ms; 20 ms once after a wrap landing is held for one refresh.
+	float nextFrameDelayMs() const;
+
+private:
+	static float wrapVelocity(float distance_px, int row_px);
+	static float repeatVelocity(float distance_px, int row_px, float interval_ms, float configured);
+
+	gSelectionMotionSpec m_spec;
+
+	float m_x = 0.0f;
+	float m_y = 0.0f;
+	float m_target_x = 0.0f;
+	float m_target_y = 0.0f;
+	float m_velocity = 0.0f;
+	float m_configured_velocity = 0.0f;
+	unsigned long long m_target_us = 0;
+	unsigned long long m_last_frame_us = 0;
+	bool m_wrap_landing = false;
+	bool m_landing_pending = false;
+	bool m_snap_after_landing = false;
+	bool m_landing_hold = false;
+	float m_landing_x = 0.0f;
+	float m_landing_y = 0.0f;
+	bool m_reached = false;
+	float m_interval_ms = 0.0f;
+	eRect m_moving;
+};
+
+#endif
