@@ -2,6 +2,7 @@
 
 #include <lib/gdi/egl/gegl_context.h>
 #include <lib/gdi/egl/gegl_renderer.h>
+#include <lib/gdi/egl/gselectionmotion.h>
 #include <lib/gdi/egl/inative_window_provider.h>
 #include <chrono>
 #include <string>
@@ -35,6 +36,8 @@ class gEGLPresenter
 	int m_sceneHeight = 0;
 	// Retained scene copy taken before a window appears or disappears; 0 when none.
 	GLuint m_windowBefore = 0;
+	// Retained scene copy taken before a selection bar moves; 0 when none.
+	GLuint m_selectionBefore = 0;
 	INativeWindowProvider *m_provider = nullptr;
 
 	bool onOwnerThread(const char *operation) const;
@@ -87,7 +90,12 @@ public:
 	bool captureWindowBefore();
 	bool presentWindowEffect(const eRect &source, bool showing, int animation, std::chrono::milliseconds duration);
 	bool discardWindowBefore();
-	// Single steps of a fade, with progress from 0 to 1.
+	// Selection bar from the retained scene, like the window effect: captureSelectionBefore keeps
+	// the scene before the move; presentSelectionMotion animates the bar along spec, presents the
+	// scene and always consumes the capture. Both require the GPU scene to hold the current frame.
+	bool captureSelectionBefore();
+	bool presentSelectionMotion(const gSelectionMotionSpec &spec);
+	bool discardSelectionBefore();
 	bool beginTransition(const gUnmanagedSurface &surface);
 	bool presentTransition(float progress);
 	bool stop();

@@ -2,6 +2,7 @@
 #include <lib/base/eerror.h>
 #include <lib/gdi/egl/ganimationeffects.h>
 #include <lib/gdi/egl/gles_version.h>
+#include <lib/gdi/ganimation.h>
 
 gEGLPresenter::~gEGLPresenter()
 {
@@ -292,6 +293,56 @@ bool gEGLPresenter::discardWindowBefore()
 	if (!prepareSceneOperation("discardWindowBefore"))
 		return false;
 	m_renderer.releaseSceneCopy(m_windowBefore);
+	return true;
+}
+
+bool gEGLPresenter::captureSelectionBefore()
+{
+	if (!prepareSceneOperation("captureSelectionBefore"))
+		return false;
+	m_renderer.releaseSceneCopy(m_selectionBefore);
+	const bool captured = m_renderer.captureSceneCopy(m_selectionBefore);
+	if (!captured)
+		m_selectionBefore = 0;
+	return captured;
+}
+
+bool gEGLPresenter::presentSelectionMotion(const gSelectionMotionSpec &spec)
+{
+	using Clock = std::chrono::steady_clock;
+	// A move that takes longer than this is cut short; the final scene is presented either way.
+	constexpr std::chrono::milliseconds limit(1000);
+	if (!m_selectionBefore || !preparePresentation("presentSelectionMotion")) {
+		discardSelectionBefore();
+		return false;
+	}
+	GLuint after = 0;
+	bool success = m_renderer.captureSceneCopy(after);
+	gSelectionMotion motion;
+	motion.start(spec, gAnimationNowUs());
+	const Clock::time_point deadline = Clock::now() + limit;
+	while (success) {
+		motion.advance(gAnimationNowUs());
+		success = composeSelectionBar(m_renderer, spec.bar, m_selectionBefore, after, m_width, m_height,
+			spec.from, spec.to, motion.moving()) && m_context.swapBuffers();
+		if (!success || motion.reached() || Clock::now() >= deadline)
+			break;
+		std::this_thread::sleep_for(std::chrono::microseconds(
+			static_cast<long long>(motion.nextFrameDelayMs() * 1000.0f)));
+	}
+	m_renderer.releaseSceneCopy(after);
+	success = success && presentScene();
+	discardSelectionBefore();
+	return success;
+}
+
+bool gEGLPresenter::discardSelectionBefore()
+{
+	if (!m_selectionBefore)
+		return true;
+	if (!prepareSceneOperation("discardSelectionBefore"))
+		return false;
+	m_renderer.releaseSceneCopy(m_selectionBefore);
 	return true;
 }
 

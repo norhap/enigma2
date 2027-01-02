@@ -203,6 +203,22 @@ bool gEGLFallbackPresenter::discardWindowBefore()
 	return m_state != State::egl || (onOwnerThread("discardWindowBefore") && m_presenter.discardWindowBefore());
 }
 
+bool gEGLFallbackPresenter::captureSelectionBefore()
+{
+	return m_state == State::egl && onOwnerThread("captureSelectionBefore") && m_presenter.captureSelectionBefore();
+}
+
+bool gEGLFallbackPresenter::presentSelectionMotion(const gSelectionMotionSpec &spec)
+{
+	return m_state == State::egl && onOwnerThread("presentSelectionMotion") &&
+		m_presenter.presentSelectionMotion(spec);
+}
+
+bool gEGLFallbackPresenter::discardSelectionBefore()
+{
+	return m_state != State::egl || (onOwnerThread("discardSelectionBefore") && m_presenter.discardSelectionBefore());
+}
+
 bool gEGLFallbackPresenter::stop()
 {
 	if (m_state == State::idle)
