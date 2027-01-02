@@ -89,8 +89,9 @@ The experimental selection motion follows the Animation Setup listbox setting:
 disabled by default, enabled explicitly, or enabled when the current window animation
 is active. Its speed follows the configured animation speed. It requires the retained
 texture scene described above. It redraws the full frame and conservatively keeps
-foreground windows unchanged, including translucent windows; the bar does not
-move through those windows. A selection pixmap moves with the bar: only row pixels
+foreground windows and overlapping widgets unchanged, including translucent ones;
+the bar does not move through them. A full-screen modal only covers the whole screen for
+this purpose when it is actually composited as a translucent modal. A selection pixmap moves with the bar: only row pixels
 that differ from the selected background are kept above it. Where that background is
 not known, for example below transparent pixmap areas of a transparent list, the row
 is copied unchanged. Pixmaps that are neither 32-bit nor 8-bit with a palette keep the

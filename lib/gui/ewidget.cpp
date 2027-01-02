@@ -281,6 +281,30 @@ gRegion eWidget::selectionCoveredRegion()
 	if (!root)
 		return gRegion(bounds);
 	const ePoint position = getAbsolutePosition();
+	const auto addForeground = [&](eWidget *widget) {
+		gRegion visible = widget->m_visible_with_childs;
+		visible.moveBy(widget->getAbsolutePosition() - position);
+		covered |= visible & bounds;
+	};
+	// Children paint after this widget; later siblings paint after the whole subtree.
+	for (auto i = m_childs.begin(); i != m_childs.end(); ++i)
+		addForeground(*i);
+	for (eWidget *child = this; child != root; child = child->m_parent)
+	{
+		bool found = false;
+		for (auto i = child->m_parent->m_childs.begin(); i != child->m_parent->m_childs.end(); ++i)
+		{
+			if (found)
+				addForeground(*i);
+			else if (*i == child)
+				found = true;
+		}
+		if (!found)
+		{
+			eWarning("[eWidget] selection widget missing from its parent");
+			return gRegion(bounds);
+		}
+	}
 	gRegion windows = root->m_desktop->selectionWindowsInFront(root, eRect(position, size()));
 	windows.moveBy(-position);
 	covered |= windows;

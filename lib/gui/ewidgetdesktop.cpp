@@ -5,6 +5,11 @@
 
 extern void dumpRegion(const gRegion &region);
 
+static bool blendsOverWindows(int modal, bool haveColor, const gRGB &color)
+{
+	return modal && haveColor && color.a;
+}
+
 void eWidgetDesktop::addRootWidget(eWidget *root)
 {
 	ASSERT(!root->m_desktop);
@@ -68,7 +73,8 @@ gRegion eWidgetDesktop::selectionWindowsInFront(const eWidget *root, const eRect
 			return covered;
 		if (!(i->m_vis & eWidget::wVisShow))
 			continue;
-		const eRect bounds = i->isModal() == 2 ? eRect(ePoint(0, 0), m_screen.m_screen_size) :
+		const bool blends = blendsOverWindows(i->isModal(), i->m_have_background_color, i->m_background_color);
+		const eRect bounds = blends && i->isModal() == 2 ? eRect(ePoint(0, 0), m_screen.m_screen_size) :
 			eRect(i->position(), i->size());
 		if (bounds.intersects(area))
 			covered |= gRegion(bounds & area);
@@ -462,7 +468,7 @@ void eWidgetDesktop::paint()
 						   alpha-blended over the windows below; opaque
 						   modal windows paint directly, they cover the
 						   content below anyway. */
-					if (i->isModal() && i->m_have_background_color && i->m_background_color.a)
+					if (blendsOverWindows(i->isModal(), i->m_have_background_color, i->m_background_color))
 						paintModalIm(i);
 					else
 						paintLayer(i, 0);
