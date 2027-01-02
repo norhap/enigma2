@@ -32,6 +32,7 @@ class eTextPara;
 
 class gDC;
 struct gRenderInvocation;
+struct gSelectionMotionSpec;
 struct gOpcode
 {
 	enum Opcode
@@ -83,6 +84,7 @@ struct gOpcode
 		setCompositing,
 		sendShow,
 		sendHide,
+		sendListboxSelection,
 		invoke,
 #ifdef USE_LIBVUGLES2
 		sendShowItem,
@@ -209,6 +211,9 @@ struct gOpcode
 			ePoint point;
 			eSize size;
 		} *setShowHideInfo;
+
+		// nullptr cancels a running listbox selection motion
+		struct gSelectionMotionSpec *setListboxSelection;
 #ifdef USE_LIBVUGLES2
 		struct psetShowItemInfo
 		{
@@ -396,6 +401,8 @@ public:
 	void flush();
 	void sendShow(ePoint point, eSize size);
 	void sendHide(ePoint point, eSize size);
+	// Ignored unless the DC reports supportsListboxAnimations(); nullptr cancels.
+	void sendListboxSelection(const struct gSelectionMotionSpec *spec);
 #ifdef USE_LIBVUGLES2
 	void sendShowItem(long dir, ePoint point, eSize size);
 	void setFlush(bool val);
@@ -464,6 +471,8 @@ public:
 	// Kept after the existing virtuals so their vtable slots do not move (ABI).
 	virtual bool hasGlyphLut() const { return false; }
 	virtual bool renderGlyphLut(const ePoint &, gPixmap *, const gRegion *, const uint32_t *, bool) { return false; }
+	// True when the DC draws the listbox selection motion from sendListboxSelection().
+	virtual bool supportsListboxAnimations() const { return false; }
 };
 
 #endif

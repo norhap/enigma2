@@ -11,6 +11,7 @@ Licensed under GPLv2.
 
 #include <lib/gui/elistbox.h>
 #include <lib/gui/elistboxcontent.h>
+#include <lib/gdi/ganimation.h>
 #include <lib/gui/eslider.h>
 #include <lib/actions/action.h>
 #include <lib/base/nconfig.h>
@@ -589,6 +590,17 @@ int eListbox::event(int event, void *data, void *data2)
 
 		gPainter &painter = *(gPainter *)data2;
 
+		if (m_selection_motion_cancel)
+		{
+			painter.sendListboxSelection(nullptr);
+			m_selection_motion_cancel = false;
+		}
+		if (m_selection_motion_pending)
+		{
+			painter.sendListboxSelection(&m_selection_motion);
+			m_selection_motion_pending = false;
+		}
+
 		if (m_paint_pixmap && m_textPixmap) {
 			int srcX = m_scroll_rect.x();
 			int srcY = m_scroll_rect.y();
@@ -824,10 +836,19 @@ int eListbox::event(int event, void *data, void *data2)
 	case evtAction:
 		if (isVisible() && !isLowered())
 		{
+			m_pending_press_us = gAnimationNowUs();
+			m_pending_previous_press_us = m_last_press_us;
+			m_last_press_us = m_pending_press_us;
+			m_key_move = true;
 			moveSelection((long)data2);
+			m_key_move = false;
 			return 1;
 		}
 		return 0;
+	case evtParentVisibilityChanged:
+		if (!isVisible())
+			cancelSelectionMotion();
+		return eWidget::event(event, data, data2);
 	default:
 		return eWidget::event(event, data, data2);
 	}
@@ -1166,6 +1187,7 @@ void eListbox::entryChanged(int index)
 
 void eListbox::entryReset(bool selectionHome)
 {
+	cancelSelectionMotion();
 	m_first_selectable_item = -1;
 	m_last_selectable_item = -1;
 	m_content_changed = true;
@@ -1437,6 +1459,12 @@ ePoint eListbox::getItemPostion(int index)
 		posy = (m_itemheight + indexSpacing.y()) * (index - m_top);
 
 	return ePoint(posx + xOffset, posy + yOffset);
+}
+
+void eListbox::cancelSelectionMotion()
+{
+	m_selection_motion_pending = false;
+	m_selection_motion_cancel = true;
 }
 
 void eListbox::moveSelection(int dir)
@@ -1813,6 +1841,29 @@ void eListbox::moveSelection(int dir)
 	{
 		if (m_top != oldTop && m_content)
 			m_content->resetClip();
+	}
+
+	if (oldSel != m_selected)
+	{
+		const bool viewportStable = (m_orientation == orHorizontal) ? (m_left == oldLeft) : (m_top == oldTop);
+		const eSize selSize(m_style.m_selection_width, m_style.m_selection_height);
+		const eRect from(getItemPostion(oldSel), selSize);
+		const eRect to(getItemPostion(m_selected), selSize);
+		const eRect bounds(ePoint(0, 0), size());
+		if (m_key_move && viewportStable && bounds.intersects(from) && bounds.intersects(to))
+		{
+			gSelectionMotionSpec spec;
+			spec.from = from;
+			spec.to = to;
+			spec.wrapped = (dir == moveUp || dir == moveDown) && (m_selected - oldSel > 1 || oldSel - m_selected > 1);
+			spec.key_presses = 1;
+			spec.press_us = m_pending_press_us;
+			spec.previous_press_us = m_pending_previous_press_us;
+			m_selection_motion = spec;
+			m_selection_motion_pending = true;
+		}
+		else
+			cancelSelectionMotion();
 	}
 
 	if (oldSel != m_selected) /* emit */

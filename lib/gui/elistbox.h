@@ -3,6 +3,7 @@
 
 #include <lib/gui/ewidget.h>
 #include <lib/gui/elabel.h>
+#include <lib/gdi/egl/gselectionmotion.h>
 #include <connection.h>
 #include <vector>
 
@@ -532,6 +533,15 @@ public:
 	void entryChanged(int index);
 	/* the complete list changed. you should not attemp to keep the current index. */
 	void entryReset(bool cursorHome = true);
+	// Selection motion for the EGL path; sent to the DC from evtPaint.
+	void cancelSelectionMotion();
+	unsigned long long m_last_press_us = 0;
+	unsigned long long m_pending_press_us = 0;
+	unsigned long long m_pending_previous_press_us = 0;
+	bool m_key_move = false;
+	bool m_selection_motion_pending = false;
+	bool m_selection_motion_cancel = false;
+	gSelectionMotionSpec m_selection_motion;
 
 	int getEntryTop() const;
 	void invalidate(const gRegion &region = gRegion::invalidRegion()) override;

@@ -8,6 +8,7 @@
 #include <lib/base/init.h>
 #include <lib/base/init_num.h>
 #include <lib/base/esimpleconfig.h>
+#include <lib/gdi/egl/gselectionmotion.h>
 #ifdef ENABLE_GLES_SHADERS
 #include <lib/gdi/egl/gegl_dc.h>
 #include <mutex>
@@ -938,6 +939,17 @@ void gPainter::sendHide(ePoint point, eSize size)
 	o.parm.setShowHideInfo->size = size;
 	submit(o);
 }
+
+void gPainter::sendListboxSelection(const gSelectionMotionSpec *spec)
+{
+	if (m_dc->islocked() || !m_dc->supportsListboxAnimations())
+		return;
+	gOpcode o;
+	o.opcode = gOpcode::sendListboxSelection;
+	o.dc = m_dc.grabRef();
+	o.parm.setListboxSelection = spec ? new gSelectionMotionSpec(*spec) : nullptr;
+	submit(o);
+}
 #ifdef USE_LIBVUGLES2
 void gPainter::sendShowItem(long dir, ePoint point, eSize size)
 {
@@ -1067,6 +1079,9 @@ void gDC::discardOpcode(const gOpcode *o)
 	case gOpcode::sendShow:
 	case gOpcode::sendHide:
 		delete o->parm.setShowHideInfo;
+		break;
+	case gOpcode::sendListboxSelection:
+		delete o->parm.setListboxSelection;
 		break;
 #ifdef USE_LIBVUGLES2
 	case gOpcode::sendShowItem:
@@ -1467,6 +1482,8 @@ void gDC::exec(const gOpcode *o)
 	case gOpcode::sendShow:
 		break;
 	case gOpcode::sendHide:
+		break;
+	case gOpcode::sendListboxSelection:
 		break;
 #ifdef USE_LIBVUGLES2
 	case gOpcode::sendShowItem:
