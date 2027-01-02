@@ -306,13 +306,13 @@ void testSelectionBar(gEGLRenderer &renderer)
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
 	glClear(GL_COLOR_BUFFER_BIT);
-	assert(!composeSelectionBar(renderer, style, 0, after, 4, 4, top, bottom, 0.5f));
-	assert(!composeSelectionBar(renderer, empty, before, after, 4, 4, top, bottom, 0.5f));
-	assert(!composeSelectionBar(renderer, style, before, after, 4, 4, top, bottom, NAN));
+	assert(!composeSelectionBar(renderer, style, 0, after, 4, 4, top, bottom, top));
+	assert(!composeSelectionBar(renderer, empty, before, after, 4, 4, top, bottom, top));
+	assert(!composeSelectionBar(renderer, style, before, after, 4, 4, top, bottom, eRect()));
 
 	// Halfway the bar sits on row 1; the area it left shows the after scene, and the
 	// destination row is the before scene until the bar reaches it.
-	assert(composeSelectionBar(renderer, style, before, after, 4, 4, top, bottom, 0.5f));
+	assert(composeSelectionBar(renderer, style, before, after, 4, 4, top, bottom, eRect(0, 1, 4, 1)));
 	checkPixel(0, 0, 0x01, 0x02, 0x03, 0xff);
 	checkPixel(3, 1, 255, 0, 0, 0xff);
 	checkPixel(0, 2, 0x01, 0x02, 0x03, 0xff);
@@ -320,7 +320,7 @@ void testSelectionBar(gEGLRenderer &renderer)
 
 	// At the end of the move the bar covers the destination row.
 	glClear(GL_COLOR_BUFFER_BIT);
-	assert(composeSelectionBar(renderer, style, before, after, 4, 4, top, bottom, 1.0f));
+	assert(composeSelectionBar(renderer, style, before, after, 4, 4, top, bottom, bottom));
 	checkPixel(0, 0, 0x01, 0x02, 0x03, 0xff);
 	checkPixel(0, 2, 0x01, 0x02, 0x03, 0xff);
 	checkPixel(3, 3, 255, 0, 0, 0xff);

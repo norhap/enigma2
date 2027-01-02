@@ -1,6 +1,7 @@
 #pragma once
 
 #include <lib/gdi/egl/gegl_fallback_presenter.h>
+#include <lib/gdi/egl/gselectionmotion.h>
 #include <lib/gdi/gmaindc.h>
 #include <atomic>
 #include <cstdint>
@@ -55,6 +56,9 @@ class gEGLDC : public gMainDC
 	bool m_windowEffectPending = false;
 	bool m_windowEffectShowing = false;
 	eRect m_windowEffectRect;
+	// Listbox selection bar, composed on the GPU at the next flush. The before scene is kept by the presenter.
+	bool m_selectionPending = false;
+	gSelectionMotionSpec m_selectionSpec;
 	std::thread::id m_owner;
 	std::thread::id m_mainRegistrationOwner;
 	INativeWindowProvider *m_mainRegistrationProvider = nullptr;
@@ -78,6 +82,8 @@ class gEGLDC : public gMainDC
 	void reportTextureFailure();
 	bool syncTextureBatch();
 	void scheduleWindowFade(bool showing, const eRect &rect);
+	void scheduleSelectionMotion(const gSelectionMotionSpec *spec);
+	void cancelSelectionMotion();
 	bool presentWindowFade();
 	bool presentWindowEffect();
 	void disableWindowFade();

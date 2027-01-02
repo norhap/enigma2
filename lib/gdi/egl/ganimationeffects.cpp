@@ -5,21 +5,13 @@
 #include <cmath>
 
 bool composeSelectionBar(gEGLRenderer &renderer, const gSelectionBarStyle &style, GLuint before, GLuint after,
-	int width, int height, const eRect &from, const eRect &to, float progress)
+	int width, int height, const eRect &from, const eRect &to, const eRect &moving)
 {
 	if (!before || !after || width <= 0 || height <= 0 || style.colors.empty() || style.colors.size() > 16 ||
-		!std::isfinite(progress))
+		moving.empty())
 		return false;
-	if (progress < 0.0f)
-		progress = 0.0f;
-	else if (progress > 1.0f)
-		progress = 1.0f;
 
 	const eRect screen(0, 0, width, height);
-	const int x = from.left() + static_cast<int>((to.left() - from.left()) * progress);
-	const int y = from.top() + static_cast<int>((to.top() - from.top()) * progress);
-	const eRect moving(x, y, from.width(), from.height());
-
 	// The copies are plain overwrites; only the bar itself is blended.
 	glDisable(GL_BLEND);
 	auto copy = [&renderer, &screen, width, height](GLuint texture, const eRect &rect) {

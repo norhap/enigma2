@@ -1859,6 +1859,12 @@ void eListbox::moveSelection(int dir)
 			spec.key_presses = 1;
 			spec.press_us = m_pending_press_us;
 			spec.previous_press_us = m_pending_previous_press_us;
+			// Same colours as the selected row: its gradient, or the solid selection colour.
+			if (m_style.m_gradient_set[1] && !m_style.m_gradient_colors[1].empty()) {
+				spec.bar.colors = m_style.m_gradient_colors[1];
+				spec.bar.vertical = m_style.m_gradient_direction[1] == 1;
+			} else
+				spec.bar.colors.push_back(m_style.m_background_color_selected);
 			m_selection_motion = spec;
 			m_selection_motion_pending = true;
 		}

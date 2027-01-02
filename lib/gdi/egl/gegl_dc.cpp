@@ -322,8 +322,37 @@ bool gEGLDC::setWindowFade(bool enabled)
 	return true;
 }
 
+void gEGLDC::cancelSelectionMotion()
+{
+	m_selectionPending = false;
+	m_presenter.discardSelectionBefore();
+}
+
+// The bar is composed from the retained scene, so it needs a pending GPU batch that holds the
+// frame before the move. The move itself is drawn by the batch that follows.
+void gEGLDC::scheduleSelectionMotion(const gSelectionMotionSpec *spec)
+{
+	cancelSelectionMotion();
+	if (!spec || m_windowFadePending || !m_surfacePresented || !m_textureBatchPending || m_presenter.usingFallback())
+		return;
+	gSelectionMotionSpec moved = *spec;
+	moved.from.moveBy(m_current_offset);
+	moved.to.moveBy(m_current_offset);
+	const auto onScreen = [this](const eRect &rect) {
+		return !rect.empty() && rect.left() >= 0 && rect.top() >= 0 &&
+			rect.left() + rect.width() <= m_width && rect.top() + rect.height() <= m_height;
+	};
+	if (!onScreen(moved.from) || !onScreen(moved.to))
+		return;
+	if (!m_presenter.captureSelectionBefore())
+		return;
+	m_selectionSpec = moved;
+	m_selectionPending = true;
+}
+
 void gEGLDC::scheduleWindowFade(bool showing, const eRect &rect)
 {
+	cancelSelectionMotion();
 	if (!m_windowFadeEnabled || m_windowFadePending || !m_surfacePresented || m_presenter.usingFallback())
 		return;
 	// The window effect stays on the GPU: the scene before the change is kept now and the
@@ -623,6 +652,7 @@ bool gEGLDC::requestFixedResolution(int width, int height, int bpp)
 		std::memset(next->surface->data, 0, static_cast<size_t>(next->surface->stride) * height);
 		suspendDrawing();
 		m_windowFadePending = m_windowEffectPending = m_surfacePresented = false;
+		cancelSelectionMotion();
 		m_presenter.discardWindowBefore();
 		if (!m_presenter.discardFrames())
 			disableWindowFade();
@@ -695,6 +725,7 @@ bool gEGLDC::stop()
 	if (!syncTextureBatch())
 		return false;
 	m_windowFadePending = m_windowEffectPending = m_surfacePresented = m_spinnerFlush = false;
+	cancelSelectionMotion();
 	m_presentationState.store(PresentationState::unavailable);
 	reportReadiness(false);
 	suspendDrawing();
@@ -841,7 +872,7 @@ void gEGLDC::exec(const gOpcode *opcode)
 		discardOpcode(opcode);
 		return;
 	case gOpcode::sendListboxSelection:
-		// Recorded only; the GPU compose of the moving bar lands in the next step.
+		scheduleSelectionMotion(opcode->parm.setListboxSelection);
 		discardOpcode(opcode);
 		return;
 #ifdef USE_LIBVUGLES2
@@ -1027,11 +1058,18 @@ void gEGLDC::exec(const gOpcode *opcode)
 			m_windowFadePending = false;
 			m_presenter.discardWindowBefore();
 		}
+		if (spinnerFlush)
+			cancelSelectionMotion();
+		// The selection bar draws from the retained scene and skips the deferred readback.
+		// If it cannot, the normal present below runs with the same scene.
+		const bool selectionMotion = !spinnerFlush && std::exchange(m_selectionPending, false);
 		// The window fade is drawn from the CPU surface, so it needs the deferred readback.
 		// The window effect draws from the retained scene and skips it.
 		if (!spinnerFlush && m_windowFadePending && !m_windowEffectPending && !syncTextureBatch())
 			return;
-		bool success = !spinnerFlush && presentWindowFade();
+		bool success = selectionMotion && m_presenter.presentSelectionMotion(m_selectionSpec);
+		if (!success && !spinnerFlush)
+			success = presentWindowFade();
 		if (!success) {
 			m_presentationState.store(PresentationState::unavailable);
 			const auto onFailure = [this]() {
