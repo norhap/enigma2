@@ -1074,6 +1074,8 @@ void eListbox::setSelectionEnable(int en)
 	if (m_selection_enabled == en)
 		return;
 	m_selection_enabled = en;
+	if (!m_selection_enabled)
+		cancelSelectionMotion();
 	entryChanged(m_selected); /* redraw current entry */
 }
 
@@ -1858,7 +1860,7 @@ void eListbox::moveSelection(int dir)
 		const eRect from(getItemPostion(oldSel), selSize);
 		const eRect to(getItemPostion(m_selected), selSize);
 		const eRect bounds(ePoint(0, 0), size());
-		if (m_key_move && viewportStable && bounds.intersects(from) && bounds.intersects(to))
+		if (m_selection_enabled && m_key_move && viewportStable && bounds.intersects(from) && bounds.intersects(to))
 		{
 			gSelectionMotionSpec spec;
 			spec.from = from;
