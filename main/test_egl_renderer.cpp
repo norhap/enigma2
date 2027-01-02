@@ -2,6 +2,7 @@
 #include <lib/gdi/egl/ganimationeffects.h>
 #include <lib/gdi/egl/ganimationstyles.h>
 #include <lib/gdi/egl/gselectionmotion.h>
+#include <lib/gdi/egl/gselectiongesture.h>
 #include <lib/gdi/egl/gscene_readback.h>
 #include <lib/gdi/region.h>
 
@@ -452,6 +453,68 @@ void testSelectionMotion()
 	for (int i = 0; i < 30 && !retargeted.reached(); ++i)
 		retargeted.advance(1032000 + 16000ULL * (i + 1));
 	assert(retargeted.reached() && retargeted.moving().y() == 80);
+}
+
+void testSelectionGesture()
+{
+	gSelectionMotionSpec first;
+	first.from = eRect(0, 0, 100, 40);
+	first.to = eRect(0, 40, 100, 40);
+	gSelectionMotionSpec second = first;
+	second.to = eRect(0, 80, 100, 40);
+
+	// Only the newest queued spec runs, and it runs once.
+	gSelectionGesture gesture;
+	gesture.queue(first, 1);
+	gesture.queue(second, 1);
+	assert(gesture.hasPending() && gesture.pendingBounds() == (first.from | second.to));
+	gSelectionMotionSpec taken;
+	unsigned long long source = 0;
+	assert(gesture.takePending(taken, source));
+	assert(taken.to.y() == 80 && source == 1);
+	assert(!gesture.takePending(taken, source));
+
+	// A cancel from another list keeps the pending spec; source 0 cancels any list.
+	gesture.queue(first, 2);
+	gesture.dropPending(1);
+	assert(gesture.hasPending());
+	gesture.dropPending(2);
+	assert(!gesture.hasPending());
+	gesture.queue(first, 3);
+	gesture.dropPending(0);
+	assert(!gesture.hasPending());
+
+	// A window drawing over the list drops the gesture for the rest of the cycle.
+	gesture.queue(first, 1);
+	gesture.markRepaint();
+	gesture.interruptCycle();
+	assert(!gesture.hasPending() && gesture.interrupted() && gesture.repaintPending());
+	gesture.endCycle();
+	assert(!gesture.interrupted() && !gesture.repaintPending());
+
+	// The complete pre-paint scene is captured once per cycle.
+	assert(gesture.needsBeforeCapture());
+	assert(!gesture.needsBeforeCapture());
+	gesture.endCycle();
+	assert(gesture.needsBeforeCapture());
+	gesture.setBefore(7);
+	assert(gesture.beforeReady());
+	gesture.endCycle();
+	assert(!gesture.needsBeforeCapture());
+	assert(gesture.takeBefore() == 7 && !gesture.beforeReady());
+
+	// The surface behind the bar is restored once per cycle, and only when damage exists.
+	gesture.beginDamage(eRect(0, 0, 200, 200), eRect(0, 40, 100, 40));
+	gesture.addDamage(eRect(0, 80, 100, 40));
+	gesture.takeErase(5);
+	gesture.endCycle();
+	gesture.beginDamage(eRect(0, 0, 200, 200), eRect(0, 40, 100, 40));
+	gSelectionGesture::BarRestore restore = gesture.takeErase(5);
+	assert(restore.texture == 5 && restore.damage == eRect(0, 40, 100, 40));
+	assert(gesture.takeErase(5).texture == 0);
+	gesture.endCycle();
+	assert(gesture.takeErase(0).texture == 0);
+	assert(gSelectionGesture::boundsFor(eRect(), eRect(0, 0, 1, 1), eRect(0, 0, 1920, 1080)) == eRect(0, 0, 1920, 1080));
 }
 
 void testCompactWindowEffect(gEGLRenderer &renderer)
@@ -998,6 +1061,7 @@ void testEglRenderer()
 	testRoundedRect(renderer);
 	testSelectionBar(renderer);
 	testSelectionMotion();
+	testSelectionGesture();
 	testWindowEffect(renderer);
 	testCompactWindowEffect(renderer);
 	testSceneReset(renderer);
