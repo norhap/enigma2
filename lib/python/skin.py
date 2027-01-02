@@ -1182,7 +1182,7 @@ class AttributeParser:
 
 	def itemCornerRadiusMarkedAndSelected(self, value):
 		radius, edgeValue = parseRadius(value)
-		self.guiObject.setItemCornerRadiusMarkedAndSelected(radius, edgeValue)
+		self.guiObject.setItemCornerRadiusMarkedandSelected(radius, edgeValue)
 
 	def itemCornerRadiusSelected(self, value):
 		radius, edgeValue = parseRadius(value)
@@ -1195,7 +1195,7 @@ class AttributeParser:
 		self.guiObject.setItemGradientMarked(*parseGradient(value))
 
 	def itemGradientMarkedAndSelected(self, value):
-		self.guiObject.setItemGradientMarkedAndSelected(*parseGradient(value))
+		self.guiObject.setItemGradientMarkedandSelected(*parseGradient(value))
 
 	def itemGradientSelected(self, value):
 		self.guiObject.setItemGradientSelected(*parseGradient(value))

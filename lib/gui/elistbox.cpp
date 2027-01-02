@@ -1865,6 +1865,7 @@ void eListbox::moveSelection(int dir)
 				spec.bar.vertical = m_style.m_gradient_direction[1] == 1;
 			} else
 				spec.bar.colors.push_back(m_style.m_background_color_selected);
+			spec.bar.radius = m_style.cornerRadius(1);
 			m_selection_motion = spec;
 			m_selection_motion_pending = true;
 		}
