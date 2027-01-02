@@ -76,6 +76,30 @@ gRegion eWidgetDesktop::selectionWindowsInFront(const eWidget *root, const eRect
 	return gRegion(area);
 }
 
+gRegion eWidgetDesktop::opaqueRootRegion(eWidget *widget) const
+{
+	const int width = widget->size().width(), height = widget->size().height();
+	gRegion region(eRect(0, 0, width, height));
+	if (m_comp_mode != cmImmediate || width <= 0 || height <= 0)
+		return region;
+
+	const int radius = widget->getCornerRadius();
+	if (radius <= 0)
+		return region;
+
+	// Keep the entire corner squares visible behind the window, including antialiased pixels.
+	const uint8_t edges = widget->m_cornerRadiusEdges;
+	if (edges & gPixmap::RADIUS_TOP_LEFT)
+		region -= gRegion(eRect(0, 0, radius, radius));
+	if (edges & gPixmap::RADIUS_TOP_RIGHT)
+		region -= gRegion(eRect(width - radius, 0, radius, radius));
+	if (edges & gPixmap::RADIUS_BOTTOM_LEFT)
+		region -= gRegion(eRect(0, height - radius, radius, radius));
+	if (edges & gPixmap::RADIUS_BOTTOM_RIGHT)
+		region -= gRegion(eRect(width - radius, height - radius, radius, radius));
+	return region;
+}
+
 void eWidgetDesktop::calcWidgetClipRegion(eWidget *widget, gRegion &parent_visible, bool parent)
 {
 		/* start with our clip region, clipped with the parent's */
@@ -86,8 +110,16 @@ void eWidgetDesktop::calcWidgetClipRegion(eWidget *widget, gRegion &parent_visib
 		widget->m_visible_region &= parent_visible; // in parent space!
 
 		if (!widget->isTransparent() && !widget->isModal() && (!widget->m_gradient_alphablend || parent) && (widget->m_cornerRadius == 0 || parent) && (!widget->m_alphaBlend || parent))
-				/* remove everything this widget will contain from parent's visible list, unless widget is transparent. */
-			parent_visible -= widget->m_visible_region; // will remove child regions too!
+		{
+			if (parent && widget->m_cornerRadius)
+			{
+				gRegion covered = opaqueRootRegion(widget);
+				covered.moveBy(widget->position());
+				parent_visible -= covered & widget->m_visible_region;
+			}
+			else
+				parent_visible -= widget->m_visible_region;
+		}
 
 			/* now prepare for recursing to childs */
 		widget->m_visible_region.moveBy(-widget->position());            // now in local space
@@ -327,9 +359,17 @@ void eWidgetDesktop::paintLayer(eWidget *widget, int layer)
 		return;
 	gPainter painter(comp->m_dc);
 	painter.moveOffset(-comp->m_position);
-	if (widget->m_cornerRadius > 0 || widget->m_gradient_set || widget->m_alphaBlend)
+	if ((widget->m_cornerRadius > 0 || widget->m_gradient_set || widget->m_alphaBlend) &&
+		(m_comp_mode != cmImmediate || !widget->isTransparent()))
 	{
-		painter.resetClip(comp->m_dirty_region);
+		gRegion clear = comp->m_dirty_region;
+		if (m_comp_mode == cmImmediate)
+		{
+			gRegion own = widget->m_visible_with_childs & opaqueRootRegion(widget);
+			own.moveBy(widget->position());
+			clear &= own;
+		}
+		painter.resetClip(clear);
 		painter.setBackgroundColor(gRGB(0, 0, 0, 0xFF));
 		painter.clear();
 	}

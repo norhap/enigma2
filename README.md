@@ -85,7 +85,10 @@ report, including texture and glyph-atlas uploads, scene readbacks and GPU copie
 The first interval also includes startup traffic; idle periods are reported at the
 next flush. These are logical payload estimates, not measured physical bandwidth
 or GPU stall times, and may not include transfers performed by drivers or plugins.
-The experimental selection motion redraws the full frame and conservatively keeps
+The experimental selection motion follows the Animation Setup listbox setting:
+disabled by default, enabled explicitly, or enabled when the current window animation
+is active. Its speed follows the configured animation speed. It requires the retained
+texture scene described above. It redraws the full frame and conservatively keeps
 foreground windows unchanged, including translucent windows; the bar does not
 move through those windows. Selection frames run between render-queue operations;
 repeated moves in the same list can retarget the bar without waiting for the
