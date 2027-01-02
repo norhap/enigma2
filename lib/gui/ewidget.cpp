@@ -546,8 +546,11 @@ void eWidget::setBackgroundGradient(const gRGB &startcolor, const gRGB &midcolor
 
 void eWidget::setCornerRadius(int radius, uint8_t edges)
 {
+	if (m_cornerRadius == radius && m_cornerRadiusEdges == edges)
+		return;
 	m_cornerRadius = radius;
 	m_cornerRadiusEdges = edges;
+	recalcClipRegionsWhenVisible();
 	invalidate();
 }
 

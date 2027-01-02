@@ -19,6 +19,10 @@
 #error "EGL renderer tests require assertions"
 #endif
 
+void setAnimation_current(int animation);
+void setAnimation_speed(int speed);
+void setAnimation_current_listbox(int mode);
+
 namespace
 {
 void testTrafficIntervals()
@@ -494,7 +498,22 @@ static std::vector<uint8_t> readTextureSized(GLuint texture, int width, int heig
 
 void testSelectionMotion()
 {
-	gSelectionMotion::setSpeed(15);
+	setAnimation_current(0);
+	setAnimation_current_listbox(0);
+	assert(!gSelectionMotion::enabled());
+	setAnimation_current_listbox(2);
+	assert(!gSelectionMotion::enabled());
+	setAnimation_current(1);
+	assert(gSelectionMotion::enabled());
+	setAnimation_current(0);
+	assert(!gSelectionMotion::enabled());
+	setAnimation_current_listbox(1);
+	assert(gSelectionMotion::enabled());
+	setAnimation_current_listbox(0);
+	assert(!gSelectionMotion::enabled());
+	setAnimation_speed(20);
+	assert(gSelectionMotion::rowDurationMs() == 140);
+	setAnimation_speed(15);
 	assert(gSelectionMotion::rowDurationMs() == 105);
 	assert(gSelectionMotion::durationMs(40, 40) == 105);
 	assert(gSelectionMotion::durationMs(400, 40) == 150);

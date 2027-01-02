@@ -1,22 +1,43 @@
 #include <lib/gdi/egl/gselectionmotion.h>
+#include <lib/base/eerror.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 
 namespace {
 
-int s_speed = 15;
+std::atomic<int> s_speed{15};
+std::atomic<int> s_listbox_mode{0};
+std::atomic<int> s_window_animation{0};
 constexpr int maxAnimatedRepeatRows = 2;
 
 } // namespace
 
 void gSelectionMotion::setSpeed(int speed) {
-	s_speed = std::clamp(speed, 1, 100);
+	s_speed.store(std::clamp(speed, 1, 100), std::memory_order_relaxed);
+}
+
+void gSelectionMotion::setListboxMode(int mode) {
+	if (mode < 0 || mode > 2) {
+		eWarning("[gSelectionMotion] invalid listbox animation mode %d", mode);
+		return;
+	}
+	s_listbox_mode.store(mode, std::memory_order_relaxed);
+}
+
+void gSelectionMotion::setWindowAnimation(int animation) {
+	s_window_animation.store(animation, std::memory_order_relaxed);
+}
+
+bool gSelectionMotion::enabled() {
+	const int mode = s_listbox_mode.load(std::memory_order_relaxed);
+	return mode == 1 || (mode == 2 && s_window_animation.load(std::memory_order_relaxed) != 0);
 }
 
 int gSelectionMotion::rowDurationMs() {
-	return std::clamp(s_speed * 7, 90, 210);
+	return std::clamp(s_speed.load(std::memory_order_relaxed) * 7, 90, 210);
 }
 
 int gSelectionMotion::span(const eRect &from, const eRect &to) {
@@ -31,9 +52,10 @@ int gSelectionMotion::distance(const eRect &first, const eRect &second) {
 int gSelectionMotion::durationMs(int distance_px, int span_px) {
 	const int distance = std::max(1, distance_px);
 	const int axis = std::max(1, span_px);
+	const int rowDuration = rowDurationMs();
 	// 300 ms at the slowest setting (210 ms rows), scaled with the row time.
-	const int cap = rowDurationMs() * 300 / 210;
-	return std::clamp(rowDurationMs() * distance / axis, 60, cap);
+	const int cap = rowDuration * 300 / 210;
+	return std::clamp(rowDuration * distance / axis, 60, cap);
 }
 
 // Press interval, floored at the flush interval: a late flush slows the bar.

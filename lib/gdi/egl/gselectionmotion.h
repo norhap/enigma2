@@ -36,6 +36,9 @@ public:
 	};
 
 	static void setSpeed(int speed);
+	static void setListboxMode(int mode);
+	static void setWindowAnimation(int animation);
+	static bool enabled();
 	static int rowDurationMs();
 	static int span(const eRect &from, const eRect &to);
 	static int distance(const eRect &first, const eRect &second);

@@ -1,6 +1,9 @@
 #include <lib/base/ebase.h>
 #include <lib/gdi/fb.h>
 #include <lib/gdi/grc.h>
+#include <lib/gdi/accel.h>
+#include <lib/gui/ewidget.h>
+#include <lib/gui/ewidgetdesktop.h>
 #ifdef ENABLE_GLES_SHADERS
 #include <lib/gdi/egl/gegl_trial_channel.h>
 #endif
@@ -9,6 +12,7 @@
 #include <cassert>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <future>
 #include <memory>
@@ -90,6 +94,71 @@ void testBorrowedTextOffset(gRC &rc)
 	rc.invoke([]() {});
 	assert(offset == 51);
 }
+
+void testRoundedRootComposition(gRC &rc)
+{
+	gAccel accel;
+	ePtr<gPixmap> pixels = new gPixmap(eSize(24, 24), 32, gPixmap::accelNever);
+	ePtr<gDC> dc = new gDC(pixels);
+	eWidgetDesktop desktop(eSize(24, 24));
+	desktop.setDC(dc);
+	eWidget back(nullptr), front(nullptr);
+	back.setZPosition(0);
+	back.resize(eSize(24, 24));
+	back.setBackgroundColor(gRGB(255, 0, 0));
+	desktop.addRootWidget(&back);
+	front.setZPosition(1);
+	front.move(ePoint(4, 4));
+	front.resize(eSize(16, 16));
+	front.setBackgroundColor(gRGB(0, 0, 255));
+	front.setCornerRadius(6, 15);
+	desktop.addRootWidget(&front);
+	back.show();
+	front.show();
+
+	const auto paint = [&]() {
+		desktop.paint();
+		rc.invoke([]() {});
+	};
+	const auto pixel = [&](int x, int y) {
+		const uint8_t *row = static_cast<const uint8_t *>(pixels->surface->data) + y * pixels->surface->stride;
+		return reinterpret_cast<const uint32_t *>(row)[x];
+	};
+	paint();
+	assert(!(back.m_visible_with_childs & gRegion(eRect(4, 4, 1, 1))).empty());
+	assert((back.m_visible_with_childs & gRegion(eRect(12, 12, 1, 1))).empty());
+	assert(pixel(4, 4) == 0xffff0000);
+	assert(pixel(12, 12) == 0xff0000ff);
+	assert(pixel(1, 1) == 0xffff0000);
+	const uint32_t edge = pixel(5, 5);
+	assert(((edge >> 16) & 0xff) > 0 && (edge & 0xff) > 0);
+
+	back.setBackgroundColor(gRGB(0, 255, 0));
+	back.invalidate();
+	paint();
+	assert(pixel(4, 4) == 0xff00ff00);
+	assert(pixel(12, 12) == 0xff0000ff);
+
+	front.setCornerRadius(0, 0);
+	paint();
+	assert(pixel(4, 4) == 0xff0000ff);
+
+	front.setCornerRadius(6, gPixmap::RADIUS_TOP_LEFT);
+	paint();
+	assert(pixel(4, 4) == 0xff00ff00);
+	assert(pixel(19, 4) == 0xff0000ff);
+	assert(pixel(4, 19) == 0xff0000ff);
+
+	front.setTransparent(1);
+	paint();
+	assert(pixel(12, 12) == 0xff00ff00);
+
+	front.hide();
+	back.hide();
+	desktop.removeRootWidget(&front);
+	desktop.removeRootWidget(&back);
+	rc.invoke([]() {});
+}
 }
 
 void testRenderThread(const char *executable)
@@ -148,6 +217,7 @@ void testRenderThread(const char *executable)
 	rc->invoke([&]() { assert(dc->calls == 1); });
 	testTextOffsetLifetime(*rc);
 	testBorrowedTextOffset(*rc);
+	testRoundedRootComposition(*rc);
 
 	std::atomic<int> count{0};
 	std::vector<std::thread> threads;

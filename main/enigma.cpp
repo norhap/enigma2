@@ -24,6 +24,7 @@
 #include <lib/gdi/gmaindc.h>
 #ifdef ENABLE_GLES_SHADERS
 #include <lib/gdi/egl/gegl_trial_channel.h>
+#include <lib/gdi/egl/gselectionmotion.h>
 #endif
 #ifdef ENABLE_EXPERIMENTAL_MAIN_EGL
 #include <lib/gdi/egl/gegl_dc.h>
@@ -695,26 +696,43 @@ void dump_malloc_stats(void)
 #endif
 }
 
+#if defined(USE_LIBVUGLES2) || !defined(HAVE_OSDANIMATION)
 #ifdef USE_LIBVUGLES2
 #include <vuplus_gles.h>
+#endif
 void setAnimation_current(int a)
 {
+#ifdef ENABLE_GLES_SHADERS
+	gSelectionMotion::setWindowAnimation(a);
+#endif
+#ifdef USE_LIBVUGLES2
 	gles_set_animation_func(a);
+#else
+	(void)a;
+#endif
 }
 
 void setAnimation_speed(int speed)
 {
+#ifdef ENABLE_GLES_SHADERS
+	gSelectionMotion::setSpeed(speed);
+#endif
+#ifdef USE_LIBVUGLES2
 	gles_set_animation_speed(speed);
+#else
+	(void)speed;
+#endif
 }
 
 void setAnimation_current_listbox(int a)
 {
-	gles_set_animation_listbox_func(a);
-}
-#else
-#ifndef HAVE_OSDANIMATION
-void setAnimation_current(int a) {}
-void setAnimation_speed(int speed) {}
-void setAnimation_current_listbox(int a) {}
+#ifdef ENABLE_GLES_SHADERS
+	gSelectionMotion::setListboxMode(a);
 #endif
+#ifdef USE_LIBVUGLES2
+	gles_set_animation_listbox_func(a);
+#else
+	(void)a;
+#endif
+}
 #endif

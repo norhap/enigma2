@@ -1551,6 +1551,57 @@ void testSelectionRenderDispatch(gRC &rc)
 	submitProbe(interruptProbe);
 	continueFourth.set_value();
 	interruptedFuture.wait();
+
+	gSelectionMotion::setListboxMode(0);
+	painter.resetClip(gRegion());
+	painter.clear();
+	painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+	painter.sendListboxSelection(&first);
+	painter.blit(source, ePoint(0, 4));
+	painter.flush();
+	std::promise<void> disabledSeen;
+	auto disabledFuture = disabledSeen.get_future();
+	ePtr<SelectionProbeDC> disabledProbe = new SelectionProbeDC([&]() {
+		assert(!dc->selectionDeadline());
+		disabledSeen.set_value();
+	});
+	submitProbe(disabledProbe);
+	disabledFuture.wait();
+
+	gSelectionMotion::setListboxMode(1);
+	std::promise<void> activeSeen, releaseActive;
+	auto activeFuture = activeSeen.get_future();
+	auto releaseActiveFuture = releaseActive.get_future();
+	ePtr<SelectionProbeDC> activeProbe = new SelectionProbeDC([&]() {
+		assert(dc->selectionDeadline());
+		activeSeen.set_value();
+		releaseActiveFuture.wait();
+	});
+	painter.resetClip(gRegion());
+	painter.clear();
+	painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+	painter.sendListboxSelection(&first);
+	painter.blit(source, ePoint(0, 4));
+	painter.flush();
+	submitProbe(activeProbe);
+	activeFuture.wait();
+	gSelectionMotion::setListboxMode(0);
+	releaseActive.set_value();
+	completed = false;
+	const auto disableLimit = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+	while (!completed && std::chrono::steady_clock::now() < disableLimit) {
+		std::promise<bool> result;
+		auto future = result.get_future();
+		ePtr<SelectionProbeDC> completionProbe = new SelectionProbeDC([&]() {
+			result.set_value(!dc->selectionDeadline());
+		});
+		submitProbe(completionProbe);
+		completed = future.get();
+		if (!completed)
+			std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	}
+	assert(completed);
+	gSelectionMotion::setListboxMode(1);
 	gSelectionMotion::setSpeed(15);
 	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
 }
@@ -2220,8 +2271,10 @@ void testInitializedFramebufferWithEgl(gRC &rc)
 	testScaledSoftwareResolution(rc);
 	testExperimentalGPUFill(rc);
 	testExperimentalTextureScene(rc);
+	gSelectionMotion::setListboxMode(1);
 	testSelectionRenderDispatch(rc);
 	testSelectionAfterSoftwareDraw(rc);
+	gSelectionMotion::setListboxMode(0);
 	testFullScreenTextureOverwrite(rc);
 	testExplicitTextureClip(rc);
 	testOpaqueTextureFlags(rc);

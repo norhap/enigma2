@@ -337,7 +337,8 @@ bool gEGLDC::cancelSelectionMotion()
 // frame before the move. The move itself is drawn by the batch that follows.
 void gEGLDC::scheduleSelectionMotion(const gSelectionMotionSpec *spec)
 {
-	if (!spec || m_windowFadePending || !m_surfacePresented || !m_textureBatchPending || m_presenter.usingFallback()) {
+	if (!spec || !gSelectionMotion::enabled() || m_windowFadePending || !m_surfacePresented ||
+		!m_textureBatchPending || m_presenter.usingFallback()) {
 		cancelSelectionMotion();
 		return;
 	}
@@ -499,7 +500,7 @@ void gEGLDC::advanceSelectionMotion(unsigned long long nowUs)
 		reportTextureFailure();
 		return;
 	}
-	if (m_presenter.advanceSelectionMotion(nowUs))
+	if (gSelectionMotion::enabled() ? m_presenter.advanceSelectionMotion(nowUs) : m_presenter.finishSelectionMotion())
 		return;
 	eWarning("[gEGLDC] selection animation failed; presenting the completed scene");
 	if (!cancelSelectionMotion())
@@ -1158,7 +1159,7 @@ void gEGLDC::exec(const gOpcode *opcode)
 		// The selection bar draws from the retained scene and skips the deferred readback.
 		// If it cannot, the normal present below runs with the same scene.
 		const bool selectionPending = std::exchange(m_selectionPending, false);
-		const bool selectionMotion = selectionPending && !spinnerFlush && presentRetainedScene &&
+		const bool selectionMotion = selectionPending && gSelectionMotion::enabled() && !spinnerFlush && presentRetainedScene &&
 			!m_presenter.usingFallback();
 		if (selectionPending && !selectionMotion && !cancelSelectionMotion())
 			return;

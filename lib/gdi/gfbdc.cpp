@@ -586,6 +586,9 @@ eAutoInitPtr<gFBDC> init_gFBDC(eAutoInitNumbers::graphic-1, "GFBDC");
 
 #ifdef HAVE_OSDANIMATION
 void setAnimation_current(int a) {
+#ifdef ENABLE_GLES_SHADERS
+	gSelectionMotion::setWindowAnimation(a);
+#endif
 	switch (a) {
 		case 1:
 			CFile::writeStr("/proc/stb/fb/animation_current", "simplefade");
@@ -636,8 +639,17 @@ void setAnimation_current(int a) {
 }
 
 void setAnimation_speed(int speed) {
+#ifdef ENABLE_GLES_SHADERS
+	gSelectionMotion::setSpeed(speed);
+#endif
 	CFile::writeInt("/proc/stb/fb/animation_speed", speed);
 }
 
-void setAnimation_current_listbox(int a) {}
+void setAnimation_current_listbox(int a) {
+#ifdef ENABLE_GLES_SHADERS
+	gSelectionMotion::setListboxMode(a);
+#else
+	(void)a;
+#endif
+}
 #endif
