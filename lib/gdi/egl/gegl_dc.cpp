@@ -428,6 +428,11 @@ bool gEGLDC::syncForExternalAccess()
 	return syncTextureBatch();
 }
 
+bool gEGLDC::supportsListboxAnimations() const
+{
+	return true;
+}
+
 bool gEGLDC::hasGlyphLut() const
 {
 	return m_textureSceneEnabled && m_mainRegistrationProvider && !m_presenter.usingFallback() &&
@@ -833,6 +838,10 @@ void gEGLDC::exec(const gOpcode *opcode)
 	case gOpcode::sendHide:
 		scheduleWindowFade(opcode->opcode == gOpcode::sendShow,
 			eRect(opcode->parm.setShowHideInfo->point, opcode->parm.setShowHideInfo->size));
+		discardOpcode(opcode);
+		return;
+	case gOpcode::sendListboxSelection:
+		// Recorded only; the GPU compose of the moving bar lands in the next step.
 		discardOpcode(opcode);
 		return;
 #ifdef USE_LIBVUGLES2

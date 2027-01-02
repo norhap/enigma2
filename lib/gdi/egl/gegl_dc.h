@@ -84,6 +84,7 @@ class gEGLDC : public gMainDC
 
 public:
 	bool hasGlyphLut() const override;
+	bool supportsListboxAnimations() const override;
 	bool renderGlyphLut(const ePoint &pos, gPixmap *glyph_mask, const gRegion *textClip, const uint32_t *lut, bool blend) override;
 	enum class MainStartResult { selected, mainPresent, invalidState, failedStopped, cleanupPending };
 	enum class MainStopResult { stopped, invalidState, cleanupPending, unregisterPending };
