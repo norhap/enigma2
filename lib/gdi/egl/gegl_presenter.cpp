@@ -315,19 +315,61 @@ bool gEGLPresenter::canRetargetSelection(const gSelectionMotionSpec &spec) const
 		spec.from.size() == m_selectionSpec.from.size() && spec.to.size() == spec.from.size();
 }
 
+// Uploads only the part of the window that the bar can reach along path.
+bool gEGLPresenter::uploadSelectionWindow(const gSelectionWindow &window, const eRect &path,
+	gSelectionBarTextures &textures)
+{
+	const eRect area = window.rect & path & eRect(0, 0, m_width, m_height);
+	if (!window.picture || area.empty())
+		return true;
+	const gUnmanagedSurface *surface = window.picture->surface;
+	if (!surface || !surface->data || surface->bpp != 32 || window.rect.size() != window.picture->size()) {
+		eWarning("[gEGLPresenter] unsupported window in front of the selection");
+		return false;
+	}
+	gUnmanagedSurface part(area.width(), area.height(), 32);
+	part.stride = surface->stride;
+	part.data = static_cast<uint8_t *>(surface->data) +
+		static_cast<size_t>(area.top() - window.rect.top()) * surface->stride +
+		static_cast<size_t>(area.left() - window.rect.left()) * 4;
+	textures.window = m_renderer.uploadPixmapTexture(part);
+	textures.windowRect = area;
+	return textures.window != 0;
+}
+
+void gEGLPresenter::releaseSelectionTextures()
+{
+	m_renderer.releaseSceneCopy(m_selectionBefore);
+	m_renderer.releaseSceneCopy(m_selectionOrigin);
+	m_renderer.releaseSceneCopy(m_selectionTargetBefore);
+	m_renderer.releaseSceneCopy(m_selectionAfter);
+	m_renderer.releaseSceneCopy(m_selectionTextures.pixmap);
+	m_renderer.releaseSceneCopy(m_selectionTextures.gradient);
+	m_renderer.releaseSceneCopy(m_selectionTextures.window);
+	m_selectionSpec.releasePixmaps();
+}
+
 bool gEGLPresenter::beginSelectionMotion(const gSelectionMotionSpec &spec)
 {
 	if (!m_selectionBefore || (selectionActive() && !canRetargetSelection(spec)) ||
 		!prepareSceneOperation("beginSelectionMotion"))
 		return false;
 	// A retarget keeps the pixmap, so its texture is uploaded once per gesture.
-	if (spec.bar.pixmap && !m_selectionPixmap) {
+	if (spec.bar.pixmap && !m_selectionTextures.pixmap) {
 		if (!spec.bar.pixmap->surface)
 			return false;
-		m_selectionPixmap = m_renderer.uploadPixmapTexture(*spec.bar.pixmap->surface);
-		if (!m_selectionPixmap)
+		m_selectionTextures.pixmap = m_renderer.uploadPixmapTexture(*spec.bar.pixmap->surface);
+		if (!m_selectionTextures.pixmap)
 			return false;
 	}
+	eRect path = spec.from | spec.to;
+	if (selectionActive())
+		path |= m_selectionSpec.from | m_selectionMotion.moving();
+	m_renderer.releaseSceneCopy(m_selectionTextures.window);
+	if (!uploadSelectionWindow(spec.window, path, m_selectionTextures))
+		return false;
+	m_renderer.releaseSceneCopy(m_selectionTextures.gradient);
+	m_selectionTextures.gradient = uploadSelectionGradient(m_renderer, spec.bar, spec.from.size());
 	GLuint after = 0;
 	if (!m_renderer.captureSceneCopy(after))
 		return false;
@@ -364,7 +406,7 @@ bool gEGLPresenter::advanceSelectionMotion(unsigned long long nowUs)
 		return finishSelectionMotion();
 	if (!composeSelectionBar(m_renderer, m_selectionSpec.bar, m_selectionOrigin, m_selectionAfter,
 		m_width, m_height, m_selectionSpec.from, m_selectionSpec.to, m_selectionMotion.moving(),
-		m_selectionSpec.covered, m_selectionTargetBefore, m_selectionPixmap) || !m_context.swapBuffers())
+		m_selectionSpec.covered, m_selectionTargetBefore, m_selectionTextures) || !m_context.swapBuffers())
 		return false;
 	m_selectionNextUs = gAnimationNowUs() +
 		static_cast<unsigned long long>(m_selectionMotion.nextFrameDelayMs() * 1000.0f);
@@ -383,17 +425,13 @@ bool gEGLPresenter::finishSelectionMotion()
 bool gEGLPresenter::cancelSelectionMotion()
 {
 	m_selectionNextUs = m_selectionLimitUs = 0;
-	m_selectionSpec.bar.pixmap = nullptr;
+	m_selectionSpec.releasePixmaps();
 	if (!m_selectionBefore && !m_selectionOrigin && !m_selectionTargetBefore && !m_selectionAfter &&
-		!m_selectionPixmap)
+		!m_selectionTextures.pixmap && !m_selectionTextures.gradient && !m_selectionTextures.window)
 		return true;
 	if (!prepareSceneOperation("cancelSelectionMotion"))
 		return false;
-	m_renderer.releaseSceneCopy(m_selectionBefore);
-	m_renderer.releaseSceneCopy(m_selectionOrigin);
-	m_renderer.releaseSceneCopy(m_selectionTargetBefore);
-	m_renderer.releaseSceneCopy(m_selectionAfter);
-	m_renderer.releaseSceneCopy(m_selectionPixmap);
+	releaseSelectionTextures();
 	return true;
 }
 
@@ -426,12 +464,7 @@ bool gEGLPresenter::stop()
 		if (!m_context.makeCurrent())
 			return false;
 		m_renderer.releaseSceneCopy(m_windowBefore);
-		m_renderer.releaseSceneCopy(m_selectionBefore);
-		m_renderer.releaseSceneCopy(m_selectionOrigin);
-		m_renderer.releaseSceneCopy(m_selectionTargetBefore);
-		m_renderer.releaseSceneCopy(m_selectionAfter);
-		m_renderer.releaseSceneCopy(m_selectionPixmap);
-		m_selectionSpec.bar.pixmap = nullptr;
+		releaseSelectionTextures();
 		m_selectionNextUs = m_selectionLimitUs = 0;
 		released = m_renderer.release();
 		m_rendererReady = false;

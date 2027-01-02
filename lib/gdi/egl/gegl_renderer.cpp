@@ -799,20 +799,22 @@ bool gEGLRenderer::drawRetainedContent(GLuint texture, int textureWidth, int tex
 		static_cast<float>(area.bottom()) / textureHeight, background);
 }
 
-bool gEGLRenderer::drawPixmapTexture(GLuint texture, const eRect &dest, const eRect &clip, int alphaTest)
+bool gEGLRenderer::drawPixmapTexture(GLuint texture, const eRect &dest, const eRect &clip, int alphaTest,
+	float radius, uint8_t edges)
 {
 	if (!currentContext("drawPixmapTexture") || !texture || dest.empty()) {
 		eWarning("[gEGLRenderer] cannot draw the pixmap texture");
 		return false;
 	}
-	const eRect area = dest & clip;
+	const eRect area = dest & clip & eRect(0, 0, m_outputWidth, m_outputHeight);
 	if (area.empty())
 		return true;
 	bindScreen();
 	const float width = dest.width(), height = dest.height();
-	return m_shader.drawTexture(area.left(), area.top(), area.width(), area.height(), texture, 1, 0, 0,
+	return m_shader.drawTexture(area.left(), area.top(), area.width(), area.height(), texture, 1, radius, edges,
 		(area.left() - dest.left()) / width, (area.top() - dest.top()) / height,
-		(area.right() - dest.left()) / width, (area.bottom() - dest.top()) / height, alphaTest, false);
+		(area.right() - dest.left()) / width, (area.bottom() - dest.top()) / height, alphaTest, false,
+		clip.left(), clip.top(), clip.width(), clip.height());
 }
 
 bool gEGLRenderer::drawRoundedRect(const eRect &dest, float radius, const gRGB *colors, int count, bool vertical,

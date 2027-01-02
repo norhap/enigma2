@@ -11,6 +11,7 @@
 #define MAX_LAYER 16
 
 class eWidgetDesktop;
+struct gSelectionWindow;
 
 class eWidget {
 	friend class eWidgetDesktop;
@@ -100,7 +101,10 @@ public:
 	int isModal() const { return (m_vis & wVisModalFull) ? 2 : (m_vis & wVisModal) ? 1 : 0; }
 
 	ePoint getAbsolutePosition();
-	gRegion selectionCoveredRegion();
+#ifndef SWIG
+	// Everything that hides this widget, in its own coordinates; see eWidgetDesktop::selectionWindowsInFront.
+	gRegion selectionCoveredRegion(gSelectionWindow *window = nullptr);
+#endif
 
 	eWidgetAnimation m_animation;
 

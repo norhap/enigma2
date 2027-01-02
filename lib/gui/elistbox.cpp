@@ -16,6 +16,7 @@ Licensed under GPLv2.
 #include <lib/gui/ewindowstyleskinned.h>
 #include <lib/actions/action.h>
 #include <lib/base/nconfig.h>
+#include <algorithm>
 #include <atomic>
 #ifdef USE_LIBVUGLES2
 #include "vuplus_gles.h"
@@ -603,10 +604,15 @@ int eListbox::event(int event, void *data, void *data2)
 		}
 		if (m_selection_motion_pending)
 		{
-			m_selection_motion.covered = selectionCoveredRegion();
+			// Below a bar that is not opaque the scene already contains the window.
+			const std::vector<gRGB> &colors = m_selection_motion.bar.colors;
+			const bool opaque = !colors.empty() &&
+				std::none_of(colors.begin(), colors.end(), [](const gRGB &color) { return color.a; });
+			m_selection_motion.window = gSelectionWindow();
+			m_selection_motion.covered = selectionCoveredRegion(opaque ? &m_selection_motion.window : nullptr);
 			painter.sendListboxSelection(&m_selection_motion);
 			m_selection_motion_pending = false;
-			m_selection_motion.bar.pixmap = nullptr;
+			m_selection_motion.releasePixmaps();
 		}
 
 		if (m_paint_pixmap && m_textPixmap) {

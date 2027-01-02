@@ -311,6 +311,7 @@ void testSelectionWindowCoverage(gRC &rc)
 	eWidget back(nullptr), front(nullptr), missing(nullptr);
 	back.setZPosition(0);
 	back.resize(eSize(24, 24));
+	back.setBackgroundColor(gRGB(255, 0, 0));
 	front.setZPosition(1);
 	front.move(ePoint(4, 4));
 	front.resize(eSize(8, 8));
@@ -332,6 +333,21 @@ void testSelectionWindowCoverage(gRC &rc)
 	assert(covered(5, 5) && covered(1, 1));
 	front.setModal(1);
 	assert(covered(5, 5) && !covered(1, 1));
+
+	// The window can be blended only once its own buffer exists with the right size.
+	gSelectionWindow window;
+	assert(!desktop.selectionWindowsInFront(&back, area, &window).empty() && !window.picture);
+	pixels->surface->clut.data = new gRGB[256];
+	pixels->surface->clut.colors = 256;
+	desktop.paint();
+	rc.invoke([]() {});
+	assert(desktop.selectionWindowsInFront(&back, area, &window).empty());
+	assert(window.picture && window.picture->size() == eSize(8, 8) && window.rect == eRect(4, 4, 8, 8));
+	assert(covered(5, 5));
+	window = gSelectionWindow();
+	front.setModal(2);
+	assert(!desktop.selectionWindowsInFront(&back, area, &window).empty() && !window.picture);
+	front.setModal(1);
 	front.hide();
 	assert(!covered(5, 5) && !covered(1, 1));
 	assert(!(desktop.selectionWindowsInFront(&missing, area) & gRegion(eRect(1, 1, 1, 1))).empty());

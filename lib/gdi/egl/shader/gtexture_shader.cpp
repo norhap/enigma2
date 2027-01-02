@@ -133,7 +133,23 @@ static const char *content_fragment_shader_es2 = R"(#version 100
     uniform vec4 u_bar_rect;
     uniform vec4 u_base; // alpha 0: nothing known below the pixmap
     uniform int u_alpha_test;
+    uniform vec4 u_first;
+    uniform vec4 u_second;
+    uniform vec4 u_radii;
+    uniform sampler2D u_window; // blended over the row
+    uniform vec4 u_window_rect; // without a size there is none
+    float outline(vec4 rect) {
+        vec2 center = rect.zw * 0.5;
+        vec2 p = v_pos - rect.xy - center;
+        float r = p.x < 0.0 ? (p.y < 0.0 ? u_radii.x : u_radii.z)
+                            : (p.y < 0.0 ? u_radii.y : u_radii.w);
+        r = min(r, min(center.x, center.y));
+        vec2 d = abs(p) - center + r;
+        return min(max(d.x, d.y), 0.0) + length(max(d, 0.0)) - r;
+    }
     void main() {
+        if (max(outline(u_first), outline(u_second)) > -0.45)
+            discard;
         vec4 row = texture2D(u_texture, v_uv);
         vec3 background = u_base.rgb;
         bool known = u_base.a > 0.5;
@@ -148,8 +164,16 @@ static const char *content_fragment_shader_es2 = R"(#version 100
                 known = true;
             }
         }
-        // Allow for the rounding of software blending.
-        if (known && all(lessThan(abs(row.rgb - background), vec3(2.5 / 255.0))))
+        // Allow for the rounding of each software blend.
+        float tolerance = 2.5 / 255.0;
+        vec2 behind = v_pos - u_window_rect.xy;
+        if (behind.x > 0.0 && behind.y > 0.0 && behind.x < u_window_rect.z && behind.y < u_window_rect.w) {
+            vec4 window = texture2D(u_window, behind / u_window_rect.zw);
+            background = mix(background, window.rgb, window.a);
+            known = known || window.a > 0.998;
+            tolerance *= 2.0;
+        }
+        if (known && all(lessThan(abs(row.rgb - background), vec3(tolerance))))
             discard;
         gl_FragColor = row;
     }
@@ -686,8 +710,14 @@ bool gTextureShader::initContentProgram()
     m_content_bar_rect = glGetUniformLocation(program, "u_bar_rect");
     m_content_base = glGetUniformLocation(program, "u_base");
     m_content_alpha_test = glGetUniformLocation(program, "u_alpha_test");
+    m_content_first = glGetUniformLocation(program, "u_first");
+    m_content_second = glGetUniformLocation(program, "u_second");
+    m_content_radii = glGetUniformLocation(program, "u_radii");
+    m_content_window = glGetUniformLocation(program, "u_window");
+    m_content_window_rect = glGetUniformLocation(program, "u_window_rect");
     if (m_content_projection < 0 || m_content_texture < 0 || m_content_bar < 0 || m_content_bar_rect < 0 ||
-        m_content_base < 0 || m_content_alpha_test < 0 || !checkError("content copy initialization")) {
+        m_content_base < 0 || m_content_alpha_test < 0 || m_content_first < 0 || m_content_second < 0 ||
+        m_content_radii < 0 || m_content_window < 0 || m_content_window_rect < 0 || !checkError("content copy initialization")) {
         eWarning("[gTextureShader] content copy uniforms unavailable");
         glDeleteProgram(program);
         return false;
@@ -710,7 +740,19 @@ bool gTextureShader::drawContentCopy(const eRect &dest, GLuint texture, float u0
     glUniform1i(m_content_alpha_test, background.alphaTest);
     glUniform1i(m_content_texture, 0);
     glUniform1i(m_content_bar, 1);
-    GLint previousBinding = 0;
+    const gRoundedClip &clip = background.clip;
+    glUniform4f(m_content_first, clip.first.x(), clip.first.y(), clip.first.width(), clip.first.height());
+    glUniform4f(m_content_second, clip.second.x(), clip.second.y(), clip.second.width(), clip.second.height());
+    glUniform4f(m_content_radii, (clip.edges & 1) ? clip.radius : 0.0f, (clip.edges & 2) ? clip.radius : 0.0f,
+        (clip.edges & 4) ? clip.radius : 0.0f, (clip.edges & 8) ? clip.radius : 0.0f);
+    const eRect &window = background.windowRect;
+    glUniform1i(m_content_window, 2);
+    glUniform4f(m_content_window_rect, window.x(), window.y(), background.window ? window.width() : 0.0f,
+        background.window ? window.height() : 0.0f);
+    GLint previousBinding = 0, previousWindow = 0;
+    glActiveTexture(GL_TEXTURE2);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousWindow);
+    glBindTexture(GL_TEXTURE_2D, background.window);
     glActiveTexture(GL_TEXTURE1);
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousBinding);
     glBindTexture(GL_TEXTURE_2D, background.texture);
@@ -729,6 +771,8 @@ bool gTextureShader::drawContentCopy(const eRect &dest, GLuint texture, float u0
         success = checkError("draw content copy");
     }
     unbindVAO();
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, previousWindow);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, previousBinding);
     glActiveTexture(GL_TEXTURE0);

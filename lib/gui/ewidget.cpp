@@ -1,5 +1,6 @@
 #include <lib/gui/ewidget.h>
 #include <lib/gui/ewidgetdesktop.h>
+#include <lib/gdi/egl/gselectionmotion.h>
 
 extern void dumpRegion(const gRegion &region);
 
@@ -271,7 +272,7 @@ void eWidget::setTransparent(int transp)
 	}
 }
 
-gRegion eWidget::selectionCoveredRegion()
+gRegion eWidget::selectionCoveredRegion(gSelectionWindow *window)
 {
 	const eRect bounds(ePoint(0, 0), size());
 	gRegion covered = gRegion(bounds) - m_visible_region;
@@ -305,8 +306,10 @@ gRegion eWidget::selectionCoveredRegion()
 			return gRegion(bounds);
 		}
 	}
-	gRegion windows = root->m_desktop->selectionWindowsInFront(root, eRect(position, size()));
+	gRegion windows = root->m_desktop->selectionWindowsInFront(root, eRect(position, size()), window);
 	windows.moveBy(-position);
+	if (window)
+		window->rect.moveBy(-position);
 	covered |= windows;
 	return covered;
 }

@@ -8,6 +8,7 @@
 #include <lib/gdi/drawing.h>
 #include <lib/gdi/region.h>
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cmath>
@@ -509,6 +510,8 @@ void testSelectionPixmapBar(gEGLRenderer &renderer)
 		style.pixmapRect = eRect(0, 0, 4, 2);
 		style.pixmapBlend = blend;
 		assert(!composeSelectionBar(renderer, style, before, after, 4, 4, from, to, halfway, uncovered));
+		gSelectionBarTextures textures;
+		textures.pixmap = texture;
 
 		const auto checkColor = [](int x, int y, uint32_t color) {
 			checkNear(x, y, (color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff, 2);
@@ -517,7 +520,7 @@ void testSelectionPixmapBar(gEGLRenderer &renderer)
 			style.colors.clear();
 			if (filled)
 				style.colors.push_back(gRGB(0x20, 0x20, 0x20));
-			assert(composeSelectionBar(renderer, style, before, after, 4, 4, from, to, halfway, uncovered, 0, texture));
+			assert(composeSelectionBar(renderer, style, before, after, 4, 4, from, to, halfway, uncovered, 0, textures));
 			// The pixmap moved by one line; neither row keeps its own copy of it.
 			checkColor(2, 1, lines[0]);
 			checkColor(1, 2, lines[1]);
@@ -537,7 +540,7 @@ void testSelectionPixmapBar(gEGLRenderer &renderer)
 		}
 		// At rest the frame equals the finished scene.
 		style.colors.assign(1, gRGB(0x20, 0x20, 0x20));
-		assert(composeSelectionBar(renderer, style, before, after, 4, 4, from, to, to, uncovered, 0, texture));
+		assert(composeSelectionBar(renderer, style, before, after, 4, 4, from, to, to, uncovered, 0, textures));
 		for (int y = 0; y < 4; ++y)
 			for (int x = 0; x < 4; ++x)
 				checkColor(x, y, afterPixels[y * 4 + x]);
@@ -546,6 +549,108 @@ void testSelectionPixmapBar(gEGLRenderer &renderer)
 		renderer.releaseSceneCopy(before);
 		renderer.releaseSceneCopy(after);
 	}
+	if (blendEnabled)
+		glEnable(GL_BLEND);
+	else
+		glDisable(GL_BLEND);
+}
+
+// Compares whole frames with the software result: bar, then content, then the window.
+void testSelectionBehindWindow(gEGLRenderer &renderer)
+{
+	assert(renderer.destroyScene());
+	const GLboolean blendEnabled = glIsEnabled(GL_BLEND);
+	constexpr int width = 4, height = 8, rowHeight = 4;
+	const eRect from(0, 0, width, rowHeight), to(0, rowHeight, width, rowHeight);
+	const eRect windowRect(1, 1, 2, 6);
+	const gRegion uncovered;
+	// Translucent, with one opaque and one transparent pixel.
+	std::array<uint32_t, 2 * 6> windowPixels;
+	windowPixels.fill(0x80406080);
+	windowPixels[2 * 2] = 0xffc0a020;
+	windowPixels[3 * 2 + 1] = 0x00ffffff;
+
+	enum { solid, gradient, pixmap };
+	for (int look : {solid, gradient, pixmap}) {
+		gSelectionBarStyle style;
+		std::array<uint32_t, rowHeight> lines;
+		lines.fill(0xffc03010);
+		if (look == gradient) {
+			style.colors = {gRGB(255, 0, 0), gRGB(0, 255, 0), gRGB(0, 0, 255)};
+			uint32_t *buffer = createGradientBuffer3(rowHeight, style.colors);
+			assert(buffer);
+			std::copy_n(buffer, rowHeight, lines.begin());
+			std::free(buffer);
+		} else if (look == solid)
+			style.colors.push_back(gRGB(0xc0, 0x30, 0x10));
+		else {
+			style.colors.push_back(gRGB(0x20, 0x20, 0x20));
+			style.pixmap = new gPixmap(eSize(width, rowHeight), 32, gPixmap::accelNever);
+			style.pixmapRect = eRect(0, 0, width, rowHeight);
+			lines = {0xffff0000, 0xff00ff00, 0xff0000ff, 0xffffff00};
+			for (int y = 0; y < rowHeight; ++y)
+				std::fill_n(reinterpret_cast<uint32_t *>(static_cast<uint8_t *>(style.pixmap->surface->data) +
+					y * style.pixmap->surface->stride), width, lines[y]);
+		}
+
+		for (bool behind : {false, true}) {
+			const auto expected = [&](const eRect &bar, int x, int y) {
+				uint32_t color = bar.contains(x, y) ? lines[y - bar.top()] : 0xff050505;
+				if (bar.contains(x, y) && ((x == 1 && y == 3) || (x == 2 && y == 4) || (x == 0 && y == 5)))
+					color = 0xffffffff; // text of both rows
+				gRGB pixel(color);
+				if (behind && windowRect.contains(x, y))
+					pixel.alpha_blend(gRGB(windowPixels[(y - windowRect.top()) * windowRect.width() + x - windowRect.left()]));
+				return pixel;
+			};
+			const auto capture = [&](const eRect &bar) {
+				std::array<uint32_t, width * height> pixels;
+				for (int y = 0; y < height; ++y)
+					for (int x = 0; x < width; ++x)
+						pixels[y * width + x] = expected(bar, x, y).value;
+				gUnmanagedSurface scene(width, height, 32);
+				scene.data = pixels.data();
+				assert(renderer.createScene(scene) && renderer.resetScene(scene));
+				GLuint texture = 0;
+				assert(renderer.captureSceneCopy(texture) && renderer.destroyScene());
+				return texture;
+			};
+			GLuint before = capture(from), after = capture(to);
+			gSelectionBarTextures textures;
+			if (style.pixmap) {
+				textures.pixmap = renderer.uploadPixmapTexture(*style.pixmap->surface);
+				assert(textures.pixmap);
+			}
+			textures.gradient = uploadSelectionGradient(renderer, style, from.size());
+			assert((textures.gradient != 0) == (look == gradient));
+			if (behind) {
+				gUnmanagedSurface window(windowRect.width(), windowRect.height(), 32);
+				window.data = windowPixels.data();
+				textures.window = renderer.uploadPixmapTexture(window);
+				assert(textures.window);
+				textures.windowRect = windowRect;
+			}
+			for (int top = 0; top <= rowHeight; ++top) {
+				const eRect moving(0, top, width, rowHeight);
+				assert(composeSelectionBar(renderer, style, before, after, width, height, from, to, moving,
+					uncovered, 0, textures));
+				for (int y = 0; y < height; ++y)
+					for (int x = 0; x < width; ++x) {
+						const gRGB color = expected(moving, x, y);
+						checkNear(x, y, color.r, color.g, color.b, 3);
+					}
+			}
+			renderer.releaseSceneCopy(before);
+			renderer.releaseSceneCopy(after);
+			renderer.releaseSceneCopy(textures.pixmap);
+			renderer.releaseSceneCopy(textures.gradient);
+			renderer.releaseSceneCopy(textures.window);
+		}
+	}
+
+	gSelectionBarStyle translucent;
+	translucent.colors = {gRGB(255, 0, 0, 1), gRGB(0, 0, 255)};
+	assert(!uploadSelectionGradient(renderer, translucent, from.size()));
 	if (blendEnabled)
 		glEnable(GL_BLEND);
 	else
@@ -1325,6 +1430,7 @@ void testEglRenderer()
 	testRoundedRect(renderer);
 	testSelectionBar(renderer);
 	testSelectionPixmapBar(renderer);
+	testSelectionBehindWindow(renderer);
 	testSelectionMotion();
 	testSelectionGesture();
 	testWindowEffect(renderer);

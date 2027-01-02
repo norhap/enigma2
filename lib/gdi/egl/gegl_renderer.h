@@ -101,8 +101,10 @@ public:
 	bool drawRetainedContent(GLuint texture, int textureWidth, int textureHeight, const eRect &area,
 		const gRowBackground &background);
 	// Draws an unscaled pixmap texture at dest, cut to clip. Alpha test modes replace the
-	// pixels; alphaTestOff leaves blending to the caller.
-	bool drawPixmapTexture(GLuint texture, const eRect &dest, const eRect &clip, int alphaTest);
+	// pixels; alphaTestOff leaves blending to the caller. A radius also cuts it to the
+	// rounded outline of clip.
+	bool drawPixmapTexture(GLuint texture, const eRect &dest, const eRect &clip, int alphaTest,
+		float radius = 0.0f, uint8_t edges = 0);
 	// Fill a rounded rectangle using the gPixmap alpha convention. Two- and three-colour
 	// gradients follow software pixel positions; more colours are evenly spaced.
 	bool drawRoundedRect(const eRect &dest, float radius, const gRGB *colors, int count, bool vertical,
