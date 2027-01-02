@@ -1672,6 +1672,89 @@ void testSelectionAfterSoftwareDraw(gRC &rc)
 	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
 }
 
+void testSoftwareDrawInTextureBatch(gRC &rc)
+{
+	gAccel accel;
+	gEGLTrialStopSignal signal;
+	assert(signal.init());
+	ePtr<gEGLDC> dc;
+	assert(gEGLDC::createDirectSoftwareDC(eSize(16, 16), signal, dc, true));
+	assert(dc->setExperimentalTextureScene(true));
+	assert(dc->setExperimentalGPUFill(false));
+	X11TestWindow window;
+	assert(dc->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
+	ePtr<gPixmap> target;
+	assert(dc->getPixmap(target) == 0);
+	ePtr<gPixmap> red = new gPixmap(eSize(2, 2), 32, gPixmap::accelNever);
+	std::fill_n(static_cast<uint32_t *>(red->surface->data), 4, 0xffff0000);
+	ePtr<gPixmap> transparent = new gPixmap(eSize(2, 2), 32, gPixmap::accelNever);
+	std::fill_n(static_cast<uint32_t *>(transparent->surface->data), 4, 0);
+	transparent->surface->transparent = true;
+	rc.invoke([&]() {
+		const auto *pixels = static_cast<const uint32_t *>(target->surface->data);
+		gOpcode clip = {};
+		clip.opcode = gOpcode::setClip;
+		clip.parm.clip = new gOpcode::para::psetClip;
+		clip.parm.clip->region = gRegion(eRect(0, 0, 16, 16));
+		dc->exec(&clip);
+		auto blit = [&](gPixmap *pixmap, int x, int y, int flags, const eRect &blitClip) {
+			gOpcode op = {};
+			op.opcode = gOpcode::blit;
+			op.parm.blit = new gOpcode::para::pblit;
+			pixmap->AddRef();
+			op.parm.blit->pixmap = pixmap;
+			op.parm.blit->position = eRect(x, y, 0, 0);
+			op.parm.blit->clip = blitClip;
+			op.parm.blit->flags = flags;
+			dc->exec(&op);
+		};
+		auto fill = [&](int x, int y) {
+			gOpcode op = {};
+			op.opcode = gOpcode::fill;
+			op.parm.fill = new gOpcode::para::pfillRect;
+			op.parm.fill->area = eRect(x, y, 1, 1);
+			dc->exec(&op);
+		};
+		gOpcode flush = {};
+		flush.opcode = gOpcode::flush;
+		gOpcode color = {};
+		color.opcode = gOpcode::setForegroundColorRGB;
+		color.parm.setColorRGB = new gOpcode::para::psetColorRGB;
+		color.parm.setColorRGB->color = gRGB(0, 255, 0);
+		dc->exec(&color);
+
+		blit(red, 0, 0, 0, eRect());
+		assert(dc->textureBlitCount() == 1 && pixels[0] == 0);
+		// A fill replaces its pixels, so nothing is read back for it.
+		fill(8, 8);
+		assert(pixels[0] == 0 && pixels[8 * 16 + 8] == 0xff00ff00);
+		// A blended blit reads back its own clip only.
+		blit(transparent, 0, 0, gPixmap::blitAlphaBlend, eRect(0, 0, 1, 1));
+		assert(dc->textureBlitCount() == 1 && pixels[0] == 0xffff0000 && pixels[1] == 0);
+		// The next GPU draw joins the same batch, over the pixel the CPU filled.
+		blit(transparent, 8, 8, gPixmap::blitAlphaTest, eRect());
+		assert(dc->textureBlitCount() == 2);
+		dc->exec(&flush);
+		window.checkColor(true);
+		assert(pixels[1] == 0);
+
+		// The fade ends on the retained scene, so it reads nothing back either.
+		gOpcode show = {};
+		show.opcode = gOpcode::sendShow;
+		show.parm.setShowHideInfo = new gOpcode::para::psetShowHideInfo;
+		dc->exec(&show);
+		fill(1, 1);
+		dc->exec(&flush);
+		assert(dc->windowFadeCount() == 1 && dc->isPresentingEGL());
+		window.checkColor(false, true);
+		assert(pixels[1] == 0);
+
+		assert(dc->syncForExternalAccess());
+		assert(pixels[1] == 0xffff0000 && pixels[17] == 0xff00ff00 && pixels[8 * 16 + 8] == 0xff00ff00);
+	});
+	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+}
+
 void testFullScreenTextureOverwrite(gRC &rc)
 {
 	gAccel accel;
@@ -2281,6 +2364,7 @@ void testInitializedFramebufferWithEgl(gRC &rc)
 	testSelectionRenderDispatch(rc);
 	testSelectionAfterSoftwareDraw(rc);
 	gSelectionMotion::setListboxMode(0);
+	testSoftwareDrawInTextureBatch(rc);
 	testFullScreenTextureOverwrite(rc);
 	testExplicitTextureClip(rc);
 	testOpaqueTextureFlags(rc);

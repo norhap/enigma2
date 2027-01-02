@@ -144,6 +144,15 @@ bool gEGLFallbackPresenter::readScene(gUnmanagedSurface &surface, const gRegion 
 	return m_presenter.readScene(surface, clip);
 }
 
+bool gEGLFallbackPresenter::updateScene(const gUnmanagedSurface &surface, const gRegion &clip)
+{
+	if (m_state != State::egl || !onOwnerThread("updateScene")) {
+		eWarning("[gEGLFallbackPresenter] scene update requires an active EGL presenter");
+		return false;
+	}
+	return m_presenter.updateScene(surface, clip);
+}
+
 bool gEGLFallbackPresenter::fillScene(const gRegion &clip, const gRGB &color)
 {
 	if (m_state != State::egl || !onOwnerThread("fillScene")) {
@@ -191,6 +200,11 @@ bool gEGLFallbackPresenter::captureSceneFrame(const gUnmanagedSurface &surface)
 bool gEGLFallbackPresenter::presentFade(const gUnmanagedSurface &surface, std::chrono::milliseconds duration)
 {
 	return m_state == State::egl && onOwnerThread("presentFade") && m_presenter.presentFade(surface, duration);
+}
+
+bool gEGLFallbackPresenter::presentSceneFade(std::chrono::milliseconds duration)
+{
+	return m_state == State::egl && onOwnerThread("presentSceneFade") && m_presenter.presentSceneFade(duration);
 }
 
 bool gEGLFallbackPresenter::discardFrames()

@@ -211,13 +211,23 @@ bool gEGLPresenter::presentTransition(float progress)
 
 bool gEGLPresenter::presentFade(const gUnmanagedSurface &surface, std::chrono::milliseconds duration)
 {
+	return runFade(beginTransition(surface), duration);
+}
+
+bool gEGLPresenter::presentSceneFade(std::chrono::milliseconds duration)
+{
+	return runFade(m_renderer.hasFrames() && prepareSceneOperation("presentSceneFade") &&
+		m_renderer.prepareSceneTransition(), duration);
+}
+
+bool gEGLPresenter::runFade(bool success, std::chrono::milliseconds duration)
+{
 	using Clock = std::chrono::steady_clock;
 	using Seconds = std::chrono::duration<float>;
 	// Skip the frame that would only repeat the previous image, and do not spin
 	// if the driver returns from a swap without waiting for the display.
 	constexpr std::chrono::milliseconds frameTime(16);
 	constexpr std::chrono::milliseconds minimumFrameTime(10);
-	bool success = beginTransition(surface);
 	const Clock::time_point start = Clock::now();
 	while (success) {
 		const Clock::time_point frameStart = Clock::now();

@@ -41,9 +41,21 @@ class gEGLDC : public gMainDC
 	bool m_standardBlendEnabled = false;
 	bool m_exactBlendReported = false;
 	bool m_textureBatchPending = false;
+	// The latest drawing in the pending batch was done by the GPU. Animations composed
+	// from the scene start only then, as they did when CPU drawing ended the batch.
+	bool m_gpuDrewLast = false;
 	// Cleared after the first GPU glyph failure; text then returns to the CPU path.
 	bool m_glyphLutEnabled = true;
 	gRegion m_textureDirty;
+	// Drawn by the CPU during the pending batch and not yet uploaded to the scene.
+	// It never overlaps m_textureDirty.
+	gRegion m_cpuDirty;
+	// The area last prepared for CPU drawing, so the glyphs of one text skip the region work.
+	gRegion m_cpuDrawArea;
+	bool m_cpuDrawReady = false;
+	// The same for the clip last added to m_textureDirty.
+	gRegion m_sceneDrawArea;
+	bool m_sceneDrawReady = false;
 	std::uint64_t m_textureBlitCount = 0;
 	bool m_windowFadeEnabled = false;
 	bool m_windowFadePending = false;
@@ -81,6 +93,17 @@ class gEGLDC : public gMainDC
 	void reportReadiness(bool ready);
 	void reportTextureFailure();
 	bool syncTextureBatch();
+	enum class CpuDraw { none, bounded, unknown };
+	// Pixels the CPU can read or write for this opcode. Overwrite means it replaces them all.
+	CpuDraw cpuDrawArea(const gOpcode &opcode, gRegion &area, bool &overwrite) const;
+	bool prepareCpuOpcode(const gOpcode &opcode);
+	// Makes the CPU surface current inside area without ending the pending batch.
+	bool prepareCpuDraw(const gRegion &area, bool overwrite);
+	bool uploadCpuDirty();
+	// Makes the scene hold the current frame before a GPU draw.
+	bool prepareScene(bool fullOverwrite);
+	void markSceneDrawn(const gRegion &clip);
+	void fillTextBackground(const gRegion &clip) override;
 	void scheduleWindowFade(bool showing, const eRect &rect);
 	void scheduleSelectionMotion(const gSelectionMotionSpec *spec);
 	bool cancelSelectionMotion();

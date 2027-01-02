@@ -119,6 +119,12 @@ void testSceneFrameCapture(gEGLRenderer &renderer)
 	next.stride = 3 * sizeof(uint32_t);
 	assert(renderer.prepareTransition(next));
 	assert(renderer.discardFrames() && !renderer.hasFrames());
+
+	// The end of a transition can come from the retained scene as well, once it has a start.
+	assert(!renderer.prepareSceneTransition());
+	assert(renderer.captureSceneFrame(source));
+	assert(renderer.prepareSceneTransition() && !renderer.prepareSceneTransition());
+	assert(renderer.discardFrames() && !renderer.hasFrames());
 }
 
 void testSceneReset(gEGLRenderer &renderer)

@@ -15,6 +15,10 @@
 namespace
 {
 constexpr std::chrono::milliseconds windowFadeDuration(200);
+// Beyond this, the CPU drawing of a pending batch is tracked by its bounding box.
+constexpr size_t maxCpuDirtyRects = 32;
+// Beyond this, the pixels a pending batch holds are tracked by their bounding box.
+constexpr size_t maxSceneDirtyRects = 256;
 
 bool changesOnlyState(const gOpcode &opcode)
 {
@@ -339,7 +343,7 @@ bool gEGLDC::cancelSelectionMotion()
 void gEGLDC::scheduleSelectionMotion(const gSelectionMotionSpec *spec)
 {
 	if (!spec || !gSelectionMotion::enabled() || m_windowFadePending || !m_surfacePresented ||
-		!m_textureBatchPending || m_presenter.usingFallback()) {
+		!m_gpuDrewLast || m_presenter.usingFallback()) {
 		cancelSelectionMotion();
 		return;
 	}
@@ -374,8 +378,8 @@ void gEGLDC::scheduleWindowFade(bool showing, const eRect &rect)
 		return;
 	// The window effect stays on the GPU: the scene before the change is kept now and the
 	// scene after it is copied at the flush, so the readback is skipped.
-	// It needs the GPU scene to hold the current frame, so it is used only while a batch is pending.
-	if (m_windowEffectPreset >= 0 && m_textureBatchPending && !rect.empty() && rect.left() >= 0 &&
+	// It starts only when the GPU drew last, as it did when CPU drawing ended the batch.
+	if (m_windowEffectPreset >= 0 && m_gpuDrewLast && !rect.empty() && rect.left() >= 0 &&
 		rect.top() >= 0 && rect.left() + rect.width() <= m_width && rect.top() + rect.height() <= m_height &&
 		m_presenter.captureWindowBefore()) {
 		m_windowEffectPending = m_windowFadePending = true;
@@ -407,7 +411,10 @@ bool gEGLDC::presentWindowFade()
 		return presentWindowEffect();
 	if (m_presenter.usingFallback())
 		return false;
-	if (!m_presenter.presentFade(*m_surface, windowFadeDuration)) {
+	// While a batch is pending the scene holds the new frame, so the fade needs no CPU pixels.
+	const bool faded = m_textureBatchPending ? m_presenter.presentSceneFade(windowFadeDuration) :
+		m_presenter.presentFade(*m_surface, windowFadeDuration);
+	if (!faded) {
 		disableWindowFade();
 		return false;
 	}
@@ -418,8 +425,8 @@ bool gEGLDC::presentWindowFade()
 
 bool gEGLDC::presentWindowEffect()
 {
-	// The captured scene before the change is only valid for the frame that is still on the GPU.
-	if (m_presenter.usingFallback() || !m_textureBatchPending) {
+	// The captured scene before the change is only used when the GPU drew the frame's last pixels.
+	if (m_presenter.usingFallback() || !m_gpuDrewLast) {
 		m_presenter.discardWindowBefore();
 		return false;
 	}
@@ -453,15 +460,160 @@ void gEGLDC::reportTextureFailure()
 
 bool gEGLDC::syncTextureBatch()
 {
+	m_gpuDrewLast = false;
 	if (!m_textureBatchPending)
 		return true;
 	if (!matchesSurface() || !m_presenter.readScene(*m_surface, m_textureDirty)) {
 		reportTextureFailure();
 		return false;
 	}
+	// The CPU surface is complete again, so the scene and what was not uploaded to it are dropped.
 	m_textureDirty = gRegion();
+	m_cpuDirty = gRegion();
+	m_cpuDrawReady = m_sceneDrawReady = false;
 	m_textureBatchPending = false;
 	return true;
+}
+
+gEGLDC::CpuDraw gEGLDC::cpuDrawArea(const gOpcode &opcode, gRegion &area, bool &overwrite) const
+{
+	overwrite = false;
+	switch (opcode.opcode) {
+	case gOpcode::fill:
+	{
+		eRect rect = opcode.parm.fill->area;
+		rect.moveBy(m_current_offset);
+		area = m_current_clip & rect;
+		overwrite = true;
+		return CpuDraw::bounded;
+	}
+	case gOpcode::fillRegion:
+	{
+		gRegion region = opcode.parm.fillRegion->region;
+		region.moveBy(m_current_offset);
+		area = m_current_clip & region;
+		overwrite = true;
+		return CpuDraw::bounded;
+	}
+	case gOpcode::clear:
+		area = m_current_clip;
+		overwrite = true;
+		return CpuDraw::bounded;
+	case gOpcode::rectangle:
+	{
+		eRect rect = opcode.parm.rectangle->area;
+		rect.moveBy(m_current_offset);
+		area = m_current_clip & rect;
+		return CpuDraw::bounded;
+	}
+	case gOpcode::blit:
+	{
+		const gPixmap *pixmap = opcode.parm.blit->pixmap;
+		const gUnmanagedSurface *source = pixmap ? pixmap->surface : nullptr;
+		// A source or palette inside the target would be read outside the clip.
+		if (!source || !source->data || source->y <= 0 || source->stride <= 0 ||
+			source->y > std::numeric_limits<int>::max() / source->stride ||
+			!disjointFromSurface(source->data, static_cast<uintptr_t>(source->y) * source->stride, *m_surface) ||
+			(source->clut.data && source->clut.colors > 0 &&
+			 !disjointFromSurface(source->clut.data, static_cast<uintptr_t>(source->clut.colors) * sizeof(gRGB), *m_surface)))
+			return CpuDraw::unknown;
+		area = m_current_clip;
+		if (opcode.parm.blit->clip.valid()) {
+			eRect clip = opcode.parm.blit->clip;
+			clip.moveBy(m_current_offset);
+			area &= clip;
+		}
+		return CpuDraw::bounded;
+	}
+	case gOpcode::line:
+	case gOpcode::renderText:
+	case gOpcode::renderPara:
+		area = m_current_clip;
+		return CpuDraw::bounded;
+	case gOpcode::flush:
+	case gOpcode::waitVSync:
+	case gOpcode::flip:
+		return CpuDraw::none;
+	default:
+		return changesOnlyState(opcode) ? CpuDraw::none : CpuDraw::unknown;
+	}
+}
+
+bool gEGLDC::prepareCpuOpcode(const gOpcode &opcode)
+{
+	gRegion area;
+	bool overwrite = false;
+	if (cpuDrawArea(opcode, area, overwrite) != CpuDraw::bounded)
+		return syncTextureBatch();
+	m_gpuDrewLast = false;
+	return prepareCpuDraw(area, overwrite);
+}
+
+// Pixels the scene holds and the CPU surface does not are read back only inside area, and not
+// at all when the CPU replaces them. The area is uploaded again before the scene is next used.
+bool gEGLDC::prepareCpuDraw(const gRegion &area, bool overwrite)
+{
+	if (!m_textureBatchPending || area.rects.empty())
+		return true;
+	if (m_cpuDrawReady && area == m_cpuDrawArea)
+		return true;
+	gRegion dirty = m_cpuDirty | area;
+	const bool collapsed = dirty.rects.size() > maxCpuDirtyRects;
+	if (collapsed)
+		dirty = gRegion(dirty.extends);
+	// A collapsed region also covers pixels this draw does not replace.
+	const gRegion &claimed = collapsed ? dirty : area;
+	if (!overwrite || collapsed) {
+		const gRegion stale = m_textureDirty & claimed;
+		if (!stale.rects.empty() && (!matchesSurface() || !m_presenter.readScene(*m_surface, stale))) {
+			reportTextureFailure();
+			return false;
+		}
+	}
+	m_textureDirty -= claimed;
+	m_sceneDrawReady = false;
+	m_cpuDirty = dirty;
+	m_cpuDrawArea = area;
+	m_cpuDrawReady = true;
+	return true;
+}
+
+bool gEGLDC::uploadCpuDirty()
+{
+	if (m_cpuDirty.rects.empty())
+		return true;
+	if (!matchesSurface() || !m_presenter.updateScene(*m_surface, m_cpuDirty))
+		return false;
+	m_cpuDirty = gRegion();
+	m_cpuDrawReady = false;
+	return true;
+}
+
+bool gEGLDC::prepareScene(bool fullOverwrite)
+{
+	return m_textureBatchPending ? uploadCpuDirty() : m_presenter.resetScene(*m_surface, fullOverwrite);
+}
+
+void gEGLDC::markSceneDrawn(const gRegion &clip)
+{
+	// The glyphs of one text all draw inside the same clip.
+	if (!m_sceneDrawReady || clip != m_sceneDrawArea) {
+		m_textureDirty |= clip;
+		// The scene is complete here, so claiming more of it is safe; it only reads back more later.
+		if (m_textureDirty.rects.size() > maxSceneDirtyRects)
+			m_textureDirty = gRegion(m_textureDirty.extends);
+		m_sceneDrawArea = clip;
+		m_sceneDrawReady = true;
+	}
+	m_textureBatchPending = m_gpuDrewLast = true;
+	m_cpuDrawReady = false;
+}
+
+void gEGLDC::fillTextBackground(const gRegion &clip)
+{
+	// A text opcode skips the readback while its glyphs can go to the GPU, but the CPU draws this fill.
+	if (prepareCpuDraw(clip, true))
+		gDC::fillTextBackground(clip);
 }
 
 bool gEGLDC::syncForExternalAccess()
@@ -514,6 +666,11 @@ void gEGLDC::advanceSelectionMotion(unsigned long long nowUs)
 bool gEGLDC::presentNormal(bool retainedScene)
 {
 	m_presentationState.store(PresentationState::unavailable);
+	// The scene is presented as the frame, so it must hold what the CPU drew.
+	if (retainedScene && !uploadCpuDirty()) {
+		reportTextureFailure();
+		return false;
+	}
 	const auto onFailure = [this]() {
 		// The fallback presenter draws the CPU surface after this callback.
 		if (!syncTextureBatch())
@@ -555,25 +712,31 @@ bool gEGLDC::hasGlyphLut() const
 
 bool gEGLDC::renderGlyphLut(const ePoint &pos, gPixmap *glyph_mask, const gRegion *textClip, const uint32_t *lut, bool blend)
 {
-	// The CPU draws this glyph (it reads or writes the surface), so the GPU scene must be read back first.
-	if (blend || !hasGlyphLut() || !glyph_mask || !glyph_mask->surface || !textClip || !lut) {
-		syncTextureBatch();
-		return false;
-	}
-	if (!m_textureBatchPending && !m_presenter.resetScene(*m_surface, false)) {
-		m_textureSceneEnabled = false;
-		eWarning("[gEGLDC] texture scene unavailable; text continues on the CPU");
-		return false;
-	}
-	if (!m_presenter.drawGlyph(*glyph_mask->surface, pos.x(), pos.y(), lut, *textClip)) {
+	if (!blend && hasGlyphLut() && glyph_mask && glyph_mask->surface && textClip && lut) {
+		const bool hadPending = m_textureBatchPending;
+		if (!prepareScene(false)) {
+			if (hadPending) {
+				reportTextureFailure();
+			} else {
+				m_textureSceneEnabled = false;
+				eWarning("[gEGLDC] texture scene unavailable; text continues on the CPU");
+			}
+			return false;
+		}
+		if (m_presenter.drawGlyph(*glyph_mask->surface, pos.x(), pos.y(), lut, *textClip)) {
+			markSceneDrawn(*textClip);
+			return true;
+		}
 		m_glyphLutEnabled = false;
 		eWarning("[gEGLDC] GLES glyph drawing failed; text continues on the CPU");
-		syncTextureBatch();
-		return false;
 	}
-	m_textureDirty |= *textClip;
-	m_textureBatchPending = true;
-	return true;
+	// The CPU draws this glyph. It reads and writes the surface only inside the text clip.
+	m_gpuDrewLast = false;
+	if (textClip)
+		prepareCpuDraw(*textClip, false);
+	else
+		syncTextureBatch();
+	return false;
 }
 
 void gEGLDC::setResolution(int width, int height, int bpp)
@@ -954,12 +1117,18 @@ void gEGLDC::exec(const gOpcode *opcode)
 	switch (opcode->opcode) {
 	case gOpcode::sendShow:
 	case gOpcode::sendHide:
-		scheduleWindowFade(opcode->opcode == gOpcode::sendShow,
-			eRect(opcode->parm.setShowHideInfo->point, opcode->parm.setShowHideInfo->size));
-		discardOpcode(opcode);
-		return;
 	case gOpcode::sendListboxSelection:
-		scheduleSelectionMotion(opcode->parm.setListboxSelection);
+		// These keep a copy of the scene, which must hold what the CPU drew as well.
+		if (m_textureBatchPending && !uploadCpuDirty()) {
+			reportTextureFailure();
+			discardOpcode(opcode);
+			return;
+		}
+		if (opcode->opcode == gOpcode::sendListboxSelection)
+			scheduleSelectionMotion(opcode->parm.setListboxSelection);
+		else
+			scheduleWindowFade(opcode->opcode == gOpcode::sendShow,
+				eRect(opcode->parm.setShowHideInfo->point, opcode->parm.setShowHideInfo->size));
 		discardOpcode(opcode);
 		return;
 #ifdef USE_LIBVUGLES2
@@ -1054,10 +1223,9 @@ void gEGLDC::exec(const gOpcode *opcode)
 				m_standardBlendEnabled ? gEGLBlendMode::standard : gEGLBlendMode::exact;
 			const bool fullOverwrite = !alphaTest && !alphaBlend && clip.rects.size() == 1 &&
 				clip.rects.front() == eRect(0, 0, m_width, m_height);
-			if ((hadPending || m_presenter.resetScene(*m_surface, fullOverwrite)) &&
+			if (prepareScene(fullOverwrite) &&
 				m_presenter.blitScene(source, static_cast<int>(x), static_cast<int>(y), clip, alphaTest, blend)) {
-				m_textureDirty |= clip;
-				m_textureBatchPending = true;
+				markSceneDrawn(clip);
 				m_radius_edges = 0;
 				++m_textureBlitCount;
 				if (m_textureBlitCount == 1)
@@ -1102,11 +1270,9 @@ void gEGLDC::exec(const gOpcode *opcode)
 			return;
 		}
 		const bool hadPending = m_textureBatchPending;
-		if (m_textureSceneEnabled && m_mainRegistrationProvider &&
-			(hadPending || m_presenter.resetScene(*m_surface, false)) &&
+		if (m_textureSceneEnabled && m_mainRegistrationProvider && prepareScene(false) &&
 			m_presenter.fillScene(clip, color)) {
-			m_textureDirty |= clip;
-			m_textureBatchPending = true;
+			markSceneDrawn(clip);
 			++m_gpuFillCount;
 			if (m_gpuFillCount == 1)
 				eWarning("[gEGLDC] experimental retained GLES fills active");
@@ -1132,9 +1298,16 @@ void gEGLDC::exec(const gOpcode *opcode)
 	// A retained flush presents the GPU scene, so the CPU readback can stay pending until something
 	// reads the CPU surface. The fallback presenter reads the CPU surface, so it always syncs first.
 	const bool deferReadback = presentRetainedScene && !m_presenter.usingFallback();
+	// The presented scene must hold what the CPU drew during the batch.
+	if (deferReadback && !uploadCpuDirty()) {
+		reportTextureFailure();
+		discardOpcode(opcode);
+		return;
+	}
 	// Text that can draw its glyphs on the GPU syncs only when a glyph needs the CPU.
 	const bool glyphText = opcode->opcode == gOpcode::renderText && hasGlyphLut();
-	if (!deferReadback && !glyphText && !syncTextureBatch()) {
+	// Other drawing is done by the CPU. It stays in the pending batch when its area is known.
+	if (!deferReadback && !glyphText && !prepareCpuOpcode(*opcode)) {
 		discardOpcode(opcode);
 		return;
 	}
@@ -1179,14 +1352,17 @@ void gEGLDC::exec(const gOpcode *opcode)
 		// The selection bar draws from the retained scene and skips the deferred readback.
 		// If it cannot, the normal present below runs with the same scene.
 		const bool selectionPending = std::exchange(m_selectionPending, false);
-		const bool selectionMotion = selectionPending && gSelectionMotion::enabled() && !spinnerFlush && presentRetainedScene &&
-			!m_presenter.usingFallback();
+		const bool selectionMotion = selectionPending && gSelectionMotion::enabled() && !spinnerFlush &&
+			presentRetainedScene && m_gpuDrewLast && !m_presenter.usingFallback();
 		if (selectionPending && !selectionMotion && !cancelSelectionMotion())
 			return;
-		// The window fade is drawn from the CPU surface, so it needs the deferred readback.
-		// The window effect draws from the retained scene and skips it.
-		if (!spinnerFlush && m_windowFadePending && !m_windowEffectPending && !syncTextureBatch())
-			return;
+		// The window fade runs from the retained scene while a batch is pending and from the CPU
+		// surface otherwise. The window effect draws from the retained scene as well.
+		if (!spinnerFlush && m_windowFadePending && !m_windowEffectPending) {
+			m_gpuDrewLast = false;
+			if (!presentRetainedScene && !syncTextureBatch())
+				return;
+		}
 		bool success = selectionMotion && m_presenter.beginSelectionMotion(m_selectionSpec);
 		m_selectionSpec.releasePixmaps();
 		if (selectionMotion && !success && !cancelSelectionMotion())
