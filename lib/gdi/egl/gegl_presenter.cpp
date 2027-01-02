@@ -307,42 +307,81 @@ bool gEGLPresenter::captureSelectionBefore()
 	return captured;
 }
 
-bool gEGLPresenter::presentSelectionMotion(const gSelectionMotionSpec &spec)
+bool gEGLPresenter::canRetargetSelection(const gSelectionMotionSpec &spec) const
 {
-	using Clock = std::chrono::steady_clock;
-	// A move that takes longer than this is cut short; the final scene is presented either way.
-	constexpr std::chrono::milliseconds limit(1000);
-	if (!m_selectionBefore || !preparePresentation("presentSelectionMotion")) {
-		discardSelectionBefore();
-		return false;
-	}
-	GLuint after = 0;
-	bool success = m_renderer.captureSceneCopy(after);
-	gSelectionMotion motion;
-	motion.start(spec, gAnimationNowUs());
-	const Clock::time_point deadline = Clock::now() + limit;
-	while (success) {
-		motion.advance(gAnimationNowUs());
-		success = composeSelectionBar(m_renderer, spec.bar, m_selectionBefore, after, m_width, m_height,
-			spec.from, spec.to, motion.moving()) && m_context.swapBuffers();
-		if (!success || motion.reached() || Clock::now() >= deadline)
-			break;
-		std::this_thread::sleep_for(std::chrono::microseconds(
-			static_cast<long long>(motion.nextFrameDelayMs() * 1000.0f)));
-	}
-	m_renderer.releaseSceneCopy(after);
-	success = success && presentScene();
-	discardSelectionBefore();
-	return success;
+	return selectionActive() && spec.source && spec.source == m_selectionSpec.source &&
+		spec.from == m_selectionSpec.to &&
+		spec.from.size() == m_selectionSpec.from.size() && spec.to.size() == spec.from.size();
 }
 
-bool gEGLPresenter::discardSelectionBefore()
+bool gEGLPresenter::beginSelectionMotion(const gSelectionMotionSpec &spec)
 {
-	if (!m_selectionBefore)
+	if (!m_selectionBefore || (selectionActive() && !canRetargetSelection(spec)) ||
+		!prepareSceneOperation("beginSelectionMotion"))
+		return false;
+	GLuint after = 0;
+	if (!m_renderer.captureSceneCopy(after))
+		return false;
+	const unsigned long long now = gAnimationNowUs();
+	if (selectionActive()) {
+		m_renderer.releaseSceneCopy(m_selectionTargetBefore);
+		m_selectionTargetBefore = m_selectionBefore;
+		m_selectionBefore = 0;
+		m_renderer.releaseSceneCopy(m_selectionAfter);
+		const eRect origin = m_selectionSpec.from;
+		m_selectionSpec = spec;
+		m_selectionSpec.from = origin;
+		m_selectionMotion.retarget(spec, now);
+	} else {
+		m_selectionOrigin = m_selectionBefore;
+		m_selectionBefore = 0;
+		m_selectionSpec = spec;
+		m_selectionMotion.start(spec, now);
+	}
+	m_selectionAfter = after;
+	m_selectionLimitUs = now + 1000000ULL;
+	m_selectionNextUs = now;
+	return advanceSelectionMotion(now);
+}
+
+bool gEGLPresenter::advanceSelectionMotion(unsigned long long nowUs)
+{
+	if (!selectionActive())
 		return true;
-	if (!prepareSceneOperation("discardSelectionBefore"))
+	if (!preparePresentation("advanceSelectionMotion"))
+		return false;
+	m_selectionMotion.advance(nowUs);
+	if (m_selectionMotion.reached() || nowUs >= m_selectionLimitUs)
+		return finishSelectionMotion();
+	if (!composeSelectionBar(m_renderer, m_selectionSpec.bar, m_selectionOrigin, m_selectionAfter,
+		m_width, m_height, m_selectionSpec.from, m_selectionSpec.to, m_selectionMotion.moving(),
+		m_selectionSpec.covered, m_selectionTargetBefore) || !m_context.swapBuffers())
+		return false;
+	m_selectionNextUs = gAnimationNowUs() +
+		static_cast<unsigned long long>(m_selectionMotion.nextFrameDelayMs() * 1000.0f);
+	return true;
+}
+
+bool gEGLPresenter::finishSelectionMotion()
+{
+	if (!selectionActive())
+		return true;
+	const bool presented = presentScene();
+	const bool released = cancelSelectionMotion();
+	return presented && released;
+}
+
+bool gEGLPresenter::cancelSelectionMotion()
+{
+	m_selectionNextUs = m_selectionLimitUs = 0;
+	if (!m_selectionBefore && !m_selectionOrigin && !m_selectionTargetBefore && !m_selectionAfter)
+		return true;
+	if (!prepareSceneOperation("cancelSelectionMotion"))
 		return false;
 	m_renderer.releaseSceneCopy(m_selectionBefore);
+	m_renderer.releaseSceneCopy(m_selectionOrigin);
+	m_renderer.releaseSceneCopy(m_selectionTargetBefore);
+	m_renderer.releaseSceneCopy(m_selectionAfter);
 	return true;
 }
 
@@ -375,6 +414,11 @@ bool gEGLPresenter::stop()
 		if (!m_context.makeCurrent())
 			return false;
 		m_renderer.releaseSceneCopy(m_windowBefore);
+		m_renderer.releaseSceneCopy(m_selectionBefore);
+		m_renderer.releaseSceneCopy(m_selectionOrigin);
+		m_renderer.releaseSceneCopy(m_selectionTargetBefore);
+		m_renderer.releaseSceneCopy(m_selectionAfter);
+		m_selectionNextUs = m_selectionLimitUs = 0;
 		released = m_renderer.release();
 		m_rendererReady = false;
 		m_sceneWidth = m_sceneHeight = 0;

@@ -741,7 +741,24 @@ bool gEGLRenderer::drawRetainedRect(GLuint texture, int textureWidth, int textur
 		gTextureShader::alphaTestOff, false);
 }
 
-bool gEGLRenderer::drawRoundedRect(const eRect &dest, float radius, const gRGB *colors, int count, bool vertical)
+bool gEGLRenderer::drawClippedRetainedRect(GLuint texture, int textureWidth, int textureHeight, const eRect &area,
+	const gRoundedClip &clip)
+{
+	if (!currentContext("drawClippedRetainedRect") || !texture || textureWidth <= 0 || textureHeight <= 0 ||
+		area.empty() || area.left() < 0 || area.top() < 0 || area.right() > textureWidth ||
+		area.bottom() > textureHeight || clip.first.empty() || clip.second.empty() ||
+		!std::isfinite(clip.radius) || clip.radius < 0.0f) {
+		eWarning("[gEGLRenderer] cannot draw the clipped retained rectangle");
+		return false;
+	}
+	bindScreen();
+	return m_shader.drawClippedCopy(area, texture, static_cast<float>(area.left()) / textureWidth,
+		static_cast<float>(area.top()) / textureHeight, static_cast<float>(area.right()) / textureWidth,
+		static_cast<float>(area.bottom()) / textureHeight, clip);
+}
+
+bool gEGLRenderer::drawRoundedRect(const eRect &dest, float radius, const gRGB *colors, int count, bool vertical,
+	uint8_t edges)
 {
 	if (!currentContext("drawRoundedRect") || !m_advancedReady || dest.empty() || !colors ||
 		count < 1 || count > 16 || !std::isfinite(radius) || radius < 0.0f) {
@@ -750,7 +767,7 @@ bool gEGLRenderer::drawRoundedRect(const eRect &dest, float radius, const gRGB *
 	}
 	bindScreen();
 	return m_advancedShader.drawRoundedRect(static_cast<float>(dest.left()), static_cast<float>(dest.top()),
-		static_cast<float>(dest.width()), static_cast<float>(dest.height()), radius, colors, count, vertical);
+		static_cast<float>(dest.width()), static_cast<float>(dest.height()), radius, colors, count, vertical, edges);
 }
 
 bool gEGLRenderer::destroyScene()

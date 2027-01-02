@@ -35,6 +35,7 @@
 #include <sys/socket.h>
 #include <thread>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 #ifdef NDEBUG
@@ -134,7 +135,7 @@ public:
 		return allowFallback && !m_display && !m_window;
 	}
 
-	void checkColor(bool red)
+	void checkColor(bool red, bool green = false)
 	{
 		assert(m_display && m_window);
 		XSync(m_display, False);
@@ -144,8 +145,8 @@ public:
 		assert(image);
 		const unsigned long pixel = XGetPixel(image, 1, 1);
 		assert((pixel & attributes.visual->red_mask) == (red ? attributes.visual->red_mask : 0));
-		assert((pixel & attributes.visual->green_mask) == 0);
-		assert((pixel & attributes.visual->blue_mask) == (red ? 0 : attributes.visual->blue_mask));
+		assert((pixel & attributes.visual->green_mask) == (green ? attributes.visual->green_mask : 0));
+		assert((pixel & attributes.visual->blue_mask) == (red || green ? 0 : attributes.visual->blue_mask));
 		XDestroyImage(image);
 	}
 };
@@ -1383,6 +1384,237 @@ void testExperimentalTextureScene(gRC &rc)
 	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
 }
 
+class SelectionProbeDC : public gDC
+{
+	std::function<void()> m_probe;
+
+public:
+	explicit SelectionProbeDC(std::function<void()> probe) : m_probe(std::move(probe)) {}
+	void exec(const gOpcode *opcode) override
+	{
+		assert(opcode->opcode == gOpcode::flush);
+		m_probe();
+	}
+};
+
+void testSelectionRenderDispatch(gRC &rc)
+{
+	gAccel accel;
+	gEGLTrialStopSignal signal;
+	assert(signal.init());
+	ePtr<gEGLDC> dc;
+	assert(gEGLDC::createDirectSoftwareDC(eSize(16, 16), signal, dc, true));
+	assert(dc->setExperimentalTextureScene(true));
+	X11TestWindow window;
+	assert(dc->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
+	ePtr<gPixmap> source = new gPixmap(eSize(2, 2), 32, gPixmap::accelNever);
+	for (int y = 0; y < 2; ++y) {
+		auto *row = reinterpret_cast<uint32_t *>(static_cast<uint8_t *>(source->surface->data) +
+			y * source->surface->stride);
+		std::fill_n(row, 2, 0xffff0000);
+	}
+	gSelectionMotion::setSpeed(100);
+
+	std::promise<void> blocked, release;
+	auto blockedFuture = blocked.get_future();
+	auto releaseFuture = release.get_future();
+	while (!rc.tryInvokeAsync([&]() { blocked.set_value(); releaseFuture.wait(); }))
+		std::this_thread::yield();
+	blockedFuture.wait();
+
+	std::promise<void> firstSeen, continueFirst, pendingSeen, secondSeen;
+	auto firstFuture = firstSeen.get_future();
+	auto continueFuture = continueFirst.get_future();
+	auto pendingFuture = pendingSeen.get_future();
+	auto secondFuture = secondSeen.get_future();
+	ePtr<SelectionProbeDC> firstProbe = new SelectionProbeDC([&]() {
+		assert(dc->selectionDeadline());
+		firstSeen.set_value();
+		continueFuture.wait();
+	});
+	ePtr<SelectionProbeDC> secondProbe = new SelectionProbeDC([&]() {
+		assert(dc->selectionDeadline());
+		secondSeen.set_value();
+	});
+	ePtr<SelectionProbeDC> pendingProbe = new SelectionProbeDC([&]() {
+		assert(!dc->selectionDeadline());
+		pendingSeen.set_value();
+	});
+	const auto submitProbe = [&rc](SelectionProbeDC *probe) {
+		gOpcode opcode = {};
+		opcode.opcode = gOpcode::flush;
+		opcode.dc = probe;
+		opcode.dc->AddRef();
+		rc.submit(opcode);
+	};
+
+	gSelectionMotionSpec first;
+	first.source = 1;
+	first.from = eRect(0, 0, 2, 2);
+	first.to = eRect(0, 4, 2, 2);
+	first.bar.colors.push_back(gRGB(255, 0, 0));
+	gPainter painter(dc);
+	painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+	painter.blit(source, ePoint(0, 0));
+	painter.flush();
+	painter.resetClip(gRegion());
+	painter.clear();
+	painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+	painter.sendListboxSelection(&first);
+	painter.blit(source, ePoint(0, 4));
+	painter.flush();
+	submitProbe(firstProbe);
+	release.set_value();
+	firstFuture.wait();
+
+	gSelectionMotionSpec second = first;
+	second.from = first.to;
+	second.to = eRect(0, 8, 2, 2);
+	painter.resetClip(gRegion());
+	painter.clear();
+	painter.resetClip(gRegion(eRect(0, 0, 16, 16)));
+	painter.sendListboxSelection(&second);
+	submitProbe(pendingProbe);
+	painter.blit(source, ePoint(0, 8));
+	painter.flush();
+	submitProbe(secondProbe);
+	continueFirst.set_value();
+	pendingFuture.wait();
+	secondFuture.wait();
+
+	// No more paint commands: the render-thread deadline must finish the motion.
+	bool completed = false;
+	const auto completionLimit = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+	while (!completed && std::chrono::steady_clock::now() < completionLimit) {
+		std::promise<bool> result;
+		auto future = result.get_future();
+		ePtr<SelectionProbeDC> completionProbe = new SelectionProbeDC([&]() {
+			result.set_value(!dc->selectionDeadline());
+		});
+		submitProbe(completionProbe);
+		completed = future.get();
+		if (!completed)
+			std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	}
+	assert(completed);
+
+	std::promise<void> thirdSeen, continueThird, flushed;
+	auto thirdFuture = thirdSeen.get_future();
+	auto continueThirdFuture = continueThird.get_future();
+	auto flushedFuture = flushed.get_future();
+	ePtr<SelectionProbeDC> thirdProbe = new SelectionProbeDC([&]() {
+		assert(dc->selectionDeadline());
+		thirdSeen.set_value();
+		continueThirdFuture.wait();
+	});
+	ePtr<SelectionProbeDC> flushProbe = new SelectionProbeDC([&]() {
+		assert(!dc->selectionDeadline());
+		flushed.set_value();
+	});
+	gSelectionMotionSpec third = second;
+	third.from = second.to;
+	third.to = second.from;
+	painter.sendListboxSelection(&third);
+	painter.blit(source, ePoint(0, 4));
+	painter.flush();
+	submitProbe(thirdProbe);
+	thirdFuture.wait();
+	painter.flush();
+	submitProbe(flushProbe);
+	continueThird.set_value();
+	flushedFuture.wait();
+
+	std::promise<void> fourthSeen, continueFourth, interrupted;
+	auto fourthFuture = fourthSeen.get_future();
+	auto continueFourthFuture = continueFourth.get_future();
+	auto interruptedFuture = interrupted.get_future();
+	ePtr<SelectionProbeDC> fourthProbe = new SelectionProbeDC([&]() {
+		assert(dc->selectionDeadline());
+		fourthSeen.set_value();
+		continueFourthFuture.wait();
+	});
+	ePtr<SelectionProbeDC> interruptProbe = new SelectionProbeDC([&]() {
+		assert(!dc->selectionDeadline());
+		interrupted.set_value();
+	});
+	gSelectionMotionSpec fourth = third;
+	fourth.from = third.to;
+	fourth.to = second.to;
+	painter.sendListboxSelection(&fourth);
+	painter.blit(source, ePoint(0, 8));
+	painter.flush();
+	submitProbe(fourthProbe);
+	fourthFuture.wait();
+	painter.setForegroundColor(gRGB(0, 255, 0));
+	painter.fill(eRect(10, 10, 1, 1));
+	painter.flush();
+	submitProbe(interruptProbe);
+	continueFourth.set_value();
+	interruptedFuture.wait();
+	gSelectionMotion::setSpeed(15);
+	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+}
+
+void testSelectionAfterSoftwareDraw(gRC &rc)
+{
+	gAccel accel;
+	gEGLTrialStopSignal signal;
+	assert(signal.init());
+	ePtr<gEGLDC> dc;
+	assert(gEGLDC::createDirectSoftwareDC(eSize(16, 16), signal, dc, true));
+	assert(dc->setExperimentalTextureScene(true));
+	assert(dc->setExperimentalGPUFill(false));
+	assert(dc->setWindowFade(false));
+	X11TestWindow window;
+	assert(dc->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
+	ePtr<gPixmap> source = new gPixmap(eSize(2, 2), 32, gPixmap::accelNever);
+	for (int y = 0; y < 2; ++y) {
+		auto *row = reinterpret_cast<uint32_t *>(static_cast<uint8_t *>(source->surface->data) +
+			y * source->surface->stride);
+		std::fill_n(row, 2, 0xffff0000);
+	}
+	rc.invoke([&]() {
+		gOpcode clip = {};
+		clip.opcode = gOpcode::setClip;
+		clip.parm.clip = new gOpcode::para::psetClip;
+		clip.parm.clip->region = gRegion(eRect(0, 0, 16, 16));
+		dc->exec(&clip);
+		gOpcode blit = {};
+		blit.opcode = gOpcode::blit;
+		blit.parm.blit = new gOpcode::para::pblit;
+		source->AddRef();
+		blit.parm.blit->pixmap = source;
+		blit.parm.blit->position = eRect(0, 0, 0, 0);
+		blit.parm.blit->clip = eRect();
+		blit.parm.blit->flags = 0;
+		dc->exec(&blit);
+		gOpcode flush = {};
+		flush.opcode = gOpcode::flush;
+		dc->exec(&flush);
+
+		gOpcode selection = {};
+		selection.opcode = gOpcode::sendListboxSelection;
+		selection.parm.setListboxSelection = new gSelectionMotionSpec;
+		selection.parm.setListboxSelection->from = eRect(0, 0, 2, 2);
+		selection.parm.setListboxSelection->to = eRect(0, 4, 2, 2);
+		selection.parm.setListboxSelection->bar.colors.push_back(gRGB(255, 0, 0));
+		dc->exec(&selection);
+		gOpcode color = {};
+		color.opcode = gOpcode::setForegroundColorRGB;
+		color.parm.setColorRGB = new gOpcode::para::psetColorRGB;
+		color.parm.setColorRGB->color = gRGB(0, 255, 0);
+		dc->exec(&color);
+		gOpcode fill = {};
+		fill.opcode = gOpcode::fill;
+		fill.parm.fill = new gOpcode::para::pfillRect;
+		fill.parm.fill->area = eRect(1, 1, 1, 1);
+		dc->exec(&fill);
+		dc->exec(&flush);
+		window.checkColor(false, true);
+	});
+	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);
+}
+
 void testFullScreenTextureOverwrite(gRC &rc)
 {
 	gAccel accel;
@@ -1988,6 +2220,8 @@ void testInitializedFramebufferWithEgl(gRC &rc)
 	testScaledSoftwareResolution(rc);
 	testExperimentalGPUFill(rc);
 	testExperimentalTextureScene(rc);
+	testSelectionRenderDispatch(rc);
+	testSelectionAfterSoftwareDraw(rc);
 	testFullScreenTextureOverwrite(rc);
 	testExplicitTextureClip(rc);
 	testOpaqueTextureFlags(rc);
@@ -2401,6 +2635,21 @@ void testEglNative(gRC &rc, bool testWrapper)
 		assert(handover.startWindow(fallbackWindow, 16, 16, surface, fallback));
 		assert(handover.usingFallback() && fallbackCalls == 7);
 		assert(handover.stop());
+	});
+
+	X11TestWindow unsafeWindow;
+	gEGLFallbackPresenter unsafeHandover;
+	rc.invoke([&]() {
+		const int before = fallbackCalls;
+		assert(unsafeHandover.startWindow(unsafeWindow, 16, 16, surface, fallback));
+		bool notified = false;
+		glEnable(0);
+		assert(!unsafeHandover.present(surface, [&]() {
+			notified = true;
+			return false;
+		}));
+		assert(notified && !unsafeHandover.usingFallback() && fallbackCalls == before);
+		assert(unsafeHandover.stop());
 	});
 
 	X11TestWindow ownershipWindow;

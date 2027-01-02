@@ -13,8 +13,10 @@ Licensed under GPLv2.
 #include <lib/gui/elistboxcontent.h>
 #include <lib/gdi/ganimation.h>
 #include <lib/gui/eslider.h>
+#include <lib/gui/ewindowstyleskinned.h>
 #include <lib/actions/action.h>
 #include <lib/base/nconfig.h>
+#include <atomic>
 #ifdef USE_LIBVUGLES2
 #include "vuplus_gles.h"
 #endif
@@ -35,6 +37,8 @@ int eListbox::defaultVerticalAlignment = -1;
 
 eListbox::eListbox(eWidget *parent) : eWidget(parent), m_textPixmap(nullptr)
 {
+	static std::atomic<unsigned long long> nextSelectionSource{1};
+	m_selection_motion_source = nextSelectionSource.fetch_add(1, std::memory_order_relaxed);
 	m_scrollbar_width = eListbox::defaultScrollBarWidth;
 	m_scrollbar_height = eListbox::defaultScrollBarWidth; // TODO
 	m_scrollbar_offset = eListbox::defaultScrollBarOffset;
@@ -597,6 +601,10 @@ int eListbox::event(int event, void *data, void *data2)
 		}
 		if (m_selection_motion_pending)
 		{
+			m_selection_motion.covered = selectionCoveredRegion();
+			if ((!m_style.m_gradient_set[1] || m_style.m_gradient_colors[1].empty()) &&
+				!m_style.is_set.background_color_selected)
+				m_selection_motion.bar.colors[0] = style->getColor(eWindowStyleSkinned::colListboxBackgroundSelected);
 			painter.sendListboxSelection(&m_selection_motion);
 			m_selection_motion_pending = false;
 		}
@@ -1855,6 +1863,7 @@ void eListbox::moveSelection(int dir)
 			gSelectionMotionSpec spec;
 			spec.from = from;
 			spec.to = to;
+			spec.source = m_selection_motion_source;
 			spec.wrapped = (dir == moveUp || dir == moveDown) && (m_selected - oldSel > 1 || oldSel - m_selected > 1);
 			spec.key_presses = 1;
 			spec.press_us = m_pending_press_us;
@@ -1866,6 +1875,7 @@ void eListbox::moveSelection(int dir)
 			} else
 				spec.bar.colors.push_back(m_style.m_background_color_selected);
 			spec.bar.radius = m_style.cornerRadius(1);
+			spec.bar.edges = m_style.cornerRadiusEdges(1);
 			m_selection_motion = spec;
 			m_selection_motion_pending = true;
 		}

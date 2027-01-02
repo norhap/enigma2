@@ -541,6 +541,7 @@ public:
 	bool m_key_move = false;
 	bool m_selection_motion_pending = false;
 	bool m_selection_motion_cancel = false;
+	unsigned long long m_selection_motion_source = 0;
 	gSelectionMotionSpec m_selection_motion;
 
 	int getEntryTop() const;

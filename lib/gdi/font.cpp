@@ -103,7 +103,7 @@ FT_Error fontRenderClass::FTC_Face_Requester(FTC_FaceID	face_id, FT_Face* aface)
 	int error;
 	if ((error=FT_New_Face(library, font->filename.c_str(), 0, aface)))
 	{
-		eDebug("[Font] Failed: %s", strerror(error));
+		eWarning("[Font] Failed to open '%s', FreeType error %d!", font->filename.c_str(), error);
 		return error;
 	}
 	FT_Select_Charmap(*aface, ft_encoding_unicode);
@@ -173,7 +173,7 @@ std::string fontRenderClass::AddFont(const std::string &filename, const std::str
 	singleLock s(ftlock);
 	if ((error=FT_New_Face(library, filename.c_str(), 0, &face)))
 	{
-		eWarning("[Font] Failed: %m");
+		eWarning("[Font] Failed to open '%s', FreeType error %d!", filename.c_str(), error);
 		return std::string();
 	}
 	FT_Done_Face(face);
@@ -303,8 +303,8 @@ float fontRenderClass::getLineHeight(const gFont& font)
 		return 0;
 	singleLock s(ftlock);
 	FT_Face current_face;
-	if ((FTC_Manager_LookupFace(cacheManager, fnt->scaler.face_id, &current_face) < 0) ||
-	    (FTC_Manager_LookupSize(cacheManager, &fnt->scaler, &fnt->size) < 0))
+	if (FTC_Manager_LookupFace(cacheManager, fnt->scaler.face_id, &current_face) ||
+	    FTC_Manager_LookupSize(cacheManager, &fnt->scaler, &fnt->size))
 	{
 		eDebug("[Font] FTC_Manager_Lookup_Size failed!");
 		return 0;
@@ -757,54 +757,60 @@ std::set<int> eTextPara::forced_replaces;
 
 void eTextPara::setFont(Font *fnt, Font *replacement, Font *fallback)
 {
-	if (!fnt)
-		return;
 	current_font=fnt;
 	replacement_font=replacement;
 	fallback_font=fallback;
+	current_face = replacement_face = fallback_face = nullptr;
+	previous = 0;
+	use_kerning = 0;
+	if (!current_font)
+		return;
 	singleLock s(ftlock);
 
 			// we ask for replacment_font first becauseof the cache
 	if (replacement_font)
 	{
-		if ((FTC_Manager_LookupFace(fontRenderClass::instance->cacheManager,
+		if (FTC_Manager_LookupFace(fontRenderClass::instance->cacheManager,
 					    replacement_font->scaler.face_id,
-					    &replacement_face) < 0) ||
-		    (FTC_Manager_LookupSize(fontRenderClass::instance->cacheManager,
+					    &replacement_face) ||
+		    FTC_Manager_LookupSize(fontRenderClass::instance->cacheManager,
 					    &replacement_font->scaler,
-					    &replacement_font->size) < 0))
+					    &replacement_font->size))
 		{
 			eDebug("[eTextPara] setFont: FTC_Manager_Lookup_Size replacement_font failed!");
-			return;
+			replacement_font = 0;
+			replacement_face = nullptr;
 		}
 	}
 	if (current_font)
 	{
-		if ((FTC_Manager_LookupFace(fontRenderClass::instance->cacheManager,
+		if (FTC_Manager_LookupFace(fontRenderClass::instance->cacheManager,
 					    current_font->scaler.face_id,
-					    &current_face) < 0) ||
-		    (FTC_Manager_LookupSize(fontRenderClass::instance->cacheManager,
+					    &current_face) ||
+		    FTC_Manager_LookupSize(fontRenderClass::instance->cacheManager,
 					    &current_font->scaler,
-					    &current_font->size) < 0))
+					    &current_font->size))
 		{
 			eDebug("[eTextPara] setFont: FTC_Manager_Lookup_Size current_font failed!");
+			current_font = 0;
+			current_face = nullptr;
 			return;
 		}
 	}
 	if (fallback_font)
 	{
-		if ((FTC_Manager_LookupFace(fontRenderClass::instance->cacheManager,
+		if (FTC_Manager_LookupFace(fontRenderClass::instance->cacheManager,
 					    fallback_font->scaler.face_id,
-					    &fallback_face) < 0) ||
-		    (FTC_Manager_LookupSize(fontRenderClass::instance->cacheManager,
+					    &fallback_face) ||
+		    FTC_Manager_LookupSize(fontRenderClass::instance->cacheManager,
 					    &fallback_font->scaler,
-					    &fallback_font->size) < 0))
+					    &fallback_font->size))
 		{
-			eDebug("[eTextPara] FTC_Manager_Lookup_Size failed!");
-			return;
+			eDebug("[eTextPara] setFont: FTC_Manager_Lookup_Size fallback_font failed!");
+			fallback_font = 0;
+			fallback_face = nullptr;
 		}
 	}
-	previous=0;
 	use_kerning=FT_HAS_KERNING(current_face);
 }
 
@@ -817,12 +823,12 @@ int eTextPara::renderString(const char *string, int rflags, int border, int mark
 		eWarning("[eTextPara] renderString: No current_font!");
 		return -1;
 	}
-	if ((FTC_Manager_LookupFace(fontRenderClass::instance->cacheManager,
+	if (FTC_Manager_LookupFace(fontRenderClass::instance->cacheManager,
 				current_font->scaler.face_id,
-				&current_face) < 0) ||
-	    (FTC_Manager_LookupSize(fontRenderClass::instance->cacheManager,
+				&current_face) ||
+	    FTC_Manager_LookupSize(fontRenderClass::instance->cacheManager,
 				&current_font->scaler,
-				&current_font->size) < 0))
+				&current_font->size))
 	{
 		eDebug("[eTextPara] renderString: FTC_Manager_Lookup_Size current_font failed!");
 		return -1;
@@ -1159,12 +1165,12 @@ void eTextPara::blit(gDC &dc, const ePoint &offset, const gRGB &cbackground, con
 	if (!current_font)
 		return;
 
-	if ((FTC_Manager_LookupFace(fontRenderClass::instance->cacheManager,
- 				    current_font->scaler.face_id,
- 				    &current_face) < 0) ||
-	    (FTC_Manager_LookupSize(fontRenderClass::instance->cacheManager,
+	if (FTC_Manager_LookupFace(fontRenderClass::instance->cacheManager,
+				    current_font->scaler.face_id,
+				    &current_face) ||
+	    FTC_Manager_LookupSize(fontRenderClass::instance->cacheManager,
 				    &current_font->scaler,
-				    &current_font->size) < 0))
+				    &current_font->size))
 	{
 		eDebug("[eTextPara] FTC_Manager_Lookup_Size failed!");
 		return;

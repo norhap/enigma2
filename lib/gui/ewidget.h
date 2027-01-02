@@ -100,6 +100,7 @@ public:
 	int isModal() const { return (m_vis & wVisModalFull) ? 2 : (m_vis & wVisModal) ? 1 : 0; }
 
 	ePoint getAbsolutePosition();
+	gRegion selectionCoveredRegion();
 
 	eWidgetAnimation m_animation;
 

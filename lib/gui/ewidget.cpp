@@ -271,6 +271,22 @@ void eWidget::setTransparent(int transp)
 	}
 }
 
+gRegion eWidget::selectionCoveredRegion()
+{
+	const eRect bounds(ePoint(0, 0), size());
+	gRegion covered = gRegion(bounds) - m_visible_region;
+	eWidget *root = this;
+	while (root && !root->m_desktop)
+		root = root->m_parent;
+	if (!root)
+		return gRegion(bounds);
+	const ePoint position = getAbsolutePosition();
+	gRegion windows = root->m_desktop->selectionWindowsInFront(root, eRect(position, size()));
+	windows.moveBy(-position);
+	covered |= windows;
+	return covered;
+}
+
 ePoint eWidget::getAbsolutePosition()
 {
 	eWidget *root = this;

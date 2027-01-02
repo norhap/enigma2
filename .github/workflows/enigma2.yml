@@ -144,6 +144,9 @@ jobs:
             test "$status" -eq "${mode#*:}"
           done
         fi
+        command -v g++
+        pkg-config --exists freetype2 fribidi harfbuzz sigc++-3.0 python3
+        python -m unittest discover -s tests/gdi -p test_rtl_alignment.py -k font_file_disappears_after_registration -v
         python -m compileall .
         echo "checking enigma2 compiles completed"
     - name: Test isolated EGL graphics

@@ -35,8 +35,11 @@ class TestRtlAlignment(unittest.TestCase):
         cls.driver = os.path.join(directory.name, "textlayout")
         sources = [os.path.join(_HERE, "textlayout.cpp")] + [os.path.join(_ROOT, "lib", "gdi", name) for name in ("font.cpp", "font_arabic.cpp", "erect.cpp")]
         # gpixmap.h uses sqrt() without including cmath.
-        command = ["g++", "-std=gnu++20", "-w", "-include", "cmath", "-I" + _ROOT, "-I" + os.path.join(_ROOT, "include")]
-        subprocess.run(command + _pkg_config("--cflags") + sources + _pkg_config("--libs") + ["-lpthread", "-o", cls.driver], check=True)
+        # Discard unused drawing code so this layout-only driver does not need framebuffer implementations.
+        command = ["g++", "-std=gnu++20", "-w", "-ffunction-sections", "-fdata-sections",
+                   "-include", "cmath", "-I" + _ROOT, "-I" + os.path.join(_ROOT, "include")]
+        subprocess.run(command + _pkg_config("--cflags") + sources + _pkg_config("--libs") +
+                       ["-Wl,--gc-sections", "-lpthread", "-o", cls.driver], check=True)
 
     def layout(self, text, align="bidi", x=0, width=360, wrap=True, marked=-1, font="DejaVuSans.ttf"):
         escaped = text.replace("\t", "\\t").replace("\n", "\\n")
@@ -49,6 +52,14 @@ class TestRtlAlignment(unittest.TestCase):
         drawn = [box for box in boxes[start:start + len(word)] if box]
         self.assertTrue(drawn, "the word is not drawn")
         return min(box[0] for box in drawn), max(box[1] for box in drawn)
+
+    def test_font_file_disappears_after_registration(self):
+        font = os.path.join(_FONTS, "DejaVuSans.ttf")
+        for role in ("primary", "replacement", "fallback"):
+            with self.subTest(role=role), tempfile.TemporaryDirectory() as directory:
+                missing = os.path.join(directory, "missing.ttf")
+                shutil.copyfile(font, missing)
+                subprocess.run([self.driver, font, role, missing], check=True, capture_output=True)
 
     def assertAtRightEdge(self, span, x, width):
         self.assertGreaterEqual(span[0], x - TOLERANCE)

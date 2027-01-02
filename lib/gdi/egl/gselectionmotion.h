@@ -3,6 +3,7 @@
 
 #include <lib/gdi/erect.h>
 #include <lib/gdi/gpixmap.h>
+#include <lib/gdi/region.h>
 #include <vector>
 
 // Look of the moving selection bar: 1 to 16 evenly spaced colours.
@@ -10,16 +11,19 @@ struct gSelectionBarStyle {
 	std::vector<gRGB> colors;
 	bool vertical = true;
 	float radius = 0.0f;
+	uint8_t edges = 15;
 };
 
 struct gSelectionMotionSpec {
 	eRect from;
 	eRect to;
+	unsigned long long source = 0;
 	bool wrapped = false;
 	int key_presses = 0;
 	unsigned long long press_us = 0;
 	unsigned long long previous_press_us = 0;
 	gSelectionBarStyle bar;
+	gRegion covered;
 };
 
 // Timing of the moving selection bar. No GL: the caller draws moving() each frame.

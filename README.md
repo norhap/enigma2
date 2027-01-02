@@ -79,6 +79,12 @@ and may not improve performance. When its dimensions are unchanged, the scene
 texture and framebuffer are reused for the next full CPU upload. This option is disabled by default. Direct
 access to pixmap memory is not intercepted; callers must serialize CPU access
 with the render thread. Compatibility with all external plugins is unverified.
+The experimental selection motion redraws the full frame and conservatively keeps
+foreground windows unchanged, including translucent windows; the bar does not
+move through those windows. Selection frames run between render-queue operations;
+repeated moves in the same list can retarget the bar without waiting for the
+previous motion. Unrelated drawing cancels the motion and presents the next
+complete frame. Window fades still use their existing synchronous presentation.
 If pending GPU pixels cannot be synchronized before a render callback, Enigma2
 terminates rather than allowing that callback to use an outdated CPU pixmap.
 Renderer and presenter C++ tests and an extracted DC dispatch test passed on a

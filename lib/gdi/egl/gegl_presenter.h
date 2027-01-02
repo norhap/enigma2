@@ -36,8 +36,15 @@ class gEGLPresenter
 	int m_sceneHeight = 0;
 	// Retained scene copy taken before a window appears or disappears; 0 when none.
 	GLuint m_windowBefore = 0;
-	// Retained scene copy taken before a selection bar moves; 0 when none.
+	// Copies for the original row, the latest destination and the latest complete scene.
 	GLuint m_selectionBefore = 0;
+	GLuint m_selectionOrigin = 0;
+	GLuint m_selectionTargetBefore = 0;
+	GLuint m_selectionAfter = 0;
+	gSelectionMotionSpec m_selectionSpec;
+	gSelectionMotion m_selectionMotion;
+	unsigned long long m_selectionNextUs = 0;
+	unsigned long long m_selectionLimitUs = 0;
 	INativeWindowProvider *m_provider = nullptr;
 
 	bool onOwnerThread(const char *operation) const;
@@ -90,12 +97,15 @@ public:
 	bool captureWindowBefore();
 	bool presentWindowEffect(const eRect &source, bool showing, int animation, std::chrono::milliseconds duration);
 	bool discardWindowBefore();
-	// Selection bar from the retained scene, like the window effect: captureSelectionBefore keeps
-	// the scene before the move; presentSelectionMotion animates the bar along spec, presents the
-	// scene and always consumes the capture. Both require the GPU scene to hold the current frame.
+	// A complete retained scene is required at capture and again at begin.
 	bool captureSelectionBefore();
-	bool presentSelectionMotion(const gSelectionMotionSpec &spec);
-	bool discardSelectionBefore();
+	bool beginSelectionMotion(const gSelectionMotionSpec &spec);
+	bool advanceSelectionMotion(unsigned long long nowUs);
+	bool finishSelectionMotion();
+	bool cancelSelectionMotion();
+	bool selectionActive() const { return m_selectionNextUs != 0; }
+	unsigned long long selectionDeadline() const { return m_selectionNextUs; }
+	bool canRetargetSelection(const gSelectionMotionSpec &spec) const;
 	bool beginTransition(const gUnmanagedSurface &surface);
 	bool presentTransition(float progress);
 	bool stop();

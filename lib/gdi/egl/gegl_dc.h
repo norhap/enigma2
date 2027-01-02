@@ -83,7 +83,9 @@ class gEGLDC : public gMainDC
 	bool syncTextureBatch();
 	void scheduleWindowFade(bool showing, const eRect &rect);
 	void scheduleSelectionMotion(const gSelectionMotionSpec *spec);
-	void cancelSelectionMotion();
+	bool cancelSelectionMotion();
+	bool presentNormal(bool retainedScene);
+	void updatePresentationState(bool success);
 	bool presentWindowFade();
 	bool presentWindowEffect();
 	void disableWindowFade();
@@ -148,6 +150,9 @@ public:
 	std::uint64_t textureBlitCount() const { return m_textureBlitCount; }
 	// Synchronize before a render-thread callback accesses the CPU pixmap.
 	bool syncForExternalAccess();
+	// Render thread only. A pending paint must reach flush before another frame.
+	unsigned long long selectionDeadline() const;
+	void advanceSelectionMotion(unsigned long long nowUs);
 	void setResolution(int width, int height, int bpp = 32) override;
 	// Render thread only, after successful EGL startup and before exposing the
 	// main DC to other threads. The caller must serialize backend selection.

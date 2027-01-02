@@ -57,19 +57,19 @@ bool gEGLFallbackPresenter::presentFallback(const gUnmanagedSurface &surface)
 	return true;
 }
 
-bool gEGLFallbackPresenter::present(const gUnmanagedSurface &surface, const std::function<void()> &onEglFailure,
+bool gEGLFallbackPresenter::present(const gUnmanagedSurface &surface, const std::function<bool()> &onEglFailure,
 	bool fallbackAfterEglFailure)
 {
 	return presentImpl(surface, onEglFailure, fallbackAfterEglFailure, false);
 }
 
-bool gEGLFallbackPresenter::presentScene(const gUnmanagedSurface &surface, const std::function<void()> &onEglFailure,
+bool gEGLFallbackPresenter::presentScene(const gUnmanagedSurface &surface, const std::function<bool()> &onEglFailure,
 	bool fallbackAfterEglFailure)
 {
 	return presentImpl(surface, onEglFailure, fallbackAfterEglFailure, true);
 }
 
-bool gEGLFallbackPresenter::presentImpl(const gUnmanagedSurface &surface, const std::function<void()> &onEglFailure,
+bool gEGLFallbackPresenter::presentImpl(const gUnmanagedSurface &surface, const std::function<bool()> &onEglFailure,
 	bool fallbackAfterEglFailure, bool retainedScene)
 {
 	if (m_state == State::idle) {
@@ -90,9 +90,12 @@ bool gEGLFallbackPresenter::presentImpl(const gUnmanagedSurface &surface, const 
 	}
 	if (retainedScene ? m_presenter.presentScene() : m_presenter.present(surface))
 		return true;
-	if (onEglFailure)
-		onEglFailure();
+	const bool fallbackSafe = !onEglFailure || onEglFailure();
 	m_state = State::transition;
+	if (!fallbackSafe) {
+		eWarning("[gEGLFallbackPresenter] CPU surface is not synchronized; refusing fallback");
+		return false;
+	}
 	if (!fallbackAfterEglFailure) {
 		eWarning("[gEGLFallbackPresenter] EGL presentation failed; awaiting stop without fallback");
 		return false;
@@ -208,15 +211,26 @@ bool gEGLFallbackPresenter::captureSelectionBefore()
 	return m_state == State::egl && onOwnerThread("captureSelectionBefore") && m_presenter.captureSelectionBefore();
 }
 
-bool gEGLFallbackPresenter::presentSelectionMotion(const gSelectionMotionSpec &spec)
+bool gEGLFallbackPresenter::beginSelectionMotion(const gSelectionMotionSpec &spec)
 {
-	return m_state == State::egl && onOwnerThread("presentSelectionMotion") &&
-		m_presenter.presentSelectionMotion(spec);
+	return m_state == State::egl && onOwnerThread("beginSelectionMotion") &&
+		m_presenter.beginSelectionMotion(spec);
 }
 
-bool gEGLFallbackPresenter::discardSelectionBefore()
+bool gEGLFallbackPresenter::advanceSelectionMotion(unsigned long long nowUs)
 {
-	return m_state != State::egl || (onOwnerThread("discardSelectionBefore") && m_presenter.discardSelectionBefore());
+	return m_state == State::egl && onOwnerThread("advanceSelectionMotion") &&
+		m_presenter.advanceSelectionMotion(nowUs);
+}
+
+bool gEGLFallbackPresenter::finishSelectionMotion()
+{
+	return m_state != State::egl || (onOwnerThread("finishSelectionMotion") && m_presenter.finishSelectionMotion());
+}
+
+bool gEGLFallbackPresenter::cancelSelectionMotion()
+{
+	return m_state != State::egl || (onOwnerThread("cancelSelectionMotion") && m_presenter.cancelSelectionMotion());
 }
 
 bool gEGLFallbackPresenter::stop()
