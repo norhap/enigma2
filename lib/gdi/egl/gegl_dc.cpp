@@ -1082,6 +1082,52 @@ void gEGLDC::exec(const gOpcode *opcode)
 		gDC::exec(opcode);
 		return;
 	}
+	// Fills draw into the retained scene without reading it back, so they must run before the sync below.
+	if (m_gpuFillEnabled && !m_presenter.usingFallback() &&
+		(opcode->opcode == gOpcode::fill || opcode->opcode == gOpcode::fillRegion ||
+		 opcode->opcode == gOpcode::clear)) {
+		gRegion clip = m_current_clip;
+		if (opcode->opcode == gOpcode::fill) {
+			eRect area = opcode->parm.fill->area;
+			area.moveBy(m_current_offset);
+			clip &= area;
+		} else if (opcode->opcode == gOpcode::fillRegion) {
+			gRegion area = opcode->parm.fillRegion->region;
+			area.moveBy(m_current_offset);
+			clip &= area;
+		}
+		const gRGB &color = opcode->opcode == gOpcode::clear ? m_background_color_rgb : m_foreground_color_rgb;
+		if (clip.rects.empty()) {
+			discardOpcode(opcode);
+			return;
+		}
+		const bool hadPending = m_textureBatchPending;
+		if (m_textureSceneEnabled && m_mainRegistrationProvider &&
+			(hadPending || m_presenter.resetScene(*m_surface, false)) &&
+			m_presenter.fillScene(clip, color)) {
+			m_textureDirty |= clip;
+			m_textureBatchPending = true;
+			++m_gpuFillCount;
+			if (m_gpuFillCount == 1)
+				eWarning("[gEGLDC] experimental retained GLES fills active");
+			discardOpcode(opcode);
+			return;
+		}
+		if (hadPending) {
+			reportTextureFailure();
+			discardOpcode(opcode);
+			return;
+		}
+		if (m_presenter.fillSurface(*m_surface, clip, color)) {
+			++m_gpuFillCount;
+			if (m_gpuFillCount == 1)
+				eWarning("[gEGLDC] experimental GLES fills active with CPU readback");
+			discardOpcode(opcode);
+			return;
+		}
+		m_gpuFillEnabled = false;
+		eWarning("[gEGLDC] GLES fill failed; continuing with software drawing");
+	}
 	const bool presentRetainedScene = m_textureBatchPending && opcode->opcode == gOpcode::flush;
 	// A retained flush presents the GPU scene, so the CPU readback can stay pending until something
 	// reads the CPU surface. The fallback presenter reads the CPU surface, so it always syncs first.
@@ -1117,34 +1163,6 @@ void gEGLDC::exec(const gOpcode *opcode)
 		return;
 	default:
 		break;
-	}
-	if (m_gpuFillEnabled && !m_presenter.usingFallback() &&
-		(opcode->opcode == gOpcode::fill || opcode->opcode == gOpcode::fillRegion ||
-		 opcode->opcode == gOpcode::clear)) {
-		gRegion clip = m_current_clip;
-		if (opcode->opcode == gOpcode::fill) {
-			eRect area = opcode->parm.fill->area;
-			area.moveBy(m_current_offset);
-			clip &= area;
-		} else if (opcode->opcode == gOpcode::fillRegion) {
-			gRegion area = opcode->parm.fillRegion->region;
-			area.moveBy(m_current_offset);
-			clip &= area;
-		}
-		const gRGB &color = opcode->opcode == gOpcode::clear ? m_background_color_rgb : m_foreground_color_rgb;
-		if (clip.rects.empty()) {
-			discardOpcode(opcode);
-			return;
-		}
-		if (m_presenter.fillSurface(*m_surface, clip, color)) {
-			++m_gpuFillCount;
-			if (m_gpuFillCount == 1)
-				eWarning("[gEGLDC] experimental GLES fills active with CPU readback");
-			discardOpcode(opcode);
-			return;
-		}
-		m_gpuFillEnabled = false;
-		eWarning("[gEGLDC] GLES fill failed; continuing with software drawing");
 	}
 	const bool flush = opcode->opcode == gOpcode::flush;
 	gDC::exec(opcode);

@@ -1165,6 +1165,7 @@ void testExperimentalGPUFill(gRC &rc)
 	ePtr<gEGLDC> dc;
 	assert(gEGLDC::createDirectSoftwareDC(eSize(16, 16), signal, dc, true));
 	assert(dc->setExperimentalGPUFill(true));
+	assert(dc->setExperimentalTextureScene(true));
 	X11TestWindow window;
 	assert(dc->startAsMain(rc, window) == gEGLDC::MainStartResult::selected);
 	assert(!dc->setExperimentalGPUFill(false));
@@ -1181,6 +1182,7 @@ void testExperimentalGPUFill(gRC &rc)
 		painter.flush();
 	}
 	rc.invoke([&]() {
+		assert(dc->syncForExternalAccess());
 		const auto *pixels = static_cast<const uint32_t *>(pixmap->surface->data);
 		assert(dc->gpuFillCount() == 3 && dc->isPresentingEGL());
 		assert(pixels[0] == 0xd70a141e && pixels[17] == 0xffff0000);
@@ -1195,6 +1197,7 @@ void testExperimentalGPUFill(gRC &rc)
 		painter.flush();
 	}
 	rc.invoke([&]() {
+		assert(dc->syncForExternalAccess());
 		const auto *pixels = static_cast<const uint32_t *>(pixmap->surface->data);
 		assert(dc->gpuFillCount() == 4 && pixels[0] == 0xff123456);
 		assert(pixels[10 * 16 + 10] == 0xff0000ff);
@@ -1209,6 +1212,7 @@ void testExperimentalGPUFill(gRC &rc)
 		painter.flush();
 	}
 	rc.invoke([&]() {
+		assert(dc->syncForExternalAccess());
 		assert(dc->gpuFillCount() == 5 && dc->isPresentingEGL());
 		assert(static_cast<const uint32_t *>(pixmap->surface->data)[0] == 0xffff0000);
 		glEnable(0);
@@ -1221,7 +1225,9 @@ void testExperimentalGPUFill(gRC &rc)
 		painter.flush();
 	}
 	rc.invoke([&]() {
-		assert(dc->gpuFillCount() == 5 && dc->isPresentingEGL());
+		// The pending GL error fails the retained fill; the readback fill recovers on a new scene.
+		assert(dc->syncForExternalAccess());
+		assert(dc->gpuFillCount() == 6 && dc->isPresentingEGL());
 		assert(static_cast<const uint32_t *>(pixmap->surface->data)[0] == 0xff0000ff);
 	});
 	assert(dc->stopAsMain(rc) == gEGLDC::MainStopResult::stopped);

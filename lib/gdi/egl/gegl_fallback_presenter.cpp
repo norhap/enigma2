@@ -144,6 +144,15 @@ bool gEGLFallbackPresenter::readScene(gUnmanagedSurface &surface, const gRegion 
 	return m_presenter.readScene(surface, clip);
 }
 
+bool gEGLFallbackPresenter::fillScene(const gRegion &clip, const gRGB &color)
+{
+	if (m_state != State::egl || !onOwnerThread("fillScene")) {
+		eWarning("[gEGLFallbackPresenter] scene fill requires an active EGL presenter");
+		return false;
+	}
+	return m_presenter.fillScene(clip, color);
+}
+
 bool gEGLFallbackPresenter::retryFallback(const gUnmanagedSurface &surface)
 {
 	if (m_state != State::transition || !onOwnerThread("retryFallback")) {
