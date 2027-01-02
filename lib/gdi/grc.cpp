@@ -49,30 +49,33 @@ EGLPainterRegistry &eglPainterRegistry()
 	return registry;
 }
 
+// Render thread only. gMainDC::getInstance() must not be used here: another thread can
+// still be constructing that DC without holding a reference, and releasing ours would delete it.
+ePtr<gEGLDC> mainEGLDC()
+{
+	auto &registry = eglPainterRegistry();
+	std::lock_guard<std::mutex> guard(registry.mutex);
+	for (const auto &entry : registry.contexts)
+		if (entry.second->isRegisteredMain())
+			return ePtr<gEGLDC>(entry.second);
+	return ePtr<gEGLDC>();
+}
+
 bool synchronizeEGLContexts()
 {
-	ePtr<gMainDC> main;
-	if (gMainDC::getInstance(main) != 0)
-		return true;
-	gEGLDC *context = findEGLDC(main.operator->());
+	ePtr<gEGLDC> context = mainEGLDC();
 	return !context || context->syncForExternalAccess();
 }
 
 unsigned long long selectionDeadline()
 {
-	ePtr<gMainDC> main;
-	if (gMainDC::getInstance(main) != 0)
-		return 0;
-	gEGLDC *context = findEGLDC(main.operator->());
+	ePtr<gEGLDC> context = mainEGLDC();
 	return context ? context->selectionDeadline() : 0;
 }
 
 void advanceSelection(unsigned long long nowUs)
 {
-	ePtr<gMainDC> main;
-	if (gMainDC::getInstance(main) != 0)
-		return;
-	gEGLDC *context = findEGLDC(main.operator->());
+	ePtr<gEGLDC> context = mainEGLDC();
 	if (context)
 		context->advanceSelectionMotion(nowUs);
 }

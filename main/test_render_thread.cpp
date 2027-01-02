@@ -1,6 +1,7 @@
 #include <lib/base/ebase.h>
 #include <lib/gdi/fb.h>
 #include <lib/gdi/grc.h>
+#include <lib/gdi/gmaindc.h>
 #include <lib/gdi/accel.h>
 #include <lib/actions/action.h>
 #include <lib/gui/elistbox.h>
@@ -119,6 +120,30 @@ public:
 		discardOpcode(opcode);
 	}
 };
+
+// The instance is published before its creator holds a reference.
+class ConstructingMainDC : public gMainDC
+{
+	int &m_destroyed;
+public:
+	ConstructingMainDC(gRC &rc, int &destroyed)
+		: gMainDC(static_cast<gPixmap *>(nullptr)), m_destroyed(destroyed)
+	{
+		rc.invoke([]() {});
+		assert(destroyed == 0);
+	}
+	~ConstructingMainDC() override { ++m_destroyed; }
+	void setResolution(int, int, int) override {}
+};
+
+void testMainDCConstruction(gRC &rc)
+{
+	int destroyed = 0;
+	ePtr<ConstructingMainDC> dc = new ConstructingMainDC(rc, destroyed);
+	assert(destroyed == 0);
+	dc = nullptr;
+	assert(destroyed == 1);
+}
 
 void testSelectionPixmapMotion(gRC &rc)
 {
@@ -333,6 +358,7 @@ void testRenderThread(const char *executable)
 	rc->invoke([&]() { assert(dc->calls == 1); });
 	testTextOffsetLifetime(*rc);
 	testBorrowedTextOffset(*rc);
+	testMainDCConstruction(*rc);
 	testSelectionPixmapMotion(*rc);
 	testRoundedRootComposition(*rc);
 
