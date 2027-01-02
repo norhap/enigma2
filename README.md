@@ -79,6 +79,12 @@ and may not improve performance. When its dimensions are unchanged, the scene
 texture and framebuffer are reused for the next full CPU upload. This option is disabled by default. Direct
 access to pixmap memory is not intercepted; callers must serialize CPU access
 with the render thread. Compatibility with all external plugins is unverified.
+For diagnostics, `E2EGL_TRAFFIC_STATS=1` logs transfer counters at the next flush
+after at least five seconds. Each report covers the activity since the previous
+report, including texture and glyph-atlas uploads, scene readbacks and GPU copies.
+The first interval also includes startup traffic; idle periods are reported at the
+next flush. These are logical payload estimates, not measured physical bandwidth
+or GPU stall times, and may not include transfers performed by drivers or plugins.
 The experimental selection motion redraws the full frame and conservatively keeps
 foreground windows unchanged, including translucent windows; the bar does not
 move through those windows. Selection frames run between render-queue operations;

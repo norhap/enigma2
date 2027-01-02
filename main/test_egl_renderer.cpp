@@ -4,6 +4,7 @@
 #include <lib/gdi/egl/gselectionmotion.h>
 #include <lib/gdi/egl/gselectiongesture.h>
 #include <lib/gdi/egl/gscene_readback.h>
+#include <lib/gdi/egl/gegl_traffic_stats.h>
 #include <lib/gdi/region.h>
 
 #include <array>
@@ -20,6 +21,39 @@
 
 namespace
 {
+void testTrafficIntervals()
+{
+	using Clock = std::chrono::steady_clock;
+	const Clock::time_point start{};
+	gEGLTrafficStats stats;
+	stats.sceneUploadBytes = 100;
+	stats.sceneUploadOps = 1;
+	stats.flushes = 1;
+	gEGLTrafficWindow window;
+	gEGLTrafficSnapshot delta;
+	uint64_t elapsed = 0;
+	assert(!window.sample(start, snapshotEGLTraffic(stats), delta, elapsed));
+	stats.sceneReadBytes = 40;
+	stats.sceneReadOps = 1;
+	stats.atlasUploadBytes = 25;
+	stats.atlasUploadOps = 1;
+	stats.flushes = 3;
+	assert(!window.sample(start + std::chrono::milliseconds(4999), snapshotEGLTraffic(stats), delta, elapsed));
+	assert(window.sample(start + std::chrono::seconds(5), snapshotEGLTraffic(stats), delta, elapsed));
+	assert(elapsed == 5000 && delta.flushes == 3);
+	assert(delta.sceneUpload.units == 100 && delta.sceneUpload.ops == 1);
+	assert(delta.sceneRead.units == 40 && delta.sceneRead.ops == 1);
+	assert(delta.atlasUpload.units == 25 && delta.atlasUpload.ops == 1);
+
+	stats.sceneReadBytes += 20;
+	stats.sceneReadOps += 1;
+	stats.flushes += 1;
+	assert(window.sample(start + std::chrono::seconds(12), snapshotEGLTraffic(stats), delta, elapsed));
+	assert(elapsed == 7000 && delta.flushes == 1);
+	assert(delta.sceneUpload.units == 0 && delta.atlasUpload.units == 0);
+	assert(delta.sceneRead.units == 20 && delta.sceneRead.ops == 1);
+}
+
 void checkPixel(int x, int y, uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha)
 {
 	uint8_t pixel[4] = {};
@@ -677,11 +711,21 @@ void testGlyphLut(gEGLRenderer &renderer)
 	result.stride = 3 * sizeof(uint32_t);
 
 	// The clip limits the draw to the middle pixel.
+	const gEGLTrafficSnapshot beforeGlyph = snapshotEGLTraffic(eglTrafficStats());
 	assert(renderer.drawGlyph(glyph, 0, 0, lut, gRegion(eRect(1, 0, 1, 1))));
+	const gEGLTrafficSnapshot afterGlyph = snapshotEGLTraffic(eglTrafficStats());
+	if (eglTrafficStatsEnabled()) {
+		assert(afterGlyph.atlasUpload.ops == beforeGlyph.atlasUpload.ops + 1);
+		assert(afterGlyph.atlasUpload.units > beforeGlyph.atlasUpload.units);
+		assert(afterGlyph.glyphDraw.ops == beforeGlyph.glyphDraw.ops + 1);
+		assert(afterGlyph.glyphDraw.units == beforeGlyph.glyphDraw.units + 3);
+	}
 	assert(renderer.readScene(result));
 	assert(output[0] == 0xff010203 && output[1] == lut[5] && output[2] == 0xff010203);
 
 	assert(renderer.drawGlyph(glyph, 0, 0, lut, gRegion(eRect(0, 0, 3, 1))));
+	if (eglTrafficStatsEnabled())
+		assert(snapshotEGLTraffic(eglTrafficStats()).atlasUpload.ops == afterGlyph.atlasUpload.ops);
 	assert(renderer.readScene(result));
 	assert(output[0] == 0xff010203 && output[1] == lut[5] && output[2] == lut[15]);
 
@@ -867,7 +911,13 @@ void testRetainedScene(gEGLRenderer &renderer)
 			patchPixels[1] = (alpha << 24) | 0x0000ff10;
 			glActiveTexture(GL_TEXTURE1);
 			glBindTexture(GL_TEXTURE_2D, sentinel);
+			const gEGLTrafficSnapshot beforeCopy = snapshotEGLTraffic(eglTrafficStats());
 			assert(renderer.blitScene(patch, 0, 0, gRegion(eRect(0, 0, 1, 1)), false, gEGLBlendMode::exact));
+			if (eglTrafficStatsEnabled()) {
+				const gEGLTrafficSnapshot afterCopy = snapshotEGLTraffic(eglTrafficStats());
+				assert(afterCopy.sceneCopy.ops == beforeCopy.sceneCopy.ops + 1);
+				assert(afterCopy.sceneCopy.units == beforeCopy.sceneCopy.units + 3 * 2 * 4);
+			}
 			GLint active = 0, bound = 0;
 			glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
 			glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
@@ -1083,6 +1133,7 @@ void testContextLoss()
 
 void testEglRenderer()
 {
+	testTrafficIntervals();
 	testCompactSceneReadback();
 	uint8_t pixel = 0;
 	gRGB palette[] = {gRGB(200, 20, 10, 0), gRGB(5, 50, 100, 127)};
