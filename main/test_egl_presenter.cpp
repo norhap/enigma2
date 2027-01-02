@@ -152,6 +152,52 @@ void testScenePresentation(gEGLPresenter &presenter)
 	assert(presenter.stop());
 }
 
+void testSelectionPresentation(gEGLPresenter &presenter)
+{
+	std::vector<uint32_t> pixels(16 * 16, 0xff123456);
+	gUnmanagedSurface surface(16, 16, 32);
+	surface.data = pixels.data();
+	assert(presenter.startPbuffer(EGL_DEFAULT_DISPLAY, 16, 16));
+	assert(presenter.resetScene(surface));
+	assert(presenter.captureSelectionBefore());
+	gSelectionMotionSpec first;
+	first.source = 1;
+	first.from = eRect(0, 0, 16, 4);
+	first.to = eRect(0, 4, 16, 4);
+	first.bar.colors.push_back(gRGB(255, 0, 0));
+	assert(presenter.beginSelectionMotion(first));
+	assert(presenter.selectionActive() && presenter.selectionDeadline());
+
+	gSelectionMotionSpec next = first;
+	next.from = first.to;
+	next.to = eRect(0, 8, 16, 4);
+	assert(presenter.canRetargetSelection(next));
+	gSelectionMotionSpec other = next;
+	other.source = 2;
+	assert(!presenter.canRetargetSelection(other));
+	assert(presenter.captureSelectionBefore());
+	assert(presenter.beginSelectionMotion(next));
+	assert(presenter.selectionActive());
+	assert(presenter.advanceSelectionMotion(presenter.selectionDeadline() + 1000001ULL));
+	assert(!presenter.selectionActive());
+
+	assert(presenter.captureSelectionBefore());
+	assert(presenter.beginSelectionMotion(first));
+	assert(presenter.selectionActive());
+	assert(presenter.cancelSelectionMotion());
+	assert(!presenter.selectionActive() && !presenter.selectionDeadline());
+
+	assert(presenter.captureSelectionBefore());
+	glEnable(0);
+	assert(!presenter.beginSelectionMotion(first));
+	assert(presenter.cancelSelectionMotion());
+	assert(!presenter.selectionActive());
+	assert(presenter.captureSelectionBefore());
+	assert(presenter.beginSelectionMotion(first));
+	assert(presenter.stop());
+	assert(!presenter.selectionActive());
+}
+
 void checkPixelNear(int red, int green, int blue, int alpha)
 {
 	uint8_t pixel[4] = {};
@@ -292,6 +338,7 @@ void testEglPresenter(gRC &rc)
 		testScaledSurface(presenter);
 		testGPUFill(presenter);
 		testScenePresentation(presenter);
+		testSelectionPresentation(presenter);
 		testFade(presenter);
 	});
 }

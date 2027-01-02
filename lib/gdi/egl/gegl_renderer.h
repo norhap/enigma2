@@ -93,9 +93,12 @@ public:
 	// The caller controls blending and clipping.
 	bool drawRetainedRect(GLuint texture, int textureWidth, int textureHeight, const eRect &dest,
 		const eRect &source, float alpha);
+	bool drawClippedRetainedRect(GLuint texture, int textureWidth, int textureHeight, const eRect &area,
+		const gRoundedClip &clip);
 	// Fill a rounded rectangle on the screen with a linear gradient of 1 to 16 evenly
 	// spaced colours, using the gPixmap alpha convention. The caller controls blending.
-	bool drawRoundedRect(const eRect &dest, float radius, const gRGB *colors, int count, bool vertical);
+	bool drawRoundedRect(const eRect &dest, float radius, const gRGB *colors, int count, bool vertical,
+		uint8_t edges = 15);
 	bool destroyScene();
 	// Upload the start and end of a transition once each. Both must be 32-bit
 	// but may differ in size; each one fills the destination rectangle.

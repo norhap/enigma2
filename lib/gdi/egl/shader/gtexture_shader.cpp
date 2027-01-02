@@ -1,6 +1,7 @@
 #include <lib/gdi/egl/shader/gtexture_shader.h>
 #include <lib/gdi/egl/gles_version.h>
 #include <lib/base/eerror.h>
+#include <algorithm>
 
 // ---------------------------------------------------------------------------
 // GLES 3.0 shader sources
@@ -83,6 +84,63 @@ static const char *fragment_shader_es3 = R"(#version 300 es
             tex_color = vec4(tex_color.r, tex_color.r, tex_color.r, tex_color.a);
         if ((u_alpha_test == 1 && tex_color.a < 0.5) || (u_alpha_test == 2 && tex_color.a <= 0.0)) discard;
         frag_color = vec4(u_output_bgra == 1 ? tex_color.bgr : tex_color.rgb, tex_color.a * u_global_alpha * coverage);
+    }
+)";
+#endif
+
+// Copies only pixels fully inside both rounded outlines, leaving the bar's
+// antialiased edge untouched.
+static const char *clip_fragment_shader_es2 = R"(#version 100
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+#else
+    precision mediump float;
+#endif
+    varying vec2 v_uv;
+    varying vec2 v_pos;
+    uniform sampler2D u_texture;
+    uniform vec4 u_first;
+    uniform vec4 u_second;
+    uniform vec4 u_radii;
+    float outline(vec4 rect) {
+        vec2 center = rect.zw * 0.5;
+        vec2 p = v_pos - rect.xy - center;
+        float r = p.x < 0.0 ? (p.y < 0.0 ? u_radii.x : u_radii.z)
+                            : (p.y < 0.0 ? u_radii.y : u_radii.w);
+        r = min(r, min(center.x, center.y));
+        vec2 d = abs(p) - center + r;
+        return min(max(d.x, d.y), 0.0) + length(max(d, 0.0)) - r;
+    }
+    void main() {
+        if (max(outline(u_first), outline(u_second)) > -0.45)
+            discard;
+        gl_FragColor = texture2D(u_texture, v_uv);
+    }
+)";
+
+#if defined(HAVE_GLES3)
+static const char *clip_fragment_shader_es3 = R"(#version 300 es
+    precision highp float;
+    in vec2 v_uv;
+    in vec2 v_pos;
+    uniform sampler2D u_texture;
+    uniform vec4 u_first;
+    uniform vec4 u_second;
+    uniform vec4 u_radii;
+    out vec4 frag_color;
+    float outline(vec4 rect) {
+        vec2 center = rect.zw * 0.5;
+        vec2 p = v_pos - rect.xy - center;
+        float r = p.x < 0.0 ? (p.y < 0.0 ? u_radii.x : u_radii.z)
+                            : (p.y < 0.0 ? u_radii.y : u_radii.w);
+        r = min(r, min(center.x, center.y));
+        vec2 d = abs(p) - center + r;
+        return min(max(d.x, d.y), 0.0) + length(max(d, 0.0)) - r;
+    }
+    void main() {
+        if (max(outline(u_first), outline(u_second)) > -0.45)
+            discard;
+        frag_color = texture(u_texture, v_uv);
     }
 )";
 #endif
@@ -193,10 +251,14 @@ void gTextureShader::release(bool contextCurrent)
         glDeleteProgram(m_program_id);
     if (contextCurrent && m_blend_program)
         glDeleteProgram(m_blend_program);
+    if (contextCurrent && m_clip_program)
+        glDeleteProgram(m_clip_program);
     m_vbo = 0;
     m_program_id = 0;
     m_blend_program = 0;
     m_blend_checked = false;
+    m_clip_program = 0;
+    m_clip_checked = false;
     m_uniforms.reset();
 }
 
@@ -485,6 +547,7 @@ void gTextureShader::setResolution(float width, float height)
         0.0f, 0.0f, -1.0f, 0.0f,
         -1.0f, 1.0f, 0.0f, 1.0f
     };
+    std::copy(ortho, ortho + 16, m_projection);
     glUniformMatrix4fv(m_projection_location, 1, GL_FALSE, ortho);
 }
 
@@ -497,7 +560,99 @@ void gTextureShader::setFramebufferResolution(float width, float height)
         0.0f, 0.0f, -1.0f, 0.0f,
         -1.0f, -1.0f, 0.0f, 1.0f
     };
+    std::copy(ortho, ortho + 16, m_projection);
     glUniformMatrix4fv(m_projection_location, 1, GL_FALSE, ortho);
+}
+
+bool gTextureShader::initClipProgram()
+{
+    if (m_clip_checked)
+        return m_clip_program != 0;
+    m_clip_checked = true;
+    gles::ShaderLocale shaderLocale;
+    if (!shaderLocale.valid()) {
+        eWarning("[gTextureShader] failed to select C numeric locale for clipped copy");
+        return false;
+    }
+#if defined(HAVE_GLES3)
+    const char *vertex = gles::isGLES3() ? vertex_shader_es3 : vertex_shader_es2;
+    const char *fragment = gles::isGLES3() ? clip_fragment_shader_es3 : clip_fragment_shader_es2;
+#else
+    const char *vertex = vertex_shader_es2;
+    const char *fragment = clip_fragment_shader_es2;
+#endif
+    const GLuint vs = compileShader(GL_VERTEX_SHADER, vertex);
+    const GLuint fs = compileShader(GL_FRAGMENT_SHADER, fragment);
+    GLuint program = 0;
+    if (vs && fs) {
+        program = glCreateProgram();
+        if (program) {
+            glAttachShader(program, vs);
+            glAttachShader(program, fs);
+            glBindAttribLocation(program, 0, "pos_uv");
+            glLinkProgram(program);
+            GLint linked = GL_FALSE;
+            glGetProgramiv(program, GL_LINK_STATUS, &linked);
+            if (!linked) {
+                GLchar info[512] = {};
+                glGetProgramInfoLog(program, sizeof(info), nullptr, info);
+                eWarning("[gTextureShader] clipped copy link failed: %s", info);
+                glDeleteProgram(program);
+                program = 0;
+            }
+        }
+    }
+    if (vs)
+        glDeleteShader(vs);
+    if (fs)
+        glDeleteShader(fs);
+    if (!program) {
+        eWarning("[gTextureShader] clipped copy shader unavailable");
+        return false;
+    }
+    m_clip_projection = glGetUniformLocation(program, "u_projection");
+    m_clip_first = glGetUniformLocation(program, "u_first");
+    m_clip_second = glGetUniformLocation(program, "u_second");
+    m_clip_radii = glGetUniformLocation(program, "u_radii");
+    m_clip_texture = glGetUniformLocation(program, "u_texture");
+    if (m_clip_projection < 0 || m_clip_first < 0 || m_clip_second < 0 || m_clip_radii < 0 ||
+        m_clip_texture < 0 || !checkError("clipped copy initialization")) {
+        eWarning("[gTextureShader] clipped copy uniforms unavailable");
+        glDeleteProgram(program);
+        return false;
+    }
+    m_clip_program = program;
+    return true;
+}
+
+bool gTextureShader::drawClippedCopy(const eRect &dest, GLuint texture, float u0, float v0, float u1, float v1,
+    const gRoundedClip &clip)
+{
+    if (!initClipProgram())
+        return false;
+    glUseProgram(m_clip_program);
+    glUniformMatrix4fv(m_clip_projection, 1, GL_FALSE, m_projection);
+    glUniform4f(m_clip_first, clip.first.x(), clip.first.y(), clip.first.width(), clip.first.height());
+    glUniform4f(m_clip_second, clip.second.x(), clip.second.y(), clip.second.width(), clip.second.height());
+    glUniform4f(m_clip_radii, (clip.edges & 1) ? clip.radius : 0.0f, (clip.edges & 2) ? clip.radius : 0.0f,
+        (clip.edges & 4) ? clip.radius : 0.0f, (clip.edges & 8) ? clip.radius : 0.0f);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glUniform1i(m_clip_texture, 0);
+    const float x = dest.x(), y = dest.y(), w = dest.width(), h = dest.height();
+    const float vertices[24] = {
+        x, y, u0, v0, x, y + h, u0, v1, x + w, y, u1, v0,
+        x + w, y, u1, v0, x, y + h, u0, v1, x + w, y + h, u1, v1
+    };
+    bindVAO();
+    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(vertices), vertices);
+    bool success = checkError("upload clipped copy vertices");
+    if (success) {
+        glDrawArrays(GL_TRIANGLES, 0, 6);
+        success = checkError("draw clipped copy");
+    }
+    unbindVAO();
+    return checkError("restore clipped copy vertex state") && success;
 }
 
 bool gTextureShader::drawTexture(float x, float y, float width, float height, GLuint texture_id, float global_alpha, float radius, uint8_t edges, float u0, float v0, float u1, float v1, int alpha_test,

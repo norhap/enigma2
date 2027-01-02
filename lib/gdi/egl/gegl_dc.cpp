@@ -322,37 +322,51 @@ bool gEGLDC::setWindowFade(bool enabled)
 	return true;
 }
 
-void gEGLDC::cancelSelectionMotion()
+bool gEGLDC::cancelSelectionMotion()
 {
 	m_selectionPending = false;
-	m_presenter.discardSelectionBefore();
+	if (!m_presenter.cancelSelectionMotion()) {
+		eWarning("[gEGLDC] could not release selection animation captures");
+		reportTextureFailure();
+		return false;
+	}
+	return true;
 }
 
 // The bar is composed from the retained scene, so it needs a pending GPU batch that holds the
 // frame before the move. The move itself is drawn by the batch that follows.
 void gEGLDC::scheduleSelectionMotion(const gSelectionMotionSpec *spec)
 {
-	cancelSelectionMotion();
-	if (!spec || m_windowFadePending || !m_surfacePresented || !m_textureBatchPending || m_presenter.usingFallback())
+	if (!spec || m_windowFadePending || !m_surfacePresented || !m_textureBatchPending || m_presenter.usingFallback()) {
+		cancelSelectionMotion();
 		return;
+	}
 	gSelectionMotionSpec moved = *spec;
 	moved.from.moveBy(m_current_offset);
 	moved.to.moveBy(m_current_offset);
+	moved.covered.moveBy(m_current_offset);
 	const auto onScreen = [this](const eRect &rect) {
 		return !rect.empty() && rect.left() >= 0 && rect.top() >= 0 &&
 			rect.left() + rect.width() <= m_width && rect.top() + rect.height() <= m_height;
 	};
-	if (!onScreen(moved.from) || !onScreen(moved.to))
+	if (!onScreen(moved.from) || !onScreen(moved.to)) {
+		cancelSelectionMotion();
 		return;
-	if (!m_presenter.captureSelectionBefore())
+	}
+	if ((m_selectionPending || !m_presenter.canRetargetSelection(moved)) && !cancelSelectionMotion())
 		return;
+	if (!m_presenter.captureSelectionBefore()) {
+		cancelSelectionMotion();
+		return;
+	}
 	m_selectionSpec = moved;
 	m_selectionPending = true;
 }
 
 void gEGLDC::scheduleWindowFade(bool showing, const eRect &rect)
 {
-	cancelSelectionMotion();
+	if (!cancelSelectionMotion())
+		return;
 	if (!m_windowFadeEnabled || m_windowFadePending || !m_surfacePresented || m_presenter.usingFallback())
 		return;
 	// The window effect stays on the GPU: the scene before the change is kept now and the
@@ -449,12 +463,80 @@ bool gEGLDC::syncTextureBatch()
 
 bool gEGLDC::syncForExternalAccess()
 {
+	if (m_selectionPending) {
+		if (!cancelSelectionMotion())
+			return false;
+	}
+	else if (m_presenter.selectionActive() && !m_presenter.finishSelectionMotion()) {
+		eWarning("[gEGLDC] selection animation could not present its final frame");
+		if (!cancelSelectionMotion())
+			return false;
+		const bool success = presentNormal(m_textureBatchPending);
+		updatePresentationState(success);
+		if (!success)
+			return false;
+	}
 	m_surfacePresented = false;
 	if (!m_textureBatchPending)
 		return true;
 	if (!onOwnerThread("syncForExternalAccess"))
 		return false;
 	return syncTextureBatch();
+}
+
+unsigned long long gEGLDC::selectionDeadline() const
+{
+	return !islocked() && !m_selectionPending ? m_presenter.selectionDeadline() : 0;
+}
+
+void gEGLDC::advanceSelectionMotion(unsigned long long nowUs)
+{
+	if (!selectionDeadline())
+		return;
+	if (!onOwnerThread("advanceSelectionMotion") || !matchesSurface()) {
+		eWarning("[gEGLDC] cannot advance selection on this surface or thread");
+		cancelSelectionMotion();
+		reportTextureFailure();
+		return;
+	}
+	if (m_presenter.advanceSelectionMotion(nowUs))
+		return;
+	eWarning("[gEGLDC] selection animation failed; presenting the completed scene");
+	if (!cancelSelectionMotion())
+		return;
+	const bool success = presentNormal(m_textureBatchPending);
+	updatePresentationState(success);
+}
+
+bool gEGLDC::presentNormal(bool retainedScene)
+{
+	m_presentationState.store(PresentationState::unavailable);
+	const auto onFailure = [this]() {
+		// The fallback presenter draws the CPU surface after this callback.
+		if (!syncTextureBatch())
+			return false;
+		reportReadiness(false);
+		if (m_suspendOnPresentationFailure)
+			m_presentationFailureSuspended = true;
+		if (m_presentationFailureObserver)
+			m_presentationFailureObserver();
+		return true;
+	};
+	return retainedScene ?
+		m_presenter.presentScene(*m_surface, onFailure, !m_suspendOnPresentationFailure) :
+		m_presenter.present(*m_surface, onFailure, !m_suspendOnPresentationFailure);
+}
+
+void gEGLDC::updatePresentationState(bool success)
+{
+	m_surfacePresented = success;
+	m_presentationState.store(!success ? PresentationState::unavailable :
+		m_presenter.usingFallback() ? PresentationState::fallback : PresentationState::egl);
+	reportReadiness(success && !m_presenter.usingFallback());
+	if (!success) {
+		eWarning("[gEGLDC] presentation failed; drawing suspended pending retry");
+		suspendDrawing();
+	}
 }
 
 bool gEGLDC::supportsListboxAnimations() const
@@ -652,7 +734,8 @@ bool gEGLDC::requestFixedResolution(int width, int height, int bpp)
 		std::memset(next->surface->data, 0, static_cast<size_t>(next->surface->stride) * height);
 		suspendDrawing();
 		m_windowFadePending = m_windowEffectPending = m_surfacePresented = false;
-		cancelSelectionMotion();
+		if (!cancelSelectionMotion())
+			return false;
 		m_presenter.discardWindowBefore();
 		if (!m_presenter.discardFrames())
 			disableWindowFade();
@@ -664,6 +747,7 @@ bool gEGLDC::requestFixedResolution(int width, int height, int bpp)
 			m_presentationFailureSuspended = true;
 			if (m_presentationFailureObserver)
 				m_presentationFailureObserver();
+			return true;
 		}, false);
 		if (presented && !m_presenter.usingFallback()) {
 			m_pixmap = next;
@@ -885,6 +969,17 @@ void gEGLDC::exec(const gOpcode *opcode)
 	default:
 		break;
 	}
+	// The desktop can clear an empty background region before painting a list.
+	// This changes no pixels and must not interrupt a running selection.
+	if (opcode->opcode == gOpcode::clear && m_current_clip.empty()) {
+		discardOpcode(opcode);
+		return;
+	}
+	if (!m_selectionPending && m_presenter.selectionActive() &&
+		(opcode->opcode == gOpcode::flush || !changesOnlyState(*opcode)) && !cancelSelectionMotion()) {
+		discardOpcode(opcode);
+		return;
+	}
 	if (opcode->opcode != gOpcode::flush && !changesOnlyState(*opcode))
 		m_surfacePresented = false;
 	// A blended blit only joins a pending batch. Starting one would upload the
@@ -1058,40 +1153,26 @@ void gEGLDC::exec(const gOpcode *opcode)
 			m_windowFadePending = false;
 			m_presenter.discardWindowBefore();
 		}
-		if (spinnerFlush)
-			cancelSelectionMotion();
+		if (spinnerFlush && !cancelSelectionMotion())
+			return;
 		// The selection bar draws from the retained scene and skips the deferred readback.
 		// If it cannot, the normal present below runs with the same scene.
-		const bool selectionMotion = !spinnerFlush && std::exchange(m_selectionPending, false);
+		const bool selectionPending = std::exchange(m_selectionPending, false);
+		const bool selectionMotion = selectionPending && !spinnerFlush && presentRetainedScene &&
+			!m_presenter.usingFallback();
+		if (selectionPending && !selectionMotion && !cancelSelectionMotion())
+			return;
 		// The window fade is drawn from the CPU surface, so it needs the deferred readback.
 		// The window effect draws from the retained scene and skips it.
 		if (!spinnerFlush && m_windowFadePending && !m_windowEffectPending && !syncTextureBatch())
 			return;
-		bool success = selectionMotion && m_presenter.presentSelectionMotion(m_selectionSpec);
+		bool success = selectionMotion && m_presenter.beginSelectionMotion(m_selectionSpec);
+		if (selectionMotion && !success && !cancelSelectionMotion())
+			return;
 		if (!success && !spinnerFlush)
 			success = presentWindowFade();
-		if (!success) {
-			m_presentationState.store(PresentationState::unavailable);
-			const auto onFailure = [this]() {
-				// The fallback presenter draws the CPU surface after this callback.
-				syncTextureBatch();
-				reportReadiness(false);
-				if (m_suspendOnPresentationFailure)
-					m_presentationFailureSuspended = true;
-				if (m_presentationFailureObserver)
-					m_presentationFailureObserver();
-			};
-			success = presentRetainedScene ?
-				m_presenter.presentScene(*m_surface, onFailure, !m_suspendOnPresentationFailure) :
-				m_presenter.present(*m_surface, onFailure, !m_suspendOnPresentationFailure);
-		}
-		m_surfacePresented = success;
-		m_presentationState.store(!success ? PresentationState::unavailable :
-			m_presenter.usingFallback() ? PresentationState::fallback : PresentationState::egl);
-		reportReadiness(success && !m_presenter.usingFallback());
-		if (!success) {
-			eWarning("[gEGLDC] presentation failed; drawing suspended pending retry");
-			suspendDrawing();
-		}
+		if (!success)
+			success = presentNormal(presentRetainedScene);
+		updatePresentationState(success);
 	}
 }

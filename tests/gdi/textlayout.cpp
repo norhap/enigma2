@@ -47,11 +47,44 @@ int main(int argc, char **argv)
 {
 	static const std::map<std::string, int> directions = {{"left", eTextPara::dirLeft}, {"right", eTextPara::dirRight},
 		{"center", eTextPara::dirCenter}, {"block", eTextPara::dirBlock}, {"bidi", eTextPara::dirBidi}};
-	if (argc != 2)
+	if (argc != 2 && argc != 4)
 		return 2;
 	auto *renderer = new fontRenderClass();
 	renderer->AddFont(argv[1], "Regular", 100);
 	ePtr<gFont> font = new gFont("Regular", 24);
+
+	if (argc == 4)
+	{
+		const std::string mode(argv[2]);
+		if (mode != "primary" && mode != "replacement" && mode != "fallback")
+			return 2;
+		if (renderer->AddFont(argv[3], "Missing", 100).empty() || std::remove(argv[3]))
+			return 2;
+		ePtr<gFont> missing = new gFont("Missing", 24);
+		ePtr<eTextPara> para = new eTextPara(eRect(0, 0, 360, 100));
+		para->setFont(font);
+		if (para->renderString("valid"))
+			return 1;
+		if (mode == "primary")
+		{
+			if (renderer->getLineHeight(*missing) != 0)
+				return 1;
+			para->setFont(missing);
+			if (para->renderString("missing") != -1)
+				return 1;
+			ePtr<gFont> unknown = new gFont("Unregistered", 24);
+			para->setFont(font);
+			para->setFont(unknown);
+			if (para->renderString("unknown") != -1)
+				return 1;
+		}
+		else if (mode == "replacement")
+			eTextPara::setReplacementFont("Missing");
+		else
+			eTextPara::setFallbackFont("Missing");
+		para->setFont(font);
+		return para->renderString("valid") ? 1 : 0;
+	}
 
 	std::string line;
 	while (std::getline(std::cin, line))

@@ -57,6 +57,25 @@ int eWidgetDesktop::movedWidget(eWidget *root)
 	return 0; /* native move ok */
 }
 
+gRegion eWidgetDesktop::selectionWindowsInFront(const eWidget *root, const eRect &area) const
+{
+	if (m_comp_mode != cmImmediate)
+		return gRegion(area);
+	gRegion covered;
+	for (auto i = m_root.begin(); i != m_root.end(); ++i)
+	{
+		if (*i == root)
+			return covered;
+		if (!(i->m_vis & eWidget::wVisShow))
+			continue;
+		const eRect bounds = i->isModal() == 2 ? eRect(ePoint(0, 0), m_screen.m_screen_size) :
+			eRect(i->position(), i->size());
+		if (bounds.intersects(area))
+			covered |= gRegion(bounds & area);
+	}
+	return gRegion(area);
+}
+
 void eWidgetDesktop::calcWidgetClipRegion(eWidget *widget, gRegion &parent_visible, bool parent)
 {
 		/* start with our clip region, clipped with the parent's */

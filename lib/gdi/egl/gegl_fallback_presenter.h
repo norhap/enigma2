@@ -18,7 +18,7 @@ class gEGLFallbackPresenter
 
 	bool onOwnerThread(const char *operation) const;
 	bool presentFallback(const gUnmanagedSurface &surface);
-	bool presentImpl(const gUnmanagedSurface &surface, const std::function<void()> &onEglFailure,
+	bool presentImpl(const gUnmanagedSurface &surface, const std::function<bool()> &onEglFailure,
 		bool fallbackAfterEglFailure, bool retainedScene);
 
 public:
@@ -34,11 +34,11 @@ public:
 	bool getGraphicsInfo(gEGLGraphicsInfo &info) {
 		return m_state == State::egl && m_presenter.getGraphicsInfo(info);
 	}
-	bool present(const gUnmanagedSurface &surface, const std::function<void()> &onEglFailure = {},
+	// The failure callback returns false when the CPU surface cannot safely be used for fallback.
+	bool present(const gUnmanagedSurface &surface, const std::function<bool()> &onEglFailure = {},
 		bool fallbackAfterEglFailure = true);
-	// The CPU surface must be current before presenting a retained scene, so
-	// that a failed EGL presentation can safely hand over to the fallback.
-	bool presentScene(const gUnmanagedSurface &surface, const std::function<void()> &onEglFailure = {},
+	// The callback must synchronize any pending GPU pixels before allowing fallback.
+	bool presentScene(const gUnmanagedSurface &surface, const std::function<bool()> &onEglFailure = {},
 		bool fallbackAfterEglFailure = true);
 	bool resetScene(const gUnmanagedSurface &surface, bool fullOverwrite = false);
 	bool supportsExactBlend();
@@ -56,8 +56,17 @@ public:
 	bool presentWindowEffect(const eRect &source, bool showing, int animation, std::chrono::milliseconds duration);
 	bool discardWindowBefore();
 	bool captureSelectionBefore();
-	bool presentSelectionMotion(const gSelectionMotionSpec &spec);
-	bool discardSelectionBefore();
+	bool beginSelectionMotion(const gSelectionMotionSpec &spec);
+	bool advanceSelectionMotion(unsigned long long nowUs);
+	bool finishSelectionMotion();
+	bool cancelSelectionMotion();
+	bool selectionActive() const { return m_state == State::egl && m_presenter.selectionActive(); }
+	unsigned long long selectionDeadline() const {
+		return m_state == State::egl ? m_presenter.selectionDeadline() : 0;
+	}
+	bool canRetargetSelection(const gSelectionMotionSpec &spec) const {
+		return m_state == State::egl && m_presenter.canRetargetSelection(spec);
+	}
 	// After failed handover, retry with a current surface on the owner thread.
 	bool retryFallback(const gUnmanagedSurface &surface);
 	bool stop();

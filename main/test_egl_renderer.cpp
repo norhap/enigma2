@@ -271,6 +271,15 @@ void testRoundedRect(gEGLRenderer &renderer)
 	assert(glGetError() == GL_NO_ERROR);
 	assert(corner[3] > 0 && corner[3] < 255);
 
+	// Only the configured top-left corner is rounded.
+	glClear(GL_COLOR_BUFFER_BIT);
+	assert(renderer.drawRoundedRect(eRect(8, 8, 4, 4), 2.0f, &solid, 1, true, 1));
+	glReadPixels(8, 15 - 8, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, corner);
+	assert(glGetError() == GL_NO_ERROR && corner[3] > 0 && corner[3] < 255);
+	checkPixel(11, 8, 0, 255, 0, 255);
+	checkPixel(8, 11, 0, 255, 0, 255);
+	checkPixel(11, 11, 0, 255, 0, 255);
+
 	if (!blendEnabled)
 		glDisable(GL_BLEND);
 }
@@ -283,8 +292,10 @@ void testSelectionBar(gEGLRenderer &renderer)
 	// Rows of the after scene are 0xff010203 and of the before scene 0xff040506.
 	std::array<uint32_t, 16> afterPixels;
 	afterPixels.fill(0xff010203);
+	afterPixels[13] = 0xffaabbcc;
 	std::array<uint32_t, 16> beforePixels;
 	beforePixels.fill(0xff040506);
+	beforePixels[1] = 0xff112233;
 	gUnmanagedSurface scene(4, 4, 32);
 	scene.stride = 4 * sizeof(uint32_t);
 	scene.data = afterPixels.data();
@@ -296,38 +307,82 @@ void testSelectionBar(gEGLRenderer &renderer)
 	assert(renderer.resetScene(scene));
 	GLuint before = 0;
 	assert(renderer.captureSceneCopy(before));
+	std::array<uint32_t, 16> targetBeforePixels;
+	targetBeforePixels.fill(0xff102030);
+	scene.data = targetBeforePixels.data();
+	assert(renderer.resetScene(scene));
+	GLuint targetBefore = 0;
+	assert(renderer.captureSceneCopy(targetBefore));
 	assert(renderer.destroyScene());
 
 	gSelectionBarStyle style;
 	style.colors.push_back(gRGB(255, 0, 0, 0));
 	gSelectionBarStyle empty;
+	const gRegion uncovered;
 	const eRect top(0, 0, 4, 1), bottom(0, 3, 4, 1);
 
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
 	glClear(GL_COLOR_BUFFER_BIT);
-	assert(!composeSelectionBar(renderer, style, 0, after, 4, 4, top, bottom, top));
-	assert(!composeSelectionBar(renderer, empty, before, after, 4, 4, top, bottom, top));
-	assert(!composeSelectionBar(renderer, style, before, after, 4, 4, top, bottom, eRect()));
+	assert(!composeSelectionBar(renderer, style, 0, after, 4, 4, top, bottom, top, uncovered));
+	assert(!composeSelectionBar(renderer, empty, before, after, 4, 4, top, bottom, top, uncovered));
+	assert(!composeSelectionBar(renderer, style, before, after, 4, 4, top, bottom, eRect(), uncovered));
+
+	// A fresh back buffer needs the scene outside the moving rows too.
+	assert(composeSelectionBar(renderer, style, before, after, 4, 4,
+		eRect(1, 1, 2, 1), eRect(1, 2, 2, 1), eRect(1, 1, 2, 1), uncovered));
+	checkPixel(0, 0, 0x01, 0x02, 0x03, 0xff);
 
 	// Halfway the bar sits on row 1; the area it left shows the after scene, and the
 	// destination row is the before scene until the bar reaches it.
-	assert(composeSelectionBar(renderer, style, before, after, 4, 4, top, bottom, eRect(0, 1, 4, 1)));
+	assert(composeSelectionBar(renderer, style, before, after, 4, 4, top, bottom, eRect(0, 1, 4, 1), uncovered));
 	checkPixel(0, 0, 0x01, 0x02, 0x03, 0xff);
 	checkPixel(3, 1, 255, 0, 0, 0xff);
 	checkPixel(0, 2, 0x01, 0x02, 0x03, 0xff);
 	checkPixel(0, 3, 0x04, 0x05, 0x06, 0xff);
 
-	// At the end of the move the bar covers the destination row.
+	// A retarget uses the latest unselected destination, not the original snapshot.
+	assert(composeSelectionBar(renderer, style, before, after, 4, 4, top, bottom,
+		eRect(0, 1, 4, 1), uncovered, targetBefore));
+	checkPixel(0, 3, 0x10, 0x20, 0x30, 0xff);
+
+	// Content in the selected rows stays above the moving bar.
 	glClear(GL_COLOR_BUFFER_BIT);
-	assert(composeSelectionBar(renderer, style, before, after, 4, 4, top, bottom, bottom));
+	assert(composeSelectionBar(renderer, style, before, after, 4, 4, top, bottom, top, uncovered));
+	checkPixel(1, 0, 0x11, 0x22, 0x33, 0xff);
+
+	glClear(GL_COLOR_BUFFER_BIT);
+	assert(composeSelectionBar(renderer, style, before, after, 4, 4, top, bottom, bottom, uncovered));
 	checkPixel(0, 0, 0x01, 0x02, 0x03, 0xff);
 	checkPixel(0, 2, 0x01, 0x02, 0x03, 0xff);
-	checkPixel(3, 3, 255, 0, 0, 0xff);
+	checkPixel(1, 3, 0xaa, 0xbb, 0xcc, 0xff);
+
+	// A foreground popup must remain above the bar and destination row.
+	glClear(GL_COLOR_BUFFER_BIT);
+	assert(composeSelectionBar(renderer, style, before, after, 4, 4, top, bottom, eRect(0, 1, 4, 1),
+		gRegion(eRect(1, 1, 1, 3))));
+	checkPixel(1, 1, 0x01, 0x02, 0x03, 0xff);
+	checkPixel(1, 3, 0xaa, 0xbb, 0xcc, 0xff);
+
+	// Selected-row copies respect both the moving bar and row outlines.
+	style.radius = 1.0f;
+	glClear(GL_COLOR_BUFFER_BIT);
+	assert(composeSelectionBar(renderer, style, before, after, 4, 4,
+		eRect(0, 0, 4, 2), eRect(0, 2, 4, 2), eRect(0, 1, 4, 2), uncovered));
+	checkPixel(1, 1, 0x04, 0x05, 0x06, 0xff);
+	uint8_t rounded[4] = {};
+	glReadPixels(0, 15 - 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, rounded);
+	assert(glGetError() == GL_NO_ERROR && rounded[0] > 4 && rounded[0] < 255);
+	style.edges = 1;
+	glClear(GL_COLOR_BUFFER_BIT);
+	assert(composeSelectionBar(renderer, style, before, after, 4, 4,
+		eRect(0, 0, 4, 2), eRect(0, 2, 4, 2), eRect(0, 1, 4, 2), uncovered));
+	checkPixel(3, 1, 0x04, 0x05, 0x06, 0xff);
 
 	renderer.releaseSceneCopy(before);
 	renderer.releaseSceneCopy(after);
-	assert(before == 0 && after == 0);
+	renderer.releaseSceneCopy(targetBefore);
+	assert(before == 0 && after == 0 && targetBefore == 0);
 	if (blendEnabled)
 		glEnable(GL_BLEND);
 	else

@@ -43,6 +43,7 @@ public:
 	int movedWidget(eWidget *root);
 
 	void recalcClipRegions(eWidget *root);
+	gRegion selectionWindowsInFront(const eWidget *root, const eRect &area) const;
 
 	void invalidateWidgetLayer(const gRegion &region, const eWidget *widget, int layer);
 	void invalidateWidget(const gRegion &region, const eWidget *widget, int layer = -1);

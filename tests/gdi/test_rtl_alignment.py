@@ -50,6 +50,14 @@ class TestRtlAlignment(unittest.TestCase):
         self.assertTrue(drawn, "the word is not drawn")
         return min(box[0] for box in drawn), max(box[1] for box in drawn)
 
+    def test_font_file_disappears_after_registration(self):
+        font = os.path.join(_FONTS, "DejaVuSans.ttf")
+        for role in ("primary", "replacement", "fallback"):
+            with self.subTest(role=role), tempfile.TemporaryDirectory() as directory:
+                missing = os.path.join(directory, "missing.ttf")
+                shutil.copyfile(font, missing)
+                subprocess.run([self.driver, font, role, missing], check=True, capture_output=True)
+
     def assertAtRightEdge(self, span, x, width):
         self.assertGreaterEqual(span[0], x - TOLERANCE)
         self.assertAlmostEqual(span[1], x + width, delta=TOLERANCE)

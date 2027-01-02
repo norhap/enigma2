@@ -8,6 +8,7 @@
 #include <lib/base/init.h>
 #include <lib/base/init_num.h>
 #include <lib/base/esimpleconfig.h>
+#include <lib/gdi/ganimation.h>
 #include <lib/gdi/egl/gselectionmotion.h>
 #ifdef ENABLE_GLES_SHADERS
 #include <lib/gdi/egl/gegl_dc.h>
@@ -55,6 +56,25 @@ bool synchronizeEGLContexts()
 		return true;
 	gEGLDC *context = findEGLDC(main.operator->());
 	return !context || context->syncForExternalAccess();
+}
+
+unsigned long long selectionDeadline()
+{
+	ePtr<gMainDC> main;
+	if (gMainDC::getInstance(main) != 0)
+		return 0;
+	gEGLDC *context = findEGLDC(main.operator->());
+	return context ? context->selectionDeadline() : 0;
+}
+
+void advanceSelection(unsigned long long nowUs)
+{
+	ePtr<gMainDC> main;
+	if (gMainDC::getInstance(main) != 0)
+		return;
+	gEGLDC *context = findEGLDC(main.operator->());
+	if (context)
+		context->advanceSelectionMotion(nowUs);
 }
 
 }
@@ -323,29 +343,44 @@ void *gRC::thread()
 #ifndef SYNC_PAINT
 			while (rp == wp)
 			{
+#ifdef ENABLE_GLES_SHADERS
+				const unsigned long long frameDeadline = selectionDeadline();
+				const unsigned long long nowUs = frameDeadline ? gAnimationNowUs() : 0;
+				if (frameDeadline && nowUs >= frameDeadline)
+				{
+					pthread_mutex_unlock(&mutex);
+					advanceSelection(nowUs);
+					pthread_mutex_lock(&mutex);
+					continue;
+				}
+#endif
 
 				/* when the main thread is non-idle for a too long time without any display output,
 				   we want to display a spinner. */
 				struct timespec timeout = {};
 				clock_gettime(CLOCK_REALTIME, &timeout);
-
-				if (m_spinner_enabled)
+				unsigned long long waitUs = m_spinner_enabled ? 100000ULL : 2000000ULL;
+#ifdef ENABLE_GLES_SHADERS
+				const bool frameFirst = frameDeadline && frameDeadline - nowUs < waitUs;
+				if (frameFirst)
+					waitUs = frameDeadline - nowUs;
+#endif
+				timeout.tv_sec += static_cast<time_t>(waitUs / 1000000ULL);
+				timeout.tv_nsec += static_cast<long>((waitUs % 1000000ULL) * 1000ULL);
+				if (timeout.tv_nsec >= 1000000000L)
 				{
-					timeout.tv_nsec += 100 * 1000 * 1000;
-					/* yes, this is required. */
-					if (timeout.tv_nsec > 1000 * 1000 * 1000)
-					{
-						timeout.tv_nsec -= 1000 * 1000 * 1000;
-						timeout.tv_sec++;
-					}
+					timeout.tv_nsec -= 1000000000L;
+					++timeout.tv_sec;
 				}
-				else
-					timeout.tv_sec += 2;
 
 				int idle = 1;
 
 				if (pthread_cond_timedwait(&cond, &mutex, &timeout) == ETIMEDOUT)
 				{
+#ifdef ENABLE_GLES_SHADERS
+					if (frameFirst)
+						continue;
+#endif
 					if (eApp && !eApp->isIdle())
 					{
 						int idle_count = eApp->idleCount();

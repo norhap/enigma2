@@ -5,7 +5,8 @@
 #include <cmath>
 
 bool composeSelectionBar(gEGLRenderer &renderer, const gSelectionBarStyle &style, GLuint before, GLuint after,
-	int width, int height, const eRect &from, const eRect &to, const eRect &moving)
+	int width, int height, const eRect &from, const eRect &to, const eRect &moving, const gRegion &covered,
+	GLuint beforeTarget)
 {
 	if (!before || !after || width <= 0 || height <= 0 || style.colors.empty() || style.colors.size() > 16 ||
 		moving.empty())
@@ -18,12 +19,32 @@ bool composeSelectionBar(gEGLRenderer &renderer, const gSelectionBarStyle &style
 		const eRect area = rect & screen;
 		return area.empty() || renderer.drawRetainedRect(texture, width, height, area, area, 1.0f);
 	};
-	// Copies are drawn first so the bar, drawn last, stays visible over them.
-	if (!copy(after, from | to) || !copy(before, to) || !copy(before, moving & from) || !copy(after, moving & to))
+	if (!copy(after, screen) || !copy(beforeTarget ? beforeTarget : before, to))
 		return false;
 
-	return renderer.drawRoundedRect(moving, style.radius, style.colors.data(), static_cast<int>(style.colors.size()),
-		style.vertical);
+	if (!renderer.drawRoundedRect(moving, style.radius, style.colors.data(), static_cast<int>(style.colors.size()),
+		style.vertical, style.edges))
+		return false;
+
+	// Restore the selected rows over the bar so their text and icons remain visible.
+	glDisable(GL_BLEND);
+	const auto copyRow = [&](GLuint texture, const eRect &row) {
+		const eRect area = moving & row & screen;
+		if (area.empty())
+			return true;
+		if (style.radius > 0.0f && style.edges) {
+			const gRoundedClip clip{moving, row, style.radius, style.edges};
+			return renderer.drawClippedRetainedRect(texture, width, height, area, clip);
+		}
+		return copy(texture, area);
+	};
+	if (!copyRow(before, from) || !copyRow(after, to))
+		return false;
+	for (const eRect &rect : covered.rects) {
+		if (!copy(after, rect & (moving | to)))
+			return false;
+	}
+	return true;
 }
 
 bool windowEffectRect(const eRect &source, float progress, int screen_w, int screen_h, int animation,

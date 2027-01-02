@@ -28,7 +28,7 @@ static const char *fragment_shader_es2 = R"(#version 100
     varying vec2 v_pos;
 
     uniform vec4 u_rect;      // x, y, width, height in screen pixels
-    uniform float u_radius;   // already clamped to half the smaller side
+    uniform vec4 u_radii;     // top left, top right, bottom left, bottom right
     uniform int u_vertical;   // 1: gradient runs top to bottom
     uniform int u_count;      // number of evenly spaced stops
     uniform vec4 u_colors[16];
@@ -42,7 +42,11 @@ static const char *fragment_shader_es2 = R"(#version 100
 
     void main() {
         vec2 local = v_pos - u_rect.xy;
-        float coverage = roundedCoverage(local, u_rect.zw, u_radius);
+        vec2 half_size = u_rect.zw * 0.5;
+        float radius = local.x < half_size.x
+            ? (local.y < half_size.y ? u_radii.x : u_radii.z)
+            : (local.y < half_size.y ? u_radii.y : u_radii.w);
+        float coverage = roundedCoverage(local, u_rect.zw, radius);
         if (coverage <= 0.0)
             discard;
 
@@ -132,11 +136,11 @@ bool gAdvancedShader::init()
 
 	m_projection_location = glGetUniformLocation(m_program_id, "u_projection");
 	m_rect_location = glGetUniformLocation(m_program_id, "u_rect");
-	m_radius_location = glGetUniformLocation(m_program_id, "u_radius");
+	m_radii_location = glGetUniformLocation(m_program_id, "u_radii");
 	m_vertical_location = glGetUniformLocation(m_program_id, "u_vertical");
 	m_count_location = glGetUniformLocation(m_program_id, "u_count");
 	m_colors_location = glGetUniformLocation(m_program_id, "u_colors");
-	if (m_projection_location < 0 || m_rect_location < 0 || m_radius_location < 0 ||
+	if (m_projection_location < 0 || m_rect_location < 0 || m_radii_location < 0 ||
 		m_vertical_location < 0 || m_count_location < 0 || m_colors_location < 0) {
 		eWarning("[gAdvancedShader] missing uniforms");
 		release();
@@ -189,7 +193,7 @@ void gAdvancedShader::setResolution(float width, float height)
 }
 
 bool gAdvancedShader::drawRoundedRect(float x, float y, float width, float height, float radius,
-	const gRGB *colors, int count, bool vertical)
+	const gRGB *colors, int count, bool vertical, uint8_t edges)
 {
 	if (!m_program_id || !m_vbo || !colors || count < 1 || count > 16 ||
 		!std::isfinite(x) || !std::isfinite(y) || !(width > 0.0f) || !(height > 0.0f) ||
@@ -215,7 +219,8 @@ bool gAdvancedShader::drawRoundedRect(float x, float y, float width, float heigh
 	glEnable(GL_BLEND);
 	glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 	glUniform4f(m_rect_location, x, y, width, height);
-	glUniform1f(m_radius_location, clampedRadius);
+	glUniform4f(m_radii_location, (edges & 1) ? clampedRadius : 0.0f, (edges & 2) ? clampedRadius : 0.0f,
+		(edges & 4) ? clampedRadius : 0.0f, (edges & 8) ? clampedRadius : 0.0f);
 	glUniform1i(m_vertical_location, vertical ? 1 : 0);
 	glUniform1i(m_count_location, count);
 	glUniform4fv(m_colors_location, count, colorValues);

@@ -16,7 +16,7 @@ class gAdvancedShader {
 	GLuint m_vbo = 0;
 	GLint m_projection_location = -1;
 	GLint m_rect_location = -1;
-	GLint m_radius_location = -1;
+	GLint m_radii_location = -1;
 	GLint m_vertical_location = -1;
 	GLint m_count_location = -1;
 	GLint m_colors_location = -1;
@@ -35,5 +35,5 @@ public:
 	void setResolution(float width, float height);
 	// Returns false for invalid input or a GL error. Colours must hold count entries, 1 <= count <= 16.
 	bool drawRoundedRect(float x, float y, float width, float height, float radius,
-		const gRGB *colors, int count, bool vertical);
+		const gRGB *colors, int count, bool vertical, uint8_t edges = 15);
 };
