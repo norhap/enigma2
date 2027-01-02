@@ -206,8 +206,11 @@ void fontRenderClass::ClearFonts()
 }
 
 // Paragraphs keep wrappers, and wrappers keep their registration, past a skin change.
+// Cached wrappers are dropped here so only paragraphs still using them keep the registration alive.
 void fontRenderClass::retireLocked(fontListEntry *entry)
 {
+	for (auto &slot : entry->fonts)
+		slot.font = 0;
 	retiredFonts.push_back(entry);
 }
 
@@ -323,7 +326,7 @@ fontRenderClass::~fontRenderClass()
 	{
 		fontListEntry *f=font;
 		font=font->next;
-		retiredFonts.push_back(f);
+		retireLocked(f);
 	}
 	// Registrations that wrappers still use stay allocated for them.
 	releaseRetiredLocked();
@@ -332,7 +335,7 @@ fontRenderClass::~fontRenderClass()
 //	FT_Done_FreeType(library);
 }
 
-int fontRenderClass::getFont(ePtr<Font> &font, const std::string &face, int size, int tabwidth)
+int fontRenderClass::getFont(ePtr<Font> &font, const std::string &face, int size, int tabwidth, int pointWidth, FontRole role)
 {
 	singleLock s(ftlock);
 	releaseRetiredLocked();
@@ -343,7 +346,25 @@ int fontRenderClass::getFont(ePtr<Font> &font, const std::string &face, int size
 		font = 0;
 		return -1;
 	}
-	font = new Font(this, id, size * ((fontListEntry*)id)->scale / 100, tabwidth, renderflags);
+	auto *entry = static_cast<fontListEntry *>(id);
+	int faceSize = size * entry->scale / 100;
+	int width = pointWidth > 0 ? pointWidth : faceSize;
+	for (auto &slot : entry->fonts)
+	{
+		if (slot.font && slot.role == role && slot.size == faceSize && slot.width == width && slot.tabwidth == tabwidth)
+		{
+			font = slot.font;
+			return 0;
+		}
+	}
+	font = new Font(this, id, width, faceSize, tabwidth, renderflags);
+	auto &slot = entry->fonts[entry->nextFont];
+	entry->nextFont = (entry->nextFont + 1) % entry->fonts.size();
+	slot.font = font;
+	slot.role = role;
+	slot.size = faceSize;
+	slot.width = width;
+	slot.tabwidth = tabwidth;
 	return 0;
 }
 
@@ -404,22 +425,22 @@ hb_font_t *Font::getShapingFont(FT_Face face)
 	return entry->shapingFont;
 }
 
-Font::Font(fontRenderClass *render, FTC_FaceID faceid, int isize, int tw, int renderflags): tabwidth(tw)
+Font::Font(fontRenderClass *render, FTC_FaceID faceid, int iwidth, int iheight, int tw, int renderflags): tabwidth(tw)
 {
 	renderer=render;
 	// Keeps the registration alive while this wrapper exists; see releaseRetiredLocked().
 	static_cast<fontRenderClass::fontListEntry *>(faceid)->wrappers.fetch_add(1);
 	font.face_id = faceid;
-	font.width = isize;
-	font.height = isize;
+	font.width = iwidth;
+	font.height = iheight;
 	font.flags = renderflags;
 	scaler.face_id = faceid;
-	scaler.width = isize;
-	scaler.height = isize;
+	scaler.width = iwidth;
+	scaler.height = iheight;
 	scaler.pixel = 1;
-	height=isize;
+	height=iheight;
 	if (tabwidth==-1)
-		tabwidth=8*isize;
+		tabwidth=8*iheight;
 //	font.image_type |= ftc_image_flag_autohinted;
 }
 
@@ -711,16 +732,13 @@ eTextPara::~eTextPara()
 void eTextPara::setFont(const gFont *font, int tabwidth)
 {
 	ePtr<Font> fnt, replacement, fallback;
-	fontRenderClass::getInstance()->getFont(fnt, font->family.c_str(), font->pointSize, tabwidth);
+	// Width is passed in, not set on the shared wrapper afterwards, so cached wrappers stay unchanged.
+	int pointWidth = (font->pointWidth > 0 && font->pointWidth < font->pointSize) ? font->pointWidth : 0;
+	fontRenderClass::getInstance()->getFont(fnt, font->family.c_str(), font->pointSize, tabwidth, pointWidth, fontRenderClass::FontRole::Primary);
 	if (!fnt)
 		eWarning("[eTextPara] Font '%s' is missing!", font->family.c_str());
-	else if (font->pointWidth > 0 && font->pointWidth < font->pointSize)
-	{
-		fnt->scaler.width = font->pointWidth;
-		fnt->font.width   = font->pointWidth;
-	}
-	fontRenderClass::getInstance()->getFont(replacement, replacement_facename.c_str(), font->pointSize, tabwidth);
-	fontRenderClass::getInstance()->getFont(fallback, fallback_facename.c_str(), font->pointSize, tabwidth);
+	fontRenderClass::getInstance()->getFont(replacement, replacement_facename.c_str(), font->pointSize, tabwidth, 0, fontRenderClass::FontRole::Replacement);
+	fontRenderClass::getInstance()->getFont(fallback, fallback_facename.c_str(), font->pointSize, tabwidth, 0, fontRenderClass::FontRole::Fallback);
 	setFont(fnt, replacement, fallback);
 
 	cachedLineHeight = 0;
