@@ -55,6 +55,8 @@ class gEGLRenderer
 	bool copySceneTexture(GLuint &texture);
 	// Copies a rectangle of the scene in the same orientation as copySceneTexture.
 	bool copySceneRegion(int x, int y, int width, int height, GLuint &texture);
+	// Copies the current scene as a frame of a transition; texture is 0 on failure.
+	bool copySceneFrame(GLuint &texture);
 
 public:
 	gEGLRenderer() = default;
@@ -127,6 +129,8 @@ public:
 	// atlas pixmap is uploaded in full. Does not draw anything.
 	bool syncGlyphAtlas();
 	bool prepareTransition(const gUnmanagedSurface &surface);
+	// The same, with a copy of the retained scene as the end of the transition.
+	bool prepareSceneTransition();
 	// Mix both frames into straight alpha; the caller must disable blending.
 	// A progress of 1 draws only the new frame, exactly like drawSurface.
 	bool drawTransition(float x, float y, float width, float height, float progress);

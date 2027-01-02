@@ -46,12 +46,15 @@ public:
 		bool alphaTest = false, gEGLBlendMode blend = gEGLBlendMode::none);
 	bool drawGlyph(const gUnmanagedSurface &glyph, int x, int y, const uint32_t *lut, const gRegion &clip);
 	bool readScene(gUnmanagedSurface &surface, const gRegion &clip);
+	// Copies the region from the CPU surface into the retained scene.
+	bool updateScene(const gUnmanagedSurface &surface, const gRegion &clip);
 	bool fillScene(const gRegion &clip, const gRGB &color);
 	bool fillSurface(gUnmanagedSurface &surface, const gRegion &clip, const gRGB &color);
 	// A failed fade does not start a handover; call present() afterwards.
 	bool captureFrame(const gUnmanagedSurface &surface);
 	bool captureSceneFrame(const gUnmanagedSurface &surface);
 	bool presentFade(const gUnmanagedSurface &surface, std::chrono::milliseconds duration);
+	bool presentSceneFade(std::chrono::milliseconds duration);
 	bool discardFrames();
 	bool captureWindowBefore();
 	bool presentWindowEffect(const eRect &source, bool showing, int animation, std::chrono::milliseconds duration);

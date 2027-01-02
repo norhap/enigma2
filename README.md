@@ -27,15 +27,17 @@ and tested as described below, but nothing in this repository starts it. The
 removed tools and their design notes remain in the history up to `daa270e6a`.
 
 When explicitly enabled with `E2EGL_GPU_FILL=1`, solid fills and clears use
-GLES and immediately read back changed pixels into the CPU pixmap. Other
-drawing and the final full-surface presentation remain CPU-based. Readback may
-be slow; a failed GLES fill is logged and disables this path in favor of CPU
-drawing.
+GLES. With `E2EGL_TEXTURE_SCENE=1` they are drawn into the retained scene
+described below; otherwise the changed pixels are read back into the CPU pixmap
+immediately, which may be slow. A failed GLES fill is logged and disables this
+path in favor of CPU drawing.
 In direct mode, showing or hiding a window cross-fades the whole screen from
 the previous frame to the new one for about 200 ms. Set `E2EGL_WINDOW_FADE=0`
 to disable it. It needs none of the options below. The previous frame is
 uploaded only when a window changes and is released after the fade; other
-presentations are unchanged. The fade ends with the exact new frame. It blocks
+presentations are unchanged. While a retained batch is pending, both frames are
+copies of the retained scene instead, with no upload or readback. The fade ends
+with the exact new frame. It blocks
 the render thread while it runs. If it fails, it is logged once and disabled,
 and presentation continues without it. Dialogs that turn animation off, such as
 volume and picture-in-picture, do not fade. The normal framebuffer does not use
@@ -53,8 +55,8 @@ this option enabled, but their cause is unconfirmed; copying the scene may also 
 This option does not prove a speedup and is not needed for the window fade.
 With either blending option, a blended blit only joins a GLES batch that an
 opaque or alpha-tested blit has already started; otherwise the CPU draws it.
-Each new batch uploads the whole surface and is read back before the next CPU
-operation, so letting blended blits start batches multiplied those transfers.
+Each new batch uploads the whole surface, so letting blended blits start
+batches multiplied those transfers.
 This reduces them by construction; the effect on the receiver has not been measured.
 Alternatively, `E2EGL_STANDARD_BLEND=1` enables experimental standard GLES
 alpha blending for eligible unscaled blits, similar to openATV. It avoids the
@@ -65,9 +67,13 @@ avoid repeated uploads. It is off by default and cannot be combined with `E2EGL_
 It still requires `E2EGL_TEXTURE_SCENE=1` and has not been validated on the
 receiver. Neither option changes the framebuffer renderer.
 Texture blits are drawn to a retained GLES scene. Changed regions are read back to
-the CPU surface lazily: a retained frame presentation keeps them on the GPU, and
-they are synchronized before software drawing, a window fade snapshot, a
-render-thread callback, external access, the EGL fallback presenter, resize or
+the CPU surface lazily: a retained frame presentation keeps them on the GPU.
+Software drawing with a known area stays in the batch. Only the pending pixels
+inside its clip are read back, and none for fills and clears, which replace
+them; that area is uploaded to the scene again before the next GLES draw or
+presentation. The whole batch is still synchronized before a render-thread
+callback, external access, the spinner, drawing that may read outside its clip,
+the EGL fallback presenter, resize or
 shutdown. Nearby dirty rectangles can share one readback when the
 extra area is at most 25% of the dirty bytes and 1 MiB; only dirty pixels are
 copied into the CPU surface. State-only commands can run between texture blits without
@@ -78,7 +84,8 @@ full-screen blit overwrites an existing scene; it is not yet a full GPU renderer
 and may not improve performance. When its dimensions are unchanged, the scene
 texture and framebuffer are reused for the next full CPU upload. This option is disabled by default. Direct
 access to pixmap memory is not intercepted; callers must serialize CPU access
-with the render thread. Compatibility with all external plugins is unverified.
+with the render thread, and pixels written that way while a batch is pending are
+not presented. Compatibility with all external plugins is unverified.
 For diagnostics, `E2EGL_TRAFFIC_STATS=1` logs transfer counters at the next flush
 after at least five seconds. Each report covers the activity since the previous
 report, including texture and glyph-atlas uploads, scene readbacks and GPU copies.

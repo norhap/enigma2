@@ -55,6 +55,8 @@ class gEGLPresenter
 	bool prepareSceneOperation(const char *operation);
 	bool uploadSelectionWindow(const gSelectionWindow &window, const eRect &path, gSelectionBarTextures &textures);
 	void releaseSelectionTextures();
+	// Runs the fade loop once the transition frames are ready, then discards them.
+	bool runFade(bool prepared, std::chrono::milliseconds duration);
 
 public:
 	gEGLPresenter() = default;
@@ -94,6 +96,9 @@ public:
 	bool captureFrame(const gUnmanagedSurface &surface);
 	bool captureSceneFrame(const gUnmanagedSurface &surface);
 	bool presentFade(const gUnmanagedSurface &surface, std::chrono::milliseconds duration);
+	// The same fade, ending on the retained scene instead of a CPU surface.
+	// The scene must hold the new frame.
+	bool presentSceneFade(std::chrono::milliseconds duration);
 	bool discardFrames();
 	// Window effect from the retained scene only: captureWindowBefore keeps the scene
 	// before the window changed, then presentWindowEffect animates the source rectangle

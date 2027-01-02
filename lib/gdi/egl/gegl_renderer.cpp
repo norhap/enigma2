@@ -906,7 +906,7 @@ bool gEGLRenderer::captureSceneFrame(const gUnmanagedSurface &surface)
 		surface.y != m_sceneHeight || !discardFrames())
 		return false;
 	GLuint texture = 0;
-	if (!copySceneTexture(texture))
+	if (!copySceneFrame(texture))
 		return false;
 	m_previousFrame = texture;
 	return true;
@@ -930,6 +930,38 @@ bool gEGLRenderer::prepareTransition(const gUnmanagedSurface &surface)
 		return false;
 	m_nextFrame = uploadSurfaceTexture(surface);
 	return m_nextFrame != 0;
+}
+
+// Transition frames fill the screen like an uploaded surface, so they are filtered like one.
+bool gEGLRenderer::copySceneFrame(GLuint &texture)
+{
+	if (!copySceneTexture(texture))
+		return false;
+	GLint previousTexture = 0;
+	glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture);
+	glBindTexture(GL_TEXTURE_2D, texture);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glBindTexture(GL_TEXTURE_2D, previousTexture);
+	const GLenum error = glGetError();
+	if (error != GL_NO_ERROR) {
+		eWarning("[gEGLRenderer] cannot prepare the scene frame: 0x%x", error);
+		glDeleteTextures(1, &texture);
+		texture = 0;
+		return false;
+	}
+	return true;
+}
+
+bool gEGLRenderer::prepareSceneTransition()
+{
+	if (!currentContext("prepareSceneTransition") || !m_previousFrame || m_nextFrame)
+		return false;
+	GLuint texture = 0;
+	if (!copySceneFrame(texture))
+		return false;
+	m_nextFrame = texture;
+	return true;
 }
 
 bool gEGLRenderer::drawTransition(float x, float y, float width, float height, float progress)
