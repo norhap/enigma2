@@ -84,13 +84,13 @@ struct gOpcode
 		setCompositing,
 		sendShow,
 		sendHide,
-		sendListboxSelection,
 		invoke,
 #ifdef USE_LIBVUGLES2
 		sendShowItem,
 		setFlush,
 		setView,
 #endif
+		sendListboxSelection,
 	} opcode;
 
 	gDC *dc;
