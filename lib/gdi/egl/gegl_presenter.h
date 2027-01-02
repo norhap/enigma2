@@ -75,8 +75,9 @@ public:
 	// Other scene pixels are not authoritative; the CPU surface remains the source
 	// for presentation and may be changed by software between calls.
 	bool fillSurface(gUnmanagedSurface &surface, const gRegion &clip, const gRGB &color);
-	// Scene operations are render-thread only. The caller must synchronize CPU
-	// reads and writes explicitly and retain its CPU copy if recovery is needed.
+	// Draw into the retained scene only. The CPU surface is stale until readScene.
+	// The caller must synchronize CPU reads and writes explicitly and retain its CPU copy if recovery is needed.
+	bool fillScene(const gRegion &clip, const gRGB &color);
 	bool resetScene(const gUnmanagedSurface &surface, bool fullOverwrite = false);
 	bool updateScene(const gUnmanagedSurface &surface, const gRegion &clip);
 	bool supportsExactBlend();

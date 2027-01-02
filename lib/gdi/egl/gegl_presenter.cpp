@@ -453,6 +453,11 @@ bool gEGLPresenter::fillSurface(gUnmanagedSurface &surface, const gRegion &clip,
 	return m_renderer.fillScene(clip, color) && m_renderer.readScene(surface, clip);
 }
 
+bool gEGLPresenter::fillScene(const gRegion &clip, const gRGB &color)
+{
+	return prepareSceneOperation("fillScene") && m_renderer.fillScene(clip, color);
+}
+
 bool gEGLPresenter::stop()
 {
 	if (!m_active)

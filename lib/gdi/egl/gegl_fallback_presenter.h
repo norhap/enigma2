@@ -46,6 +46,7 @@ public:
 		bool alphaTest = false, gEGLBlendMode blend = gEGLBlendMode::none);
 	bool drawGlyph(const gUnmanagedSurface &glyph, int x, int y, const uint32_t *lut, const gRegion &clip);
 	bool readScene(gUnmanagedSurface &surface, const gRegion &clip);
+	bool fillScene(const gRegion &clip, const gRGB &color);
 	bool fillSurface(gUnmanagedSurface &surface, const gRegion &clip, const gRGB &color);
 	// A failed fade does not start a handover; call present() afterwards.
 	bool captureFrame(const gUnmanagedSurface &surface);
