@@ -1559,7 +1559,14 @@ void testSelectionRenderDispatch(gRC &rc)
 	painter.sendListboxSelection(&first);
 	painter.blit(source, ePoint(0, 4));
 	painter.flush();
-	rc.invoke([&]() { assert(!dc->selectionDeadline()); });
+	std::promise<void> disabledSeen;
+	auto disabledFuture = disabledSeen.get_future();
+	ePtr<SelectionProbeDC> disabledProbe = new SelectionProbeDC([&]() {
+		assert(!dc->selectionDeadline());
+		disabledSeen.set_value();
+	});
+	submitProbe(disabledProbe);
+	disabledFuture.wait();
 
 	gSelectionMotion::setListboxMode(1);
 	std::promise<void> activeSeen, releaseActive;
@@ -1583,7 +1590,13 @@ void testSelectionRenderDispatch(gRC &rc)
 	completed = false;
 	const auto disableLimit = std::chrono::steady_clock::now() + std::chrono::seconds(3);
 	while (!completed && std::chrono::steady_clock::now() < disableLimit) {
-		rc.invoke([&]() { completed = !dc->selectionDeadline(); });
+		std::promise<bool> result;
+		auto future = result.get_future();
+		ePtr<SelectionProbeDC> completionProbe = new SelectionProbeDC([&]() {
+			result.set_value(!dc->selectionDeadline());
+		});
+		submitProbe(completionProbe);
+		completed = future.get();
 		if (!completed)
 			std::this_thread::sleep_for(std::chrono::milliseconds(20));
 	}
