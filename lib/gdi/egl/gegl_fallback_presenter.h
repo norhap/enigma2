@@ -57,7 +57,8 @@ public:
 	bool discardWindowBefore();
 	bool captureSelectionBefore();
 	bool presentSelectionMotion(const gSelectionMotionSpec &spec);
-	bool discardSelectionBefore();, retry with a current surface on the owner thread.
+	bool discardSelectionBefore();
+	// After failed handover, retry with a current surface on the owner thread.
 	bool retryFallback(const gUnmanagedSurface &surface);
 	bool stop();
 	bool usingFallback() const { return m_state == State::fallback; }
