@@ -2,13 +2,17 @@
 #include <lib/gdi/fb.h>
 #include <lib/gdi/grc.h>
 #include <lib/gdi/accel.h>
+#include <lib/actions/action.h>
+#include <lib/gui/elistbox.h>
 #include <lib/gui/ewidget.h>
 #include <lib/gui/ewidgetdesktop.h>
+#include <lib/gui/ewindowstyle.h>
 #ifdef ENABLE_GLES_SHADERS
 #include <lib/gdi/egl/gegl_trial_channel.h>
 #endif
 
 #include <atomic>
+#include <algorithm>
 #include <cassert>
 #include <chrono>
 #include <cstddef>
@@ -63,6 +67,98 @@ public:
 		delete opcode->parm.renderText;
 	}
 };
+
+class SelectionTestContent : public iListboxContent
+{
+	DECLARE_REF(SelectionTestContent);
+	int m_cursor = 0;
+	int m_saved = 0;
+	int m_line = 0;
+
+public:
+	void cursorHome() override { m_cursor = 0; }
+	void cursorEnd() override { m_cursor = size(); }
+	int cursorMove(int count) override { return cursorSet(m_cursor + count); }
+	int cursorValid() override { return m_cursor < size(); }
+	int cursorSet(int index) override { m_cursor = std::max(0, std::min(index, size())); return 0; }
+	int cursorGet() override { return m_cursor; }
+	void cursorSave() override { m_saved = m_cursor; }
+	void cursorRestore() override { m_cursor = m_saved; }
+	void cursorSaveLine(int line) override { m_line = line; }
+	int cursorRestoreLine() override { return m_line; }
+	int size() override { return 4; }
+	void setSize(const eSize &) override {}
+	void paint(gPainter &, eWindowStyle &, const ePoint &, int) override {}
+	int getItemHeight() override { return 10; }
+};
+
+DEFINE_REF(SelectionTestContent);
+
+class SelectionRecordingDC : public gDC
+{
+public:
+	int cancels = 0;
+	int moves = 0;
+
+	bool supportsListboxAnimations() const override { return true; }
+	void exec(const gOpcode *opcode) override
+	{
+		if (opcode->opcode == gOpcode::sendListboxSelection)
+		{
+			if (opcode->parm.setListboxSelection)
+				++moves;
+			else
+				++cancels;
+		}
+		discardOpcode(opcode);
+	}
+};
+
+void testSelectionPixmapMotion(gRC &rc)
+{
+	ePtr<eActionMap> actionMap;
+	if (eActionMap::getInstance(actionMap))
+		actionMap = new eActionMap;
+	gAccel accel;
+	eWidget root(nullptr);
+	eListbox list(&root);
+	list.setScrollbarMode(eListbox::showNever);
+	list.resize(eSize(40, 40));
+	ePtr<SelectionTestContent> content = new SelectionTestContent;
+	list.setContent(content);
+	list.m_selection_motion_cancel = false;
+	list.m_key_move = true;
+	list.moveSelection(eListbox::moveDown);
+	assert(list.m_selection_motion_pending);
+
+	ePtr<gPixmap> pixmap = new gPixmap(eSize(4, 4), 32, gPixmap::accelNever);
+	list.setSelectionPixmap(pixmap);
+	assert(!list.m_selection_motion_pending && list.m_selection_motion_cancel);
+	list.m_selection_motion_cancel = false;
+	list.setSelectionPixmap(pixmap);
+	assert(!list.m_selection_motion_cancel);
+	list.moveSelection(eListbox::moveDown);
+	assert(!list.m_selection_motion_pending && list.m_selection_motion_cancel);
+
+	ePtr<gPixmap> none;
+	list.setSelectionPixmap(none);
+	list.m_selection_motion_cancel = false;
+	list.moveSelection(eListbox::moveUp);
+	assert(list.m_selection_motion_pending && !list.m_selection_motion_cancel);
+
+	list.getLocalStyle()->m_selection = pixmap;
+	list.setStyle(new eWindowStyleSimple);
+	list.setTransparent(1);
+	ePtr<SelectionRecordingDC> dc = new SelectionRecordingDC;
+	gRegion region(eRect(0, 0, 40, 40));
+	{
+		gPainter painter(dc);
+		static_cast<eWidget &>(list).event(eWidget::evtPaint, &region, &painter);
+	}
+	rc.invoke([]() {});
+	assert(!list.m_selection_motion_pending && !list.m_selection_motion_cancel);
+	assert(dc->cancels == 1 && dc->moves == 0);
+}
 
 void testTextOffsetLifetime(gRC &rc)
 {
@@ -217,6 +313,7 @@ void testRenderThread(const char *executable)
 	rc->invoke([&]() { assert(dc->calls == 1); });
 	testTextOffsetLifetime(*rc);
 	testBorrowedTextOffset(*rc);
+	testSelectionPixmapMotion(*rc);
 	testRoundedRootComposition(*rc);
 
 	std::atomic<int> count{0};
